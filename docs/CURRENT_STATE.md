@@ -17,4 +17,4 @@
 - **授權狀態**：Unity 6 使用 entitlement 授權（`~/.config/unity3d/Unity/licenses/UnityEntitlementLicense.xml`，2026-12-13 00:15 更新），不產生 `Unity_lic.ulf`；Licensing Client 回報 `Found 1 entitlements`。
 - **6000.4.9f1 `-batchmode` 驗收**（測試專案已清理）：
   - 測試 1：`-batchmode -nographics -quit -projectPath ... -logFile -` → Exit 0，無 `error CSxxxx`、無 License 失敗（僅有無害訊息 `Access token is unavailable; failed to update`，隨後 `Successfully updated license`）。
-  - 測試 2：本機未安裝 `xvfb-run`（未安裝套件），改用 `Xephyr :98`（巢狀 X）不加 `-nographics` → Exit 0，初始化 OpenGL 4.6 / llvmpipe 渲染上下文成功。DR-B2 截圖可行；若需純無頭可另裝 `xvfb`（須經 Justin 同意）。
+  - 測試 2：Justin 已安裝 `xvfb`（`sudo apt install xvfb`）。以 `Xvfb :97 -screen 0 1280x720x24` + `DISPLAY=:97` 不加 `-nographics` 執行 → Exit 0，初始化 OpenGL 4.6 / llvmpipe 渲染上下文成功（先前以 Xephyr 亦通過）。注意：在 agent 工具環境下 `xvfb-run` 會卡住（等待 SIGUSR1），請改為手動啟動 Xvfb 再設 `DISPLAY`。DR-B2 截圖與視覺 QA 可行（CPU 軟體渲染）。
