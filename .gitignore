@@ -1,0 +1,38 @@
+# Sync & Python
+.sync/
+.venv/
+venv/
+__pycache__/
+*.pyc
+
+# Large 3D assets, renders & witness media (mirror to /mnt/backup6tb/)
+*.blend
+*.blend1
+*.fbx
+*.glb
+*.gltf
+*.obj
+*.mtl
+*.usd
+*.usdc
+*.usdz
+*.exr
+*.hdr
+*.mp4
+*.mkv
+*.wav
+*.safetensors
+*.gguf
+*.pt
+*.onnx
+*.db
+*.sqlite
+
+# Engine caches
+.godot/
+engines/unity/*/Library/
+engines/unity/*/Temp/
+engines/unity/*/Obj/
+engines/unity/*/Build/
+engines/unity/*/Logs/
+node_modules/
