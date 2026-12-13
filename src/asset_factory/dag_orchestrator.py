@@ -29,6 +29,12 @@ import uuid
 from typing import Any
 
 from .blender_exporter import export_master_glb
+from .generators.dispatcher import (
+    dispatch_generation,
+    infer_input_mode,
+    resolve_route,
+)
+from .generators.rigging_adapter import run_skintokens_rig
 from .manifest import (
     create_manifest,
     load_manifest,
@@ -216,23 +222,52 @@ def _run_tier2_vlm(
 
 def submit_asset_job(
     *,
-    input_path: str,
+    input_path: str | None = None,
     asset_id: str,
     category: str = "prop",
     profile: str = "commercial_clean",
     prompt: str = "",
+    reference_images: list[str] | None = None,
+    input_mode: str | None = None,
+    mesh_engine: str | None = None,
+    part_split: bool = False,
+    dry_run_gen: bool = False,
     components: list[str] | None = None,
     licenses: list[str] | None = None,
     target_tris: int = 0,
     tex_size: int = 512,
     cpu_fallback: bool = True,
     rigged: bool = False,
+    enable_rigging: bool = False,
     mock_vlm: bool = True,
     mock_verdict: dict[str, Any] | None = None,
     artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
     auto_run: bool = True,
 ) -> dict[str, Any]:
-    """Create a staged asset job, validate its manifest v2 license, and optionally execute the DAG."""
+    """Create a staged asset job, validate its manifest v2 license, and optionally execute the DAG.
+
+    Accepts either an existing 3D file (`input_path`) or multimodal generation inputs
+    (`prompt` and/or `reference_images`), which are routed through `generators.dispatcher`.
+    """
+    needs_generation = not (input_path and str(input_path).strip())
+    gen_route: dict[str, Any] | None = None
+    if needs_generation:
+        resolved_mode = infer_input_mode(
+            prompt=prompt,
+            reference_images=reference_images,
+            explicit_mode=input_mode,
+        )
+        gen_route = resolve_route(
+            input_mode=resolved_mode,
+            mesh_engine=mesh_engine,
+            part_split=part_split,
+            profile=profile,
+        )
+        if components is None:
+            components = gen_route["components"]
+        if licenses is None:
+            licenses = gen_route["licenses"]
+
     job_id = f"{asset_id}_{uuid.uuid4().hex[:8]}"
     staging_dir = os.path.join(os.path.abspath(artifacts_root), "staging", job_id)
     os.makedirs(staging_dir, exist_ok=True)
@@ -254,7 +289,9 @@ def submit_asset_job(
         "profile": profile,
         "status": "QUEUED",
         "current_stage": "QUEUED",
-        "input_path": os.path.abspath(input_path),
+        "input_path": os.path.abspath(input_path) if input_path else "",
+        "needs_generation": needs_generation,
+        "generation_route": gen_route,
         "staging_dir": staging_dir,
         "manifest_path": manifest_path,
         "published_dir": None,
@@ -267,10 +304,16 @@ def submit_asset_job(
         "updated_at": _now_iso(),
         "options": {
             "prompt": prompt,
+            "reference_images": [os.path.abspath(p) for p in (reference_images or []) if p],
+            "input_mode": gen_route["input_mode"] if gen_route else input_mode,
+            "mesh_engine": gen_route["mesh_engine"] if gen_route else mesh_engine,
+            "part_split": bool(part_split),
+            "dry_run_gen": bool(dry_run_gen),
             "target_tris": target_tris,
             "tex_size": tex_size,
             "cpu_fallback": cpu_fallback,
             "rigged": rigged,
+            "enable_rigging": bool(enable_rigging),
             "mock_vlm": mock_vlm,
             "mock_verdict": mock_verdict,
         },
@@ -299,10 +342,51 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
     manifest = load_manifest(state["manifest_path"])
 
     state["status"] = "RUNNING"
-    state["current_stage"] = "RETOPO_BAKE"
+    state["current_stage"] = "GENERATE" if state.get("needs_generation") and not state.get("input_path") else "RETOPO_BAKE"
     _write_job_state(root, state)
 
     with HeavyStageGuard():
+        # Stage 0 (optional): Multimodal 3D generation via gpu-lease wrapped dispatcher
+        if state.get("needs_generation") and not state.get("input_path"):
+            raw_glb = os.path.join(staging_dir, "generated_raw.glb")
+            gen_work = os.path.join(staging_dir, "gen_work")
+            gen_res = dispatch_generation(
+                asset_id=state["asset_id"],
+                out_glb=raw_glb,
+                work_dir=gen_work,
+                input_mode=opts.get("input_mode"),
+                prompt=opts.get("prompt", ""),
+                reference_images=opts.get("reference_images") or None,
+                mesh_engine=opts.get("mesh_engine"),
+                part_split=bool(opts.get("part_split", False)),
+                profile=state["profile"],
+                tex_size=max(1024, int(opts.get("tex_size", 1024))),
+                dry_run=bool(opts.get("dry_run_gen", False)),
+            )
+            state["stages"]["generate"] = {
+                "passed": bool(gen_res.get("ok")),
+                "dry_run": bool(gen_res.get("dry_run")),
+                "gpu_lease_tag": gen_res.get("gpu_lease_tag"),
+                "engine": (gen_res.get("route") or {}).get("mesh_engine"),
+                "elapsed_s": gen_res.get("elapsed_s"),
+                "worker_meta": gen_res.get("worker_meta"),
+            }
+            if gen_res.get("dry_run"):
+                state["status"] = "QUEUED"
+                _write_job_state(root, state)
+                return state
+            if not gen_res.get("ok"):
+                state["status"] = "FAILED"
+                state["last_error"] = (
+                    f"generate_failed rc={gen_res.get('returncode')}: "
+                    f"{gen_res.get('stderr_tail') or gen_res.get('stdout_tail')}"
+                )[-800:]
+                _write_job_state(root, state)
+                return state
+            state["input_path"] = raw_glb
+            state["current_stage"] = "RETOPO_BAKE"
+            _write_job_state(root, state)
+
         # Stage 1: Retopo / UV / PBR Bake -> asset_master.glb
         bake_rc, bake_rep, bake_out, bake_err = run_retopo_bake(
             input_path=state["input_path"],
@@ -341,8 +425,37 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
         )
         save_manifest(manifest, state["manifest_path"])
 
-        # Stage 2 (optional): Skinning hardening for rigged hero characters
-        if opts.get("rigged"):
+        # Stage 2 (optional): SkinTokens auto-rigging for hero characters -> skinning_harden
+        if opts.get("enable_rigging") and state["category"] == "hero":
+            state["current_stage"] = "RIGGING"
+            _write_job_state(root, state)
+            rig_out = os.path.join(staging_dir, "asset_rigged.glb")
+            rig_work = os.path.join(staging_dir, "rig_work")
+            rig_res = run_skintokens_rig(
+                asset_id=state["asset_id"],
+                input_glb=master_glb,
+                out_glb=rig_out,
+                work_dir=rig_work,
+                harden=True,
+                dry_run=bool(opts.get("dry_run_gen", False)),
+            )
+            state["stages"]["rigging"] = {
+                "passed": bool(rig_res.get("ok")),
+                "dry_run": bool(rig_res.get("dry_run")),
+                "gpu_lease_tag": rig_res.get("gpu_lease_tag"),
+                "hardened": bool(rig_res.get("hardened")),
+            }
+            if not rig_res.get("ok"):
+                state["status"] = "FAILED"
+                state["last_error"] = f"rigging_failed: {rig_res.get('stderr_tail', '')}"[-600:]
+                _write_job_state(root, state)
+                return state
+            if not rig_res.get("dry_run"):
+                master_glb = rig_res.get("final_glb", rig_out)
+                update_manifest_section(manifest, "rigging_and_motion", {"rigged": True, "rigger": "skintokens", "lbs_hardened": True})
+                save_manifest(manifest, state["manifest_path"])
+        elif opts.get("rigged"):
+            # Stage 2b (optional): Skinning hardening for pre-rigged hero characters
             state["current_stage"] = "SKINNING_HARDEN"
             _write_job_state(root, state)
             hardened_glb = os.path.join(staging_dir, "asset_hardened.glb")

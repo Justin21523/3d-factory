@@ -31,11 +31,17 @@ DEFAULT_ARTIFACTS_ROOT = os.path.realpath(os.path.join(_REPO_ROOT, "artifacts"))
 
 
 def submit_asset_job(
-    input_path: str,
     asset_id: str,
+    input_path: str | None = None,
     category: str = "prop",
     profile: str = "commercial_clean",
     prompt: str = "",
+    reference_images: list[str] | None = None,
+    input_mode: str | None = None,
+    mesh_engine: str | None = None,
+    part_split: bool = False,
+    enable_rigging: bool = False,
+    dry_run_gen: bool = False,
     components: list[str] | None = None,
     licenses: list[str] | None = None,
     target_tris: int = 0,
@@ -46,7 +52,7 @@ def submit_asset_job(
     artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
     auto_run: bool = True,
 ) -> dict[str, Any]:
-    """Submit a 3D asset generation/retopo/bake/QC job to the DAG orchestrator."""
+    """Submit a 3D asset generation/retopo/bake/rig/QC job to the DAG orchestrator."""
     from src.asset_factory.dag_orchestrator import submit_asset_job as _submit_asset_job
 
     return _submit_asset_job(
@@ -55,6 +61,12 @@ def submit_asset_job(
         category=category,
         profile=profile,
         prompt=prompt,
+        reference_images=reference_images,
+        input_mode=input_mode,
+        mesh_engine=mesh_engine,
+        part_split=part_split,
+        enable_rigging=enable_rigging,
+        dry_run_gen=dry_run_gen,
         components=components,
         licenses=licenses,
         target_tris=target_tris,

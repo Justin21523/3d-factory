@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-13（P2-3 ADR-001、DAG 調度器與 FastMCP `/mcp/create`・`/mcp/game` 整合層結案）  
-- **目前階段**：**P2-1 ＋ P2-2 ＋ P2-3 完成（全專案 58 項測試：57 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-13（P2-4B SkinTokens 綁骨接線、跨引擎動作重定向與 PartCrafter 真實分件實測結案）  
+- **目前階段**：**P2-1 ～ P2-4B 完成（全專案 66 項測試：65 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -26,7 +26,20 @@
   - `src/mcp_servers/create_server.py`（5 工具）與 `src/mcp_servers/game_server.py`（6 工具）：純函式 `TOOL_REGISTRY`＋延遲匯入重量級依賴，`build_fastmcp_server()` 已於 `/mnt/c/ai_tools/mcp-gateway/venv/bin/python`（FastMCP 4.2.7）實測建置通過；未改動運行中的 `:8770` systemd 服務。
   - 精簡技能檔：`skills/asset-factory/SKILL.md` 與 `skills/cross-engine-3d-game/SKILL.md`（皆 ≤ 200 行）。
   - `tests/test_dag_and_mcp_servers.py`（7/7 通過），全專案 58 項測試（57 ok / 1 skipped `VLM_QC_LIVE=1`）。
-- **下一步**：檢閱 `git status` 與交付檔案後統一本地提交，並依接線說明評估將 `/mcp/create`、`/mcp/game` 掛載至 `:8770`。
+- **P2-4A（2026-12-13，修補 UTF-8 扁平備份＋商用安全多模態 3D 生成接線層＋真實道具端到端實測）**：
+  - `ai-backup-edits` 已加上 `-c core.quotepath=false`，通過中文檔名（`ADR_001_本地Agent實戰診斷與策略調整.md`）單元實測。
+  - 唯讀盤點報告：`docs/P2_4_LOCAL_3D_MODELS_INVENTORY.md`（ComfyUI `0.47.1` 在線、`trellis32`/`pixal3d`/`pixal3d_mv`/`moge`/`BiRefNet`/`partcrafter`/`holopart` 與 `flux3-image-klein` 皆可離線呼叫）。
+  - 新增 `src/asset_factory/generators/dispatcher.py`（支援 `text_to_3d`、`image_to_3d`、`multiview_to_3d` 含 `part_split`、`commercial_clean` 嚴格阻擋 `sonata`/`RMBG-2.0`/`hunyuan21`、ComfyUI 類預設 `gpu-lease --class HIGH` 防 `comfy_queue_nonempty` 自搶佔、獨立 runner 維持 `BATCH`、道具 Prompt 覆寫避開 A-pose 後綴），並接線進 `dag_orchestrator.py`。
+  - 真實 RTX 5080 端到端冒煙實測 **`iron_chest_smoke`**（`artifacts/published/prop/iron_chest_smoke/`）：`text_to_3d`（`flux3-image-klein` → `BiRefNet` → `trellis32`，`gpu-lease` `elapsed_s=254.58s` 含冷卻、`generated_raw.glb` 19.2 MB、結束後穩態 VRAM `506 MiB`）→ `retopo_bake`（`asset_master.glb` 1.0 MB，4,000 三角面，1 連通殼體，`min_z=0.0`，`dimensions_m=[1.002, 0.780, 0.743]`）→ Tier-1 九道門禁 `PASS`（G6 UV 覆蓋率 `WARN`、G7 `SKIP`）→ Tier-2 iGPU 6 視角拼圖＋R9700 `llm-local/iq3s` 實審 `overall_pass: True`（`confidence: 0.9`、`defects: []`）。
+  - 新增 `tests/test_generator_dispatcher.py`（4/4 通過），全專案 **62 項測試（61 ok / 1 skipped `VLM_QC_LIVE=1`）**。
+- **P2-4B（2026-12-13，SkinTokens 綁骨接線＋無頭動作重定向＋PartCrafter 真實分件實測）**：
+  - 新增 `src/asset_factory/generators/rigging_adapter.py`：唯讀封裝本機 `SkinTokens`（ComfyUI `wf_rig`），強制 `gpu-lease run --class HIGH --tag 3d-factory:<asset_id>:rig`，並自動銜接 `skinning_harden.py`（LBS 4 骨上限硬化＋權重歸一化）。
+  - 新增 `src/asset_factory/motion_retarget.py`：純 Blender 4.5 無頭 `bpy`（0 付費外掛），支援 Mixamo／SkinTokens 骨名對齊 **Godot 4.7 `SkeletonProfileHumanoid`**、Rest-Pose 身高歸一化、Root Motion 水平位移分離至 `Root`、以及 `-loop` 尾頭 SLERP 平滑混合。
+  - **授權防漏修正**：盤點發現 `partcrafter/run.py` 未加 `--no-paint` 會呼叫 `hunyuan21` 貼圖，已於 `dispatcher.py` 在 `commercial_clean` 模式強制加上 `--no-paint`，維持純 MIT 授權鏈。
+  - 已接線進 `dag_orchestrator.py`（`enable_rigging`）與 `src/mcp_servers/create_server.py`（`submit_asset_job` 支援 `prompt`／`reference_images`／`enable_rigging`／`part_split`）。
+  - 真實 RTX 5080 `partcrafter` 分件實測（`artifacts/published/prop/iron_chest_partcrafter/`）：`--class BATCH --no-paint`（tag `3d-factory:iron_chest_pc:gen`），耗時 `105.81s`、峰值 VRAM **`5,493 MiB`**、產出 **8/8 獨立子網格**（`parts_scene.glb`，總計 **1,089,678 面**，無騰訊貼圖污染）。
+  - 新增 `tests/test_rigging_and_retarget.py`（4/4 通過，含 Blender 4.5 無頭重定向並通過 Tier-1 `G7_skin_weight_integrity: PASS`），全專案 **66 項測試（65 ok / 1 skipped `VLM_QC_LIVE=1`）**。
+- **下一步**：檢閱 `git status` 與已發佈資產後統一本地提交，並進入 P2-5 App / Discord Bot 整合。
 
 ## Unity 驗收（2026-12-13）
 
