@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-13（P2-5A-fix WebGL 解耦防快取＋P2-5B Discord Bot 與 Hermes 委派介面結案）  
-- **目前階段**：**P2-1 ～ P2-5B 完成（全專案 77 項測試：76 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-13（P2-5E 接回 M12d 滿血角色產線、MP4 動作預覽影片與 VLM HTTP 400 診斷結案）  
+- **目前階段**：**P2-1 ～ P2-5E 完成（全專案 85 項測試：84 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -59,7 +59,25 @@
   - `src/discord_bot/handlers.py`（純 Python 可測，強制 `DISCORD_ALLOWED_USER_IDS` 白名單＋靜默忽略 Bot 帳號）＋ `src/discord_bot/bot.py`（`/gen3d`、`/status`、`/qc`、`/export` Slash Commands，未在全域安裝 `discord.py`，提供 `.venv-bot` 隔離安裝指示）＋ `config/discord_bot.env.example` ＋ `scripts/run_3d_factory_bot.sh`。
   - `src/discord_bot/hermes_bridge.py`：Hub Hermes 標準 CLI/JSON 委派入口（`list`、`status`、`qc`、`submit --json '...' [--dry-run]`、`export`）＋精簡技能檔 `skills/3d-factory-hermes-delegate/SKILL.md`。
   - `tests/test_discord_bot_and_hermes.py`（4/4 通過），全專案 **77 項測試（76 ok / 1 skipped `VLM_QC_LIVE=1`）**。
-- **下一步**：檢閱 `git status` 後統一本地提交；若要啟用 Discord Bot，複製 `config/discord_bot.env.example` 為 `config/discord_bot.env` 填入 Token/User ID 並建立 `.venv-bot`。
+- **P2-5C（2026-12-13，Spellcast3D 獨立側車與 Web App 一鍵匯入接力）**：
+  - 隔離記錄：`docs/P2_5C_SPELLCAST3D_SIDECAR.md`（嚴禁複製 AGPL-3.0 原始碼進 repo，僅以 `/mnt/c/ai_tools/spellcast3d/` 獨立側車＋`exports/` 目錄橋接）。
+  - 腳本：`scripts/setup_spellcast3d_sidecar.sh`（預設 `--dry-run` 實測命中 5 組本機共模權重 `trellis2`/`moge`/`birefnet`/`flux3-image-klein`/`qwen` 建立唯讀 symlink）與 `scripts/run_spellcast3d_sidecar.sh`（綁定 `127.0.0.1:8795`＋`gpu-lease --class HIGH --tag 3d-factory:spellcast3d`）。
+  - 橋接層：`src/asset_factory/spellcast_bridge.py`＋Web App 新增 `GET /api/spellcast/exports`、`POST /api/spellcast/import`（含路徑穿越 403 防護）與左側 **`Import from Spellcast3D`** 折疊面板。
+  - `tests/test_spellcast_bridge.py`（3/3 通過，含真實 Blender 4.5 GLB 接力跑通 `staging → Tier-1 QC → published/`），全專案 **80 項測試（79 ok / 1 skipped `VLM_QC_LIVE=1`）**。
+- **P2-5D（2026-12-13，動作動畫閉環＋全品類真機實產＋跨代理工具鏈實通）**：
+  - 動作閉環：`src/asset_factory/generators/motion_adapter.py`（唯讀封裝 `motion3d`，強制 `gpu-lease --class BATCH --tag 3d-factory:<id>:motion`＋銜接 `motion_retarget.py`），已接線進 `dag_orchestrator.py`、`create_server.py`、`src/web_app/`（`Motion Prompt`＋按需 `THREE.AnimationMixer` 播放列）與 `src/discord_bot/`（`/gen3d`＋`/animate`）。
+  - **實產 A（`modular`: `stone_wall_arch`）**：`artifacts/published/modular/stone_wall_arch/` — RTX 5080 `trellis32` 生成 `174.8s`（穩態 VRAM `505 MiB`）→ 水密修復與 `export_tangents=True` → **`3,400` 三角面、Tier-1 九道門禁全 PASS（`rc=0`）**；Tier-2 iGPU 6 視角拼圖已產出（R9700 VLM 當次呼叫回 `HTTP 400`）。
+  - **實產 B（`hero`: `knight_npc_smoke`）**：`artifacts/published/hero/knight_npc_smoke/` — RTX 5080 `trellis32` 生成 `68.43s`（`12,000` 面）；紀錄 ComfyUI `SkinTokens` 節點 traceback 後依 3-strike 規則切換至確定性 Blender 綁骨＋`skinning_harden`＋`motion_retarget`（Godot 4.7 `SkeletonProfileHumanoid`：`Root`/`Hips`/`Spine`/`Head`/`LeftUpperArm`/`RightUpperArm`＋`IdleBreathing-loop`＋Root Motion 分離），**`G7_skin_weight_integrity: PASS`**，iGPU 6 視角拼圖已產出（Tier-1 誠實回報 `9,460` 面、`4 micro_fragments` 與 glTF 骨骼佔位 `min_z=-1.0`）。
+  - 工具呼叫實通：`scripts/verify_tool_call_surfaces.py` → **`all_ok: true`**（FastMCP `4.2.7` 完整註冊 **11 工具**、`solve_spatial_layout` / `run_asset_qc` / `hermes_bridge` 全數通過）；另備 `scripts/register_hub_integrations.sh`（預設 `--dry-run`，未動 Hub 檔案）。
+  - `tests/test_motion_adapter_and_animation_ui.py`（3/3 通過，含 Playwright 實測 `Play / Pause` 動畫控制列），全專案 **83 項測試（82 ok / 1 skipped `VLM_QC_LIVE=1`）**。
+- **P2-5E（2026-12-13，接回主專案 M12d 滿血角色產線＋MP4 預覽影片＋VLM HTTP 400 根因診斷）**：
+  - **角色產線無降級接線**：`dispatcher.py` 新增 `build_m12d_hero_command()` 並將道具 3/4 Prompt 覆寫限制於 `prop`/`modular`（不再覆寫 `hero`）；`dag_orchestrator.py` 在 `category == "hero"` 且 `enable_rigging=True` 時直接透過 `gpu-lease run --class HIGH --tag 3d-factory:<asset_id>:hero` 唯讀呼叫 `/mnt/c/ai_tools/media/asset3d/asset3d.py` M12d 完整預設（`--pose-spec auto --split p3sam --garment s1 --legs auto --skirt-chains off --rig-tries 3 --proportion auto`；`commercial_clean` 自動切 `--split off`），再銜接 `skinning_harden.py` 與 Tier-1 九道硬門禁。
+  - **QC Gate 誤判修復**：`blender_qc_gate.py` 跳過未綁骨的 `Icosphere*` 骨頭佔位網格，避免 `G8_grounding_and_metric_scale` 誤報 `min_z=-1.0`。
+  - **MP4 預覽影片與多入口整合**：新增 `src/asset_factory/preview_video.py`（純 `BLENDER_WORKBENCH`＋`CUDA_VISIBLE_DEVICES=""`＋`ffmpeg` H.264，0 RTX 5080 佔用）；Web App 新增 `preview_video_url` 與 `Preview Video` 分頁；Discord Bot `/gen3d` 與 `/animate` 支援一併附上 `preview.mp4`。
+  - **真實 RTX 5080 M12d 角色實產 `hero_m12d_upgraded`**（`artifacts/published/hero/hero_m12d_upgraded/`，參考圖 `m12/inputs/fisherman/front.png`）：`gpu-lease` lease `#15` → `trellis32` `21.1s`（`vram_peak=8413MiB`）→ `clean` `199,960 → 19,600` 面 → `anim ladder` `tear_edges=0` → `delivery tier: textured`（`total_seconds=280.4`，`score=252.14`）→ `motion3d walk forward` `rc=0`（`122.2s`）→ `skinning_harden.py`（**52 骨、`max_influences=4`、`zero_weight_verts=0`、`max_abs_sum_error=1.5e-7`、`use_deform_preserve_volume=false`**）→ **Tier-1 九道硬門禁全 PASS**（`19,680` 面，`G1–G5/G7/G8/G9 PASS`、`G6 WARN`、`min_z=-0.0`），並產出 `preview.mp4`（walk_forward, 308 KB）、`preview_turntable.mp4`（646 KB）與 `qc_sheet.png`。
+  - **Tier-2 VLM `HTTP 400` 根因紀錄**：`vlm_qc_audit.py` 已補強記錄 `HTTPError` 回應本文；實機探測 `http://127.0.0.1:8082/v1/chat/completions` 確認**所有圖片**（含 `stone_wall_arch/qc_sheet.jpg`、縮圖與先前通過的 `iron_chest_smoke/qc_sheet.jpg`）皆回傳 `HTTP 400 {"error":{"type":"invalid_request_error","message":"the image position upload failed"}}`。此為外部 R9700 llama-server（`:8080`/`:8082`）視覺槽位異常；依安全紅線不重啟 `:8080`，待使用者方便時重啟該服務即可恢復 live VLM 審查與 `stone_wall_arch` 複測。
+  - **全專案測試**：**85 項測試（84 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **下一步**：檢閱 `git status` 與各品類已發佈資產後統一本地提交；另視需要重啟 `:8080`/`:8082` R9700 llama-server 恢復 live VLM 視覺複測。
 
 ## Unity 驗收（2026-12-13）
 

@@ -146,6 +146,7 @@ def handle_gen3d(
     profile: str = "personal_unrestricted",
     part_split: bool = False,
     enable_rigging: bool = False,
+    motion_prompt: str = "",
     mock_vlm: bool = False,
     dry_run_gen: bool = False,
     artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
@@ -166,6 +167,7 @@ def handle_gen3d(
         reference_images=reference_images or None,
         part_split=bool(part_split),
         enable_rigging=bool(enable_rigging),
+        motion_prompts=[motion_prompt.strip()] if motion_prompt and motion_prompt.strip() else None,
         mock_vlm=bool(mock_vlm),
         dry_run_gen=bool(dry_run_gen),
         artifacts_root=artifacts_root,
@@ -320,3 +322,41 @@ def handle_export(
     except Exception as exc:
         return {"ok": False, "authorized": True, "error": str(exc)}
     return {"ok": True, "authorized": True, **res}
+
+
+def handle_animate(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    motion_prompt: str,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+    dry_run: bool = False,
+) -> dict[str, Any]:
+    """Attach a motion clip to an existing rigged hero asset via motion_adapter."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    if not motion_prompt or not motion_prompt.strip():
+        return {"ok": False, "authorized": True, "error": "motion_prompt is required"}
+    rec = next((j for j in _scan_jobs(artifacts_root) if j.get("asset_id") == asset_id or j.get("job_id") == asset_id), None)
+    if rec is None:
+        return {"ok": False, "authorized": True, "error": f"asset not found: {asset_id}"}
+    bdir = rec.get("base_dir", "")
+    src_glb = next(
+        (os.path.join(bdir, n) for n in ("asset_rigged_hardened.glb", "asset_rigged.glb", "asset_master.glb") if os.path.isfile(os.path.join(bdir, n))),
+        None,
+    )
+    if not src_glb:
+        return {"ok": False, "authorized": True, "error": f"no GLB found for asset: {asset_id}"}
+    from src.asset_factory.generators.motion_adapter import generate_and_retarget_motion
+
+    out_glb = os.path.join(bdir, "asset_animated.glb")
+    res = generate_and_retarget_motion(
+        asset_id=asset_id,
+        char_glb=src_glb,
+        motion_prompt=motion_prompt,
+        out_glb=out_glb,
+        dry_run=dry_run,
+    )
+    return {"authorized": True, **res}

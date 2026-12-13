@@ -1,20 +1,25 @@
 #!/usr/bin/env python3
-"""3D Factory Whitelisted Discord Bot (P2-5B).
+"""3D Factory Whitelisted Discord Bot (P2-5B-fix).
 
-Install discord.py into a project-local venv (never touch global system packages):
+Install dependencies into project-local venv (never touch global system packages):
   python3 -m venv .venv-bot
-  .venv-bot/bin/pip install discord.py
+  .venv-bot/bin/pip install -r config/requirements-bot.txt
 
 Configure secrets in config/discord_bot.env (copied from config/discord_bot.env.example).
 Never commit real tokens to Git.
 """
-from __future__ import annotations
-
 import asyncio
 import os
 import sys
 import uuid
-from typing import Any
+from typing import Any, Literal, Optional
+
+try:
+    import discord  # type: ignore
+    from discord import app_commands  # type: ignore
+except ImportError:
+    discord = None  # type: ignore
+    app_commands = None  # type: ignore
 
 REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
 if REPO_ROOT not in sys.path:
@@ -22,6 +27,7 @@ if REPO_ROOT not in sys.path:
 
 from src.asset_factory.dag_orchestrator import DEFAULT_ARTIFACTS_ROOT, run_asset_dag
 from src.discord_bot.handlers import (
+    handle_animate,
     handle_export,
     handle_gen3d,
     handle_qc,
@@ -33,16 +39,17 @@ from src.discord_bot.handlers import (
 ARTIFACTS_ROOT = os.path.realpath(os.environ.get("FACTORY_ARTIFACTS_ROOT", DEFAULT_ARTIFACTS_ROOT))
 DISCORD_UPLOAD_DIR = os.path.join(ARTIFACTS_ROOT, "uploads", "discord")
 
+CategoryLiteral = Literal["prop", "hero", "modular"]
+ProfileLiteral = Literal["personal_unrestricted", "commercial_clean", "research"]
+EngineLiteral = Literal["godot", "unity", "threejs"]
+
 
 def build_discord_bot() -> Any:
-    try:
-        import discord  # type: ignore
-        from discord import app_commands  # type: ignore
-    except ImportError as exc:
+    if discord is None or app_commands is None:
         raise RuntimeError(
             "discord.py is not installed. Create a project-local venv:\n"
-            "  python3 -m venv .venv-bot && .venv-bot/bin/pip install discord.py"
-        ) from exc
+            "  python3 -m venv .venv-bot && .venv-bot/bin/pip install -r config/requirements-bot.txt"
+        )
 
     allowed_ids = parse_allowed_user_ids()
     if not allowed_ids:
@@ -52,35 +59,37 @@ def build_discord_bot() -> Any:
     client = discord.Client(intents=intents)
     tree = app_commands.CommandTree(client)
 
-    def _allowed(interaction: Any) -> bool:
+    def _allowed(interaction: discord.Interaction) -> bool:
         return is_authorized(interaction.user.id, is_bot=bool(interaction.user.bot), allowed_ids=allowed_ids)
 
     @tree.command(name="gen3d", description="Generate a 3D asset via Spoke B DAG pipeline")
     @app_commands.describe(
         prompt="Text prompt describing the 3D asset",
         category="prop / hero / modular",
-        profile="personal_unrestricted (default) or commercial_clean",
+        profile="personal_unrestricted (default), commercial_clean, or research",
         part_split="Enable PartCrafter multi-part generation",
         enable_rigging="Enable SkinTokens auto-rigging (hero only)",
+        motion_prompt="Optional motion prompt for hero animation",
         image="Optional reference image attachment",
     )
     async def cmd_gen3d(
-        interaction: Any,
+        interaction: discord.Interaction,
         prompt: str,
-        category: str = "prop",
-        profile: str = "personal_unrestricted",
+        category: CategoryLiteral = "prop",
+        profile: ProfileLiteral = "personal_unrestricted",
         part_split: bool = False,
         enable_rigging: bool = False,
-        image: Any = None,
+        motion_prompt: Optional[str] = None,
+        image: Optional[discord.Attachment] = None,
     ) -> None:
         if not _allowed(interaction):
-            return  # Silent ignore for unauthorized callers
+            return
 
         await interaction.response.defer(thinking=True)
         refs: list[str] = []
         if image is not None:
             os.makedirs(DISCORD_UPLOAD_DIR, exist_ok=True)
-            ext = os.path.splitext(getattr(image, "filename", "ref.png"))[1].lower() or ".png"
+            ext = os.path.splitext(image.filename or "ref.png")[1].lower() or ".png"
             dst = os.path.join(DISCORD_UPLOAD_DIR, f"{uuid.uuid4().hex[:8]}{ext}")
             await image.save(dst)
             refs.append(dst)
@@ -95,6 +104,7 @@ def build_discord_bot() -> Any:
             profile=profile,
             part_split=part_split,
             enable_rigging=enable_rigging,
+            motion_prompt=motion_prompt or "",
             artifacts_root=ARTIFACTS_ROOT,
             auto_run=False,
         )
@@ -108,7 +118,6 @@ def build_discord_bot() -> Any:
             f"已入列 3D 任務 `{job_id}`（資產 `{asset_id}`，類型 `{category}`，模式 `{profile}`）。完成後將回傳結果與 6 視角 QC 拼圖。"
         )
 
-        # Execute DAG in worker thread so Discord heartbeat never blocks
         final_state = await asyncio.to_thread(run_asset_dag, job_id, ARTIFACTS_ROOT)
         status = final_state.get("status", "UNKNOWN")
         embed = discord.Embed(
@@ -123,13 +132,19 @@ def build_discord_bot() -> Any:
             embed.add_field(name="Error", value=str(final_state["last_error"])[:900], inline=False)
 
         sheet_path = os.path.join(out_dir, "qc_sheet.jpg") if out_dir else ""
+        mp4_path = os.path.join(out_dir, "preview.mp4") if out_dir else ""
+        files_to_send = []
         if sheet_path and os.path.isfile(sheet_path):
-            await interaction.channel.send(embed=embed, file=discord.File(sheet_path, filename="qc_sheet.jpg"))
+            files_to_send.append(discord.File(sheet_path, filename="qc_sheet.jpg"))
+        if mp4_path and os.path.isfile(mp4_path):
+            files_to_send.append(discord.File(mp4_path, filename="preview.mp4"))
+        if files_to_send:
+            await interaction.channel.send(embed=embed, files=files_to_send)
         else:
             await interaction.channel.send(embed=embed)
 
     @tree.command(name="status", description="Show recent 3D jobs and gpu-lease status")
-    async def cmd_status(interaction: Any, job_id: str | None = None) -> None:
+    async def cmd_status(interaction: discord.Interaction, job_id: Optional[str] = None) -> None:
         if not _allowed(interaction):
             return
         res = handle_status(
@@ -153,7 +168,7 @@ def build_discord_bot() -> Any:
         await interaction.response.send_message(msg)
 
     @tree.command(name="qc", description="Show Tier-1/Tier-2 QC report and 6-view sheet for an asset")
-    async def cmd_qc(interaction: Any, asset_id: str) -> None:
+    async def cmd_qc(interaction: discord.Interaction, asset_id: str) -> None:
         if not _allowed(interaction):
             return
         res = handle_qc(
@@ -183,7 +198,7 @@ def build_discord_bot() -> Any:
             await interaction.response.send_message(embed=embed)
 
     @tree.command(name="export", description="Export a published 3D asset to godot / unity / threejs")
-    async def cmd_export(interaction: Any, asset_id: str, engine: str) -> None:
+    async def cmd_export(interaction: discord.Interaction, asset_id: str, engine: EngineLiteral = "godot") -> None:
         if not _allowed(interaction):
             return
         res = handle_export(
@@ -200,6 +215,31 @@ def build_discord_bot() -> Any:
         await interaction.response.send_message(
             f"已匯出 `{asset_id}` 至 `{res['engine']}`：`{res['destination_path']}`\n備註：{res['import_note']}"
         )
+
+    @tree.command(name="animate", description="Generate and attach a motion clip to a rigged hero asset")
+    async def cmd_animate(interaction: discord.Interaction, asset_id: str, motion_prompt: str) -> None:
+        if not _allowed(interaction):
+            return
+        await interaction.response.defer(thinking=True)
+        res = await asyncio.to_thread(
+            handle_animate,
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            asset_id=asset_id,
+            motion_prompt=motion_prompt,
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        if not res.get("ok"):
+            await interaction.followup.send(f"動作生成失敗：{res.get('error') or res.get('stderr_tail', '')[:400]}")
+            return
+        msg = f"已完成 `{asset_id}` 動作 `{motion_prompt}`：`{res.get('out_glb')}`"
+        out_glb = res.get("out_glb") or ""
+        mp4 = os.path.join(os.path.dirname(out_glb), "preview.mp4") if out_glb else ""
+        if mp4 and os.path.isfile(mp4):
+            await interaction.followup.send(msg, file=discord.File(mp4, filename="preview.mp4"))
+        else:
+            await interaction.followup.send(msg)
 
     @client.event
     async def on_ready() -> None:

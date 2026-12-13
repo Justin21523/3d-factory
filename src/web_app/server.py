@@ -46,6 +46,7 @@ from src.asset_factory.generators.dispatcher import (
     VALID_PROFILES,
 )
 from src.asset_factory.manifest import LicenseComplianceError
+from src.asset_factory.spellcast_bridge import import_from_spellcast, list_spellcast_exports
 from src.mcp_servers.game_server import import_engine_asset
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "static")
@@ -209,6 +210,8 @@ def _enrich_record(state: dict[str, Any], base_dir: str) -> dict[str, Any]:
     out["original_glb_name"] = os.path.basename(orig_file) if orig_file else None
     out["download_glb_url"] = _to_asset_url(orig_file)
     out["qc_sheet_url"] = _to_asset_url(sheet_jpg)
+    preview_mp4 = os.path.join(base_dir, "preview.mp4")
+    out["preview_video_url"] = _to_asset_url(preview_mp4)
 
     variants: list[dict[str, str]] = []
     for p in (master_glb, preview_lod_glb, parts_glb, parts_raw_glb, raw_glb):
@@ -324,6 +327,19 @@ class ExportRequest(BaseModel):
     variant: str | None = None
 
 
+class SpellcastImportRequest(BaseModel):
+    rel_path: str
+    asset_id: str = ""
+    category: str = "prop"
+    profile: str = "personal_unrestricted"
+    enable_rigging: bool = False
+    run_retopo_bake: bool = True
+    target_tris: int = 4000
+    tex_size: int = 512
+    mock_vlm: bool = True
+    sync: bool = False
+
+
 def create_app() -> FastAPI:
     app = FastAPI(title="3D Factory Local Studio", version="1.2.1")
 
@@ -412,6 +428,7 @@ def create_app() -> FastAPI:
         mesh_engine: str = Form(""),
         part_split: bool = Form(False),
         enable_rigging: bool = Form(False),
+        motion_prompt: str = Form(""),
         mock_vlm: bool = Form(False),
         dry_run_gen: bool = Form(False),
         target_tris: int = Form(4000),
@@ -449,6 +466,7 @@ def create_app() -> FastAPI:
                 mesh_engine=mesh_engine.strip() or None,
                 part_split=bool(part_split),
                 enable_rigging=bool(enable_rigging),
+                motion_prompts=[motion_prompt.strip()] if motion_prompt and motion_prompt.strip() else None,
                 target_tris=int(target_tris),
                 tex_size=int(tex_size),
                 cpu_fallback=True,
@@ -513,6 +531,44 @@ def create_app() -> FastAPI:
         except ValueError as exc:
             raise HTTPException(status_code=400, detail=str(exc))
         return result
+
+    @app.get("/api/spellcast/exports")
+    def spellcast_exports() -> dict[str, Any]:
+        return list_spellcast_exports()
+
+    @app.post("/api/spellcast/import", status_code=202)
+    def spellcast_import(req: SpellcastImportRequest) -> JSONResponse:
+        if req.category not in ("prop", "hero", "modular"):
+            raise HTTPException(status_code=400, detail=f"Invalid category: {req.category}")
+        try:
+            state = import_from_spellcast(
+                req.rel_path,
+                asset_id=req.asset_id,
+                category=req.category,
+                profile=req.profile,
+                enable_rigging=req.enable_rigging,
+                run_retopo_bake=req.run_retopo_bake,
+                target_tris=req.target_tris,
+                tex_size=req.tex_size,
+                mock_vlm=req.mock_vlm,
+                artifacts_root=ARTIFACTS_ROOT,
+                auto_run=bool(req.sync),
+            )
+        except PermissionError as exc:
+            raise HTTPException(status_code=403, detail=str(exc))
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        except (GeneratorLicenseError, LicenseComplianceError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+        if not req.sync:
+            t = threading.Thread(
+                target=run_asset_dag,
+                kwargs={"job_id": state["job_id"], "artifacts_root": ARTIFACTS_ROOT},
+                daemon=True,
+            )
+            t.start()
+        return JSONResponse(status_code=202, content=state)
 
     @app.get("/api/assets/{asset_path:path}")
     def serve_asset(asset_path: str) -> FileResponse:

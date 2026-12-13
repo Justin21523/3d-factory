@@ -30,10 +30,12 @@ from typing import Any
 
 from .blender_exporter import export_master_glb
 from .generators.dispatcher import (
+    build_m12d_hero_command,
     dispatch_generation,
     infer_input_mode,
     resolve_route,
 )
+from .generators.motion_adapter import generate_and_retarget_motion
 from .generators.rigging_adapter import run_skintokens_rig
 from .manifest import (
     create_manifest,
@@ -241,6 +243,7 @@ def submit_asset_job(
     cpu_fallback: bool = True,
     rigged: bool = False,
     enable_rigging: bool = False,
+    motion_prompts: list[str] | None = None,
     mock_vlm: bool = True,
     mock_verdict: dict[str, Any] | None = None,
     artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
@@ -316,6 +319,7 @@ def submit_asset_job(
             "cpu_fallback": cpu_fallback,
             "rigged": rigged,
             "enable_rigging": bool(enable_rigging),
+            "motion_prompts": [p.strip() for p in (motion_prompts or []) if p and p.strip()],
             "mock_vlm": mock_vlm,
             "mock_verdict": mock_verdict,
         },
@@ -348,87 +352,158 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
     _write_job_state(root, state)
 
     with HeavyStageGuard():
+        m12d_hero_used = False
         # Stage 0 (optional): Multimodal 3D generation via gpu-lease wrapped dispatcher
         if state.get("needs_generation") and not state.get("input_path"):
-            raw_glb = os.path.join(staging_dir, "generated_raw.glb")
-            gen_work = os.path.join(staging_dir, "gen_work")
-            gen_res = dispatch_generation(
-                asset_id=state["asset_id"],
-                out_glb=raw_glb,
-                work_dir=gen_work,
-                input_mode=opts.get("input_mode"),
-                prompt=opts.get("prompt", ""),
-                reference_images=opts.get("reference_images") or None,
-                mesh_engine=opts.get("mesh_engine"),
-                part_split=bool(opts.get("part_split", False)),
-                profile=state["profile"],
-                tex_size=max(1024, int(opts.get("tex_size", 1024))),
-                dry_run=bool(opts.get("dry_run_gen", False)),
+            if state["category"] == "hero" and opts.get("enable_rigging"):
+                m12d_hero_used = True
+                m12d_out = os.path.join(staging_dir, "m12d_out")
+                os.makedirs(m12d_out, exist_ok=True)
+                refs = opts.get("reference_images") or []
+                m12d_spec = build_m12d_hero_command(
+                    asset_id=state["asset_id"],
+                    prompt=opts.get("prompt", ""),
+                    out_root=m12d_out,
+                    image=refs[0] if refs else None,
+                    profile=state["profile"],
+                    mesh_engine=opts.get("mesh_engine") or "trellis32",
+                    motions=opts.get("motion_prompts") or None,
+                    tris=int(opts.get("target_tris") or 20000),
+                    tex_size=max(1024, int(opts.get("tex_size") or 2048)),
+                )
+                state["stages"]["generate"] = {
+                    "passed": True,
+                    "dry_run": bool(opts.get("dry_run_gen", False)),
+                    "pipeline": "asset3d_m12d",
+                    "gpu_lease_tag": m12d_spec["gpu_lease_tag"],
+                    "engine": m12d_spec["mesh_engine"],
+                    "split": m12d_spec["split"],
+                    "command": m12d_spec["command"],
+                }
+                if opts.get("dry_run_gen", False):
+                    state["status"] = "QUEUED"
+                    _write_job_state(root, state)
+                    return state
+                t0 = time.monotonic()
+                proc = subprocess.run(m12d_spec["command"], capture_output=True, text=True, timeout=3600)
+                state["stages"]["generate"]["elapsed_s"] = round(time.monotonic() - t0, 2)
+                state["stages"]["generate"]["rc"] = proc.returncode
+                if proc.returncode != 0:
+                    state["stages"]["generate"]["passed"] = False
+                    state["status"] = "FAILED"
+                    state["last_error"] = f"m12d_hero_failed rc={proc.returncode}: {(proc.stderr or proc.stdout)[-800:]}"
+                    _write_job_state(root, state)
+                    return state
+                # Locate rigged GLB produced by asset3d.py (prefer *_rigged.glb / rigged.glb / largest .glb)
+                candidates: list[str] = []
+                for dp, _, fns in os.walk(m12d_out):
+                    for fn in fns:
+                        if fn.lower().endswith(".glb"):
+                            candidates.append(os.path.join(dp, fn))
+                if not candidates:
+                    state["stages"]["generate"]["passed"] = False
+                    state["status"] = "FAILED"
+                    state["last_error"] = "m12d_hero_failed: no .glb produced under m12d_out"
+                    _write_job_state(root, state)
+                    return state
+                candidates.sort(key=lambda p: (
+                    0 if "rigged" in os.path.basename(p).lower() else 1,
+                    -os.path.getsize(p),
+                ))
+                master_glb = candidates[0]
+                state["input_path"] = master_glb
+                state["current_stage"] = "SKINNING_HARDEN"
+                _write_job_state(root, state)
+            else:
+                raw_glb = os.path.join(staging_dir, "generated_raw.glb")
+                gen_work = os.path.join(staging_dir, "gen_work")
+                gen_res = dispatch_generation(
+                    asset_id=state["asset_id"],
+                    out_glb=raw_glb,
+                    work_dir=gen_work,
+                    input_mode=opts.get("input_mode"),
+                    prompt=opts.get("prompt", ""),
+                    reference_images=opts.get("reference_images") or None,
+                    mesh_engine=opts.get("mesh_engine"),
+                    part_split=bool(opts.get("part_split", False)),
+                    profile=state["profile"],
+                    tex_size=max(1024, int(opts.get("tex_size", 1024))),
+                    dry_run=bool(opts.get("dry_run_gen", False)),
+                )
+                state["stages"]["generate"] = {
+                    "passed": bool(gen_res.get("ok")),
+                    "dry_run": bool(gen_res.get("dry_run")),
+                    "gpu_lease_tag": gen_res.get("gpu_lease_tag"),
+                    "engine": (gen_res.get("route") or {}).get("mesh_engine"),
+                    "elapsed_s": gen_res.get("elapsed_s"),
+                    "worker_meta": gen_res.get("worker_meta"),
+                }
+                if gen_res.get("dry_run"):
+                    state["status"] = "QUEUED"
+                    _write_job_state(root, state)
+                    return state
+                if not gen_res.get("ok"):
+                    state["status"] = "FAILED"
+                    state["last_error"] = (
+                        f"generate_failed rc={gen_res.get('returncode')}: "
+                        f"{gen_res.get('stderr_tail') or gen_res.get('stdout_tail')}"
+                    )[-800:]
+                    _write_job_state(root, state)
+                    return state
+                state["input_path"] = raw_glb
+                state["current_stage"] = "RETOPO_BAKE"
+                _write_job_state(root, state)
+
+        # Stage 1: Retopo / UV / PBR Bake -> asset_master.glb (skipped when M12d already produced a rigged hero)
+        if not m12d_hero_used:
+            bake_rc, bake_rep, bake_out, bake_err = run_retopo_bake(
+                input_path=state["input_path"],
+                out_dir=staging_dir,
+                profile=state["category"],
+                target_tris=int(opts.get("target_tris", 0)),
+                tex_size=int(opts.get("tex_size", 512)),
+                cpu_fallback=bool(opts.get("cpu_fallback", True)),
             )
-            state["stages"]["generate"] = {
-                "passed": bool(gen_res.get("ok")),
-                "dry_run": bool(gen_res.get("dry_run")),
-                "gpu_lease_tag": gen_res.get("gpu_lease_tag"),
-                "engine": (gen_res.get("route") or {}).get("mesh_engine"),
-                "elapsed_s": gen_res.get("elapsed_s"),
-                "worker_meta": gen_res.get("worker_meta"),
-            }
-            if gen_res.get("dry_run"):
-                state["status"] = "QUEUED"
-                _write_job_state(root, state)
-                return state
-            if not gen_res.get("ok"):
+            if bake_rc != 0 or bake_rep is None:
                 state["status"] = "FAILED"
-                state["last_error"] = (
-                    f"generate_failed rc={gen_res.get('returncode')}: "
-                    f"{gen_res.get('stderr_tail') or gen_res.get('stdout_tail')}"
-                )[-800:]
+                state["last_error"] = f"retopo_bake_failed rc={bake_rc}: {bake_err or bake_out}"[-800:]
+                state["stages"]["retopo_bake"] = {"passed": False, "rc": bake_rc}
                 _write_job_state(root, state)
                 return state
-            state["input_path"] = raw_glb
-            state["current_stage"] = "RETOPO_BAKE"
-            _write_job_state(root, state)
 
-        # Stage 1: Retopo / UV / PBR Bake -> asset_master.glb
-        bake_rc, bake_rep, bake_out, bake_err = run_retopo_bake(
-            input_path=state["input_path"],
-            out_dir=staging_dir,
-            profile=state["category"],
-            target_tris=int(opts.get("target_tris", 0)),
-            tex_size=int(opts.get("tex_size", 512)),
-            cpu_fallback=bool(opts.get("cpu_fallback", True)),
-        )
-        if bake_rc != 0 or bake_rep is None:
-            state["status"] = "FAILED"
-            state["last_error"] = f"retopo_bake_failed rc={bake_rc}: {bake_err or bake_out}"[-800:]
-            state["stages"]["retopo_bake"] = {"passed": False, "rc": bake_rc}
-            _write_job_state(root, state)
-            return state
-
-        master_glb = bake_rep["export"]["master_glb"]
-        state["stages"]["retopo_bake"] = {"passed": True, "tris_after": bake_rep["retopo"]["tris_after"]}
-        update_manifest_section(
-            manifest,
-            "geometry",
-            {
-                "master_glb": master_glb,
-                "web_glb": bake_rep["export"].get("web_glb"),
-                "tris": bake_rep["retopo"]["tris_after"],
-            },
-        )
-        update_manifest_section(
-            manifest,
-            "materials",
-            {
-                **bake_rep["bake"]["maps"],
-                "tex_size": opts.get("tex_size", 512),
-                "texel_density_px_per_m": bake_rep["uv"]["texel_density_px_per_m"],
-            },
-        )
-        save_manifest(manifest, state["manifest_path"])
+            master_glb = bake_rep["export"]["master_glb"]
+            state["stages"]["retopo_bake"] = {"passed": True, "tris_after": bake_rep["retopo"]["tris_after"]}
+            update_manifest_section(
+                manifest,
+                "geometry",
+                {
+                    "master_glb": master_glb,
+                    "web_glb": bake_rep["export"].get("web_glb"),
+                    "tris": bake_rep["retopo"]["tris_after"],
+                },
+            )
+            update_manifest_section(
+                manifest,
+                "materials",
+                {
+                    **bake_rep["bake"]["maps"],
+                    "tex_size": opts.get("tex_size", 512),
+                    "texel_density_px_per_m": bake_rep["uv"]["texel_density_px_per_m"],
+                },
+            )
+            save_manifest(manifest, state["manifest_path"])
 
         # Stage 2 (optional): SkinTokens auto-rigging for hero characters -> skinning_harden
-        if opts.get("enable_rigging") and state["category"] == "hero":
+        if m12d_hero_used:
+            state["current_stage"] = "SKINNING_HARDEN"
+            _write_job_state(root, state)
+            hardened_glb = os.path.join(staging_dir, "asset_hardened.glb")
+            skin_rep = harden_skinning(master_glb, hardened_glb)
+            master_glb = hardened_glb
+            state["stages"]["skinning_harden"] = {"passed": bool(skin_rep.get("ok"))}
+            update_manifest_section(manifest, "rigging_and_motion", {"rigged": True, "rigger": "asset3d_m12d", "lbs_hardened": True})
+            save_manifest(manifest, state["manifest_path"])
+        elif opts.get("enable_rigging") and state["category"] == "hero":
             state["current_stage"] = "RIGGING"
             _write_job_state(root, state)
             rig_out = os.path.join(staging_dir, "asset_rigged.glb")
@@ -466,6 +541,30 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
             state["stages"]["skinning_harden"] = {"passed": bool(skin_rep.get("ok"))}
             update_manifest_section(manifest, "rigging_and_motion", {"rigged": True, "lbs_hardened": True})
             save_manifest(manifest, state["manifest_path"])
+
+        # Stage 2c (optional): motion3d animation generation -> motion_retarget
+        motion_prompts = opts.get("motion_prompts") or []
+        if motion_prompts and (opts.get("enable_rigging") or opts.get("rigged")):
+            state["current_stage"] = "MOTION"
+            _write_job_state(root, state)
+            anim_out = os.path.join(staging_dir, "asset_animated.glb")
+            m_res = generate_and_retarget_motion(
+                asset_id=state["asset_id"],
+                char_glb=master_glb,
+                motion_prompt=motion_prompts[0],
+                out_glb=anim_out,
+                dry_run=bool(opts.get("dry_run_gen", False)),
+            )
+            state["stages"]["motion"] = {
+                "passed": bool(m_res.get("ok")),
+                "dry_run": bool(m_res.get("dry_run")),
+                "gpu_lease_tag": m_res.get("gpu_lease_tag"),
+                "prompt": motion_prompts[0],
+            }
+            if m_res.get("ok") and not m_res.get("dry_run") and os.path.isfile(anim_out):
+                master_glb = anim_out
+                update_manifest_section(manifest, "rigging_and_motion", {"motions": motion_prompts})
+                save_manifest(manifest, state["manifest_path"])
 
         # Stage 3: Tier-1 deterministic QC gate (9 hard gates)
         state["current_stage"] = "TIER1_QC"

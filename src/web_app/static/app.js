@@ -68,6 +68,19 @@ let lastMouseX = 0;
 let lastMouseY = 0;
 const flyKeys = new Set();
 
+// AnimationMixer state (On-Demand: idle = 0 fps when paused)
+let animMixer = null;
+let animClips = [];
+let activeAction = null;
+let animPlaying = false;
+let animRafId = null;
+let animLastTime = 0;
+const animBar = document.getElementById("animBar");
+const animPlayBtn = document.getElementById("animPlayBtn");
+const animClipSelect = document.getElementById("animClipSelect");
+const animScrub = document.getElementById("animScrub");
+const animTimeLabel = document.getElementById("animTimeLabel");
+
 // Nullable WebGL handles (initialized safely inside try/catch below)
 let scene = null;
 let perspCam = null;
@@ -708,6 +721,91 @@ function resizeViewer() {
 }
 window.addEventListener("resize", resizeViewer);
 
+function setupAnimations(root, clips) {
+  if (animRafId !== null) {
+    cancelAnimationFrame(animRafId);
+    animRafId = null;
+  }
+  animPlaying = false;
+  if (animPlayBtn) animPlayBtn.textContent = "Play";
+  if (animMixer) {
+    animMixer.stopAllAction();
+    animMixer = null;
+  }
+  animClips = clips || [];
+  activeAction = null;
+  if (!animBar || !animClipSelect || !animClips.length) {
+    if (animBar) animBar.style.display = "none";
+    return;
+  }
+  animBar.style.display = "flex";
+  animClipSelect.innerHTML = "";
+  animClips.forEach((clip, idx) => {
+    const opt = document.createElement("option");
+    opt.value = String(idx);
+    opt.textContent = clip.name || `Clip ${idx + 1}`;
+    animClipSelect.appendChild(opt);
+  });
+  animMixer = new THREE.AnimationMixer(root);
+  selectAnimClip(0);
+}
+
+function selectAnimClip(idx) {
+  if (!animMixer || !animClips[idx]) return;
+  if (activeAction) activeAction.stop();
+  activeAction = animMixer.clipAction(animClips[idx]);
+  activeAction.reset().play();
+  animMixer.update(0);
+  updateAnimUI();
+  requestRender();
+}
+
+function updateAnimUI() {
+  if (!activeAction) return;
+  const dur = Math.max(0.001, activeAction.getClip().duration || 0.001);
+  const t = Math.max(0, Math.min(dur, activeAction.time % dur));
+  if (animScrub) animScrub.value = String(t / dur);
+  if (animTimeLabel) animTimeLabel.textContent = `${t.toFixed(2)} / ${dur.toFixed(2)}s`;
+}
+
+function animTick(now) {
+  if (!animPlaying || !animMixer) {
+    animRafId = null;
+    return;
+  }
+  const dt = Math.min((now - animLastTime) / 1000, 0.1);
+  animLastTime = now;
+  animMixer.update(dt);
+  updateAnimUI();
+  renderOnce();
+  animRafId = requestAnimationFrame(animTick);
+}
+
+if (animPlayBtn) {
+  animPlayBtn.addEventListener("click", () => {
+    if (!animMixer) return;
+    animPlaying = !animPlaying;
+    animPlayBtn.textContent = animPlaying ? "Pause" : "Play";
+    if (animPlaying) {
+      animLastTime = performance.now();
+      animRafId = requestAnimationFrame(animTick);
+    }
+  });
+}
+if (animClipSelect) {
+  animClipSelect.addEventListener("change", () => selectAnimClip(parseInt(animClipSelect.value, 10) || 0));
+}
+if (animScrub) {
+  animScrub.addEventListener("input", () => {
+    if (!activeAction || !animMixer) return;
+    const dur = Math.max(0.001, activeAction.getClip().duration || 0.001);
+    activeAction.time = parseFloat(animScrub.value) * dur;
+    animMixer.update(0);
+    updateAnimUI();
+    requestRender();
+  });
+}
+
 // --- GLB Loading ---
 function loadGlb(url, label, previewNote = "") {
   if (!webglReady || !loader || !modelRoot) return;
@@ -744,6 +842,7 @@ function loadGlb(url, label, previewNote = "") {
       applyGizmoSize();
 
       undoStack = [];
+      setupAnimations(root, gltf.animations || []);
       applyWireframe();
       syncInspectorFromModel();
       updateBoundsHelper();
@@ -814,6 +913,15 @@ function renderDetails(job) {
     qcSheetWrap.innerHTML = `<img src="${job.qc_sheet_url}" alt="6-View QC Sheet" />`;
   } else {
     qcSheetWrap.innerHTML = `<p class="hint">此資產尚無 Tier-2 六視角診斷拼圖。</p>`;
+  }
+
+  const videoWrap = document.getElementById("previewVideoWrap");
+  if (videoWrap) {
+    if (job.preview_video_url) {
+      videoWrap.innerHTML = `<video controls loop playsinline muted src="${job.preview_video_url}" style="max-width:100%;max-height:70vh;border-radius:8px;border:1px solid var(--border);"></video>`;
+    } else {
+      videoWrap.innerHTML = `<p class="hint">此資產尚無轉盤／動作預覽影片（preview.mp4）。</p>`;
+    }
   }
 
   const t1 = job.tier1_summary;
@@ -989,6 +1097,53 @@ jobForm.addEventListener("submit", async (e) => {
     formStatus.textContent = `送出失敗：${err}`;
   }
 });
+
+// --- Spellcast3D Sidecar Export Relay ---
+const scRefreshBtn = document.getElementById("scRefreshBtn");
+const scStatus = document.getElementById("scStatus");
+const scExportList = document.getElementById("scExportList");
+if (scRefreshBtn && scExportList) {
+  scRefreshBtn.addEventListener("click", async () => {
+    scStatus.textContent = "掃描中…";
+    try {
+      const r = await fetch("/api/spellcast/exports");
+      const data = await r.json();
+      scExportList.innerHTML = "";
+      if (!data.sidecar_available) {
+        scStatus.textContent = "側車 exports 目錄尚未建立";
+        return;
+      }
+      scStatus.textContent = `找到 ${data.count} 個檔案`;
+      for (const f of data.files || []) {
+        const row = document.createElement("div");
+        row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:11px;background:var(--panel-alt);padding:4px 6px;border-radius:5px;";
+        const label = document.createElement("span");
+        label.textContent = f.rel_path;
+        label.style.wordBreak = "break-all";
+        const btn = document.createElement("button");
+        btn.type = "button";
+        btn.className = "btn small";
+        btn.textContent = "Import";
+        btn.addEventListener("click", async () => {
+          scStatus.textContent = `匯入 ${f.name} 中…`;
+          const ir = await fetch("/api/spellcast/import", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ rel_path: f.rel_path, category: "prop", profile: "personal_unrestricted" }),
+          });
+          const ij = await ir.json();
+          scStatus.textContent = ir.ok ? `已接力任務 ${ij.job_id}` : `匯入失敗：${ij.detail || ir.status}`;
+          if (ir.ok) refreshJobs();
+        });
+        row.appendChild(label);
+        row.appendChild(btn);
+        scExportList.appendChild(row);
+      }
+    } catch (err) {
+      scStatus.textContent = `掃描失敗：${err}`;
+    }
+  });
+}
 
 // Init: API & UI FIRST (never blocked by WebGL errors!)
 refreshHealth();

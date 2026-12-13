@@ -284,6 +284,15 @@ def call_vlm(
         try:
             with urllib.request.urlopen(req, timeout=timeout) as resp:
                 doc = json.load(resp)
+        except urllib.error.HTTPError as exc:
+            err_body = ""
+            try:
+                err_body = exc.read().decode("utf-8", errors="replace")[:400]
+            except Exception:
+                pass
+            result = {"ok": False, "error": f"HTTPError {exc.code}: {err_body or exc.reason}"}
+            attempts.append({"max_tokens": budget, "error": result["error"]})
+            break
         except Exception as exc:  # noqa: BLE001
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
             attempts.append({"max_tokens": budget, "error": result["error"]})

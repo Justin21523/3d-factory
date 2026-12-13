@@ -761,6 +761,8 @@ def analyze_scene(th: dict[str, Any]) -> tuple[dict[str, Any], GateCollector, li
         obj_non_finite = 0
         raw_vert_count = len(mesh.vertices)
         total["total_verts_raw"] += raw_vert_count
+        # Skip glTF/Blender bone-display placeholder meshes (e.g. Icosphere*) for G8 grounding AABB.
+        is_bone_placeholder = obj.name.startswith("Icosphere") and not mesh_is_rigged(obj)
         for v in mesh.vertices:
             local_co = v.co
             if not (math.isfinite(local_co.x) and math.isfinite(local_co.y) and math.isfinite(local_co.z)):
@@ -770,13 +772,14 @@ def analyze_scene(th: dict[str, Any]) -> tuple[dict[str, Any], GateCollector, li
             if not (math.isfinite(wco.x) and math.isfinite(wco.y) and math.isfinite(wco.z)):
                 obj_non_finite += 1
                 continue
-            any_finite_vert = True
-            aabb_min.x = min(aabb_min.x, wco.x)
-            aabb_min.y = min(aabb_min.y, wco.y)
-            aabb_min.z = min(aabb_min.z, wco.z)
-            aabb_max.x = max(aabb_max.x, wco.x)
-            aabb_max.y = max(aabb_max.y, wco.y)
-            aabb_max.z = max(aabb_max.z, wco.z)
+            if not is_bone_placeholder:
+                any_finite_vert = True
+                aabb_min.x = min(aabb_min.x, wco.x)
+                aabb_min.y = min(aabb_min.y, wco.y)
+                aabb_min.z = min(aabb_min.z, wco.z)
+                aabb_max.x = max(aabb_max.x, wco.x)
+                aabb_max.y = max(aabb_max.y, wco.y)
+                aabb_max.z = max(aabb_max.z, wco.z)
         total["non_finite_verts"] += obj_non_finite
 
         # World-space bmesh with seam-vertex welding -> true geometric topology.

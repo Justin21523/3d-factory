@@ -1,6 +1,7 @@
 # Sync & Python
 .sync/
 .venv/
+.venv-*/
 venv/
 *.env
 .env

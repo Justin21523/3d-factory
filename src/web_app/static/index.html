@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>3D Factory Local Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261213v3" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261213v4" />
   <script type="importmap">
   {
     "imports": {
@@ -78,6 +78,10 @@
           </select>
         </label>
 
+        <label>Motion Prompt (optional, hero only)
+          <input type="text" name="motion_prompt" placeholder="e.g. idle breathing, walk forward" />
+        </label>
+
         <div class="checks">
           <label class="inline"><input type="checkbox" name="part_split" /> Part Split</label>
           <label class="inline"><input type="checkbox" name="enable_rigging" /> Auto Rigging</label>
@@ -88,6 +92,16 @@
         <button type="submit" class="btn primary" id="submitBtn">Submit Job</button>
         <div class="status-msg" id="formStatus"></div>
       </form>
+
+      <details style="margin-top:12px;border-top:1px solid var(--border);padding-top:8px;">
+        <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--accent);">Import from Spellcast3D</summary>
+        <p class="hint">掃描獨立側車 exports/ 目錄並一鍵接力送入 Spoke B QC 與發佈管線。</p>
+        <div style="display:flex;gap:5px;margin-bottom:6px;">
+          <button type="button" class="btn small" id="scRefreshBtn">Scan Exports</button>
+          <span class="hint" id="scStatus" style="margin:0;align-self:center;">尚未掃描</span>
+        </div>
+        <div id="scExportList" style="display:flex;flex-direction:column;gap:5px;"></div>
+      </details>
     </section>
 
     <!-- Center: Dual Viewer -->
@@ -95,6 +109,7 @@
       <div class="tabs">
         <button class="tab active" data-tab="preview">3D Preview</button>
         <button class="tab" data-tab="qc">6-View QC Sheet</button>
+        <button class="tab" data-tab="video">Preview Video</button>
         <span class="active-asset" id="activeAssetLabel">尚未選擇資產</span>
       </div>
 
@@ -156,6 +171,13 @@
           </div>
         </div>
 
+        <div id="animBar" style="display:none;align-items:center;gap:6px;padding:5px 10px;border-top:1px solid var(--border);background:var(--panel);font-size:11px;">
+          <button type="button" class="btn small" id="animPlayBtn">Play</button>
+          <select id="animClipSelect" style="padding:2px 6px;font-size:11px;"></select>
+          <input type="range" id="animScrub" min="0" max="1" step="0.005" value="0" style="flex:1;" />
+          <span id="animTimeLabel" style="color:var(--muted);min-width:68px;text-align:right;">0.00 / 0.00s</span>
+        </div>
+
         <div class="viewer-footer">
           <span id="viewerHint">使用滑鼠左鍵旋轉、中鍵／Shift+左鍵平移、滾輪縮放（離線 Three.js 0.187.0）。</span>
           <div id="variantBar"></div>
@@ -179,6 +201,12 @@
           </div>
         </div>
       </div>
+
+      <div id="tab-video" class="tab-content">
+        <div class="qc-scroll" id="previewVideoWrap" style="display:flex;align-items:center;justify-content:center;">
+          <p class="hint">此資產尚無轉盤／動作預覽影片（preview.mp4）。</p>
+        </div>
+      </div>
     </section>
 
     <!-- Right: Jobs & Asset Library -->
@@ -196,6 +224,6 @@
     </section>
   </main>
 
-  <script type="module" src="/static/app.js?v=20261213v3"></script>
+  <script type="module" src="/static/app.js?v=20261213v4"></script>
 </body>
 </html>

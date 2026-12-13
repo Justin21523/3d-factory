@@ -143,8 +143,10 @@ class TestWebAppPlaywright(unittest.TestCase):
         pub_ids = [j["asset_id"] for j in published]
         self.assertIn("iron_chest_smoke", pub_ids)
         self.assertIn("iron_chest_partcrafter", pub_ids)
-        # Low-poly asset_master.glb MUST sort first for auto-load safety
-        self.assertEqual(published[0]["asset_id"], "iron_chest_smoke")
+        self.assertIn("hero_m12d_upgraded", pub_ids)
+        # Low-poly asset_master.glb MUST sort before high-poly partcrafter for auto-load safety
+        self.assertFalse(published[0]["is_high_poly"])
+        self.assertNotEqual(published[0]["asset_id"], "iron_chest_partcrafter")
         pc = next(j for j in published if j["asset_id"] == "iron_chest_partcrafter")
         self.assertTrue(pc["is_high_poly"])
         self.assertTrue(pc["preview_is_lod"])

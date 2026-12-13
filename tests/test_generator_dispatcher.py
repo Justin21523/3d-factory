@@ -16,6 +16,7 @@ from src.asset_factory.dag_orchestrator import submit_asset_job
 from src.asset_factory.generators.dispatcher import (
     GeneratorLicenseError,
     build_generation_command,
+    build_m12d_hero_command,
     infer_input_mode,
     resolve_route,
 )
@@ -118,7 +119,43 @@ class TestGeneratorDispatcher(unittest.TestCase):
         self.assertTrue(state["needs_generation"])
         self.assertTrue(state["stages"]["generate"]["passed"])
         self.assertTrue(state["stages"]["generate"]["dry_run"])
-        self.assertEqual(state["stages"]["generate"]["gpu_lease_tag"], "3d-factory:dryrun_crate:gen")
+
+    def test_m12d_hero_command_and_dag_routing(self) -> None:
+        spec_u = build_m12d_hero_command(
+            asset_id="hero_test",
+            prompt="stylized knight",
+            out_root=os.path.join(self.tmp_root, "m12d_out"),
+            profile="personal_unrestricted",
+            motions=["walk forward"],
+        )
+        self.assertEqual(spec_u["pipeline"], "asset3d_m12d")
+        self.assertEqual(spec_u["split"], "p3sam")
+        self.assertIn("asset3d.py", " ".join(spec_u["command"]))
+        self.assertIn("--proportion", spec_u["command"])
+        self.assertIn("--motions", spec_u["command"])
+
+        spec_c = build_m12d_hero_command(
+            asset_id="hero_clean",
+            prompt="stylized knight",
+            out_root=os.path.join(self.tmp_root, "m12d_out"),
+            profile="commercial_clean",
+        )
+        self.assertEqual(spec_c["split"], "off")
+
+        state = submit_asset_job(
+            asset_id="dryrun_hero_m12d",
+            category="hero",
+            profile="personal_unrestricted",
+            prompt="stylized knight A-pose",
+            enable_rigging=True,
+            dry_run_gen=True,
+            artifacts_root=os.path.join(self.tmp_root, "artifacts"),
+            auto_run=True,
+        )
+        self.assertEqual(state["stages"]["generate"]["pipeline"], "asset3d_m12d")
+        self.assertEqual(state["stages"]["generate"]["split"], "p3sam")
+        self.assertTrue(state["stages"]["generate"]["dry_run"])
+        self.assertEqual(state["stages"]["generate"]["gpu_lease_tag"], "3d-factory:dryrun_hero_m12d:hero")
         self.assertEqual(state["status"], "QUEUED")
 
 

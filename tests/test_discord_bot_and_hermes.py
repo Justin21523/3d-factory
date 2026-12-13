@@ -144,6 +144,30 @@ class TestDiscordBotAndHermes(unittest.TestCase):
         self.assertTrue(sub["ok"])
         self.assertEqual(sub["asset_id"], "hermes_crate")
 
+    def test_build_discord_bot_command_tree_registration(self) -> None:
+        bot_py = os.path.join(REPO_ROOT, ".venv-bot", "bin", "python")
+        py = bot_py if os.path.isfile(bot_py) else sys.executable
+        check_imp = subprocess.run([py, "-c", "import discord"], capture_output=True, text=True, timeout=15)
+        if check_imp.returncode != 0:
+            self.skipTest("discord.py not installed in current env or .venv-bot")
+
+        env = dict(os.environ)
+        env["DISCORD_ALLOWED_USER_IDS"] = "123456789"
+        proc = subprocess.run(
+            [
+                py,
+                "-c",
+                "from src.discord_bot.bot import build_discord_bot; c = build_discord_bot(); print('BOT_BUILD_OK', type(c).__name__)",
+            ],
+            cwd=REPO_ROOT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+        )
+        self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
+        self.assertIn("BOT_BUILD_OK Client", proc.stdout)
+
 
 if __name__ == "__main__":
     unittest.main()

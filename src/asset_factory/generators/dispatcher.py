@@ -377,6 +377,79 @@ def _load_asset3d_module() -> Any:
     return mod
 
 
+def build_m12d_hero_command(
+    *,
+    asset_id: str,
+    prompt: str,
+    out_root: str,
+    image: str | None = None,
+    profile: str = "personal_unrestricted",
+    mesh_engine: str = "trellis32",
+    motions: list[str] | None = None,
+    rig_tries: int = 3,
+    tris: int = 20000,
+    tex_size: int = 2048,
+    lease_class: str = "HIGH",
+    max_wait_s: int | None = 180,
+) -> dict[str, Any]:
+    """Build a read-only gpu-lease-wrapped command for the mature M12d asset3d.py hero pipeline."""
+    split_mode = "off" if profile == "commercial_clean" else "p3sam"
+    if profile == "commercial_clean" and mesh_engine not in COMMERCIAL_MESH_ENGINES:
+        raise GeneratorLicenseError(f"mesh_engine '{mesh_engine}' blocked under commercial_clean")
+
+    tag_core = _sanitize_tag(asset_id)
+    lease_tag = f"3d-factory:{tag_core}:hero"
+    inner_cmd = [
+        sys.executable,
+        ASSET3D_PATH,
+        "--prompt",
+        prompt.strip() or f"stylized game hero character {tag_core}",
+        "--name",
+        tag_core,
+        "--out",
+        os.path.abspath(out_root),
+        "--mesh-engine",
+        mesh_engine,
+        "--tris",
+        str(int(tris)),
+        "--texture",
+        str(int(tex_size)),
+        "--pose-spec",
+        "auto",
+        "--split",
+        split_mode,
+        "--garment",
+        "s1",
+        "--legs",
+        "auto",
+        "--skirt-chains",
+        "off",
+        "--rig-tries",
+        str(max(1, int(rig_tries))),
+        "--proportion",
+        "auto",
+    ]
+    if image:
+        inner_cmd += ["--image", os.path.abspath(image)]
+    if motions:
+        inner_cmd += ["--motions", ",".join(m.strip() for m in motions if m.strip())]
+
+    cmd = [GPU_LEASE_BIN, "run", "--class", lease_class, "--tag", lease_tag]
+    if max_wait_s is not None:
+        cmd += ["--max-wait", str(int(max_wait_s))]
+    cmd += ["--", *inner_cmd]
+    return {
+        "asset_id": asset_id,
+        "pipeline": "asset3d_m12d",
+        "profile": profile,
+        "split": split_mode,
+        "mesh_engine": mesh_engine,
+        "gpu_lease_tag": lease_tag,
+        "out_root": os.path.abspath(out_root),
+        "command": cmd,
+    }
+
+
 def _run_comfy_worker(args: argparse.Namespace) -> int:
     """Short-lived worker executed inside `gpu-lease run`."""
     os.environ["HF_HUB_OFFLINE"] = "1"
@@ -405,15 +478,16 @@ def _run_comfy_worker(args: argparse.Namespace) -> int:
 
     if args.mode == "text_to_3d":
         g_concept = ns.wf_concept(args.concept_engine, args.prompt, args.seed, prefix)
-        # Override asset3d's A-pose character suffix with a prop-safe isolated studio prompt
-        prop_prompt = (
-            f"{args.prompt}, single isolated 3D game asset, three-quarter front view, centered in frame, "
-            "plain light grey seamless background, no ground shadow, no text, no watermark, clean even studio lighting"
-        )
-        if args.concept_engine == "flux" and "4" in g_concept and "text" in g_concept["4"].get("inputs", {}):
-            g_concept["4"]["inputs"]["text"] = prop_prompt
-        elif "6" in g_concept and "prompt" in g_concept["6"].get("inputs", {}):
-            g_concept["6"]["inputs"]["prompt"] = prop_prompt
+        # Only override prompt for prop/modular assets; NEVER overwrite hero A-pose prompt!
+        if getattr(args, "category", "prop") in ("prop", "modular"):
+            prop_prompt = (
+                f"{args.prompt}, single isolated 3D game asset, three-quarter front view, centered in frame, "
+                "plain light grey seamless background, no ground shadow, no text, no watermark, clean even studio lighting"
+            )
+            if args.concept_engine == "flux" and "4" in g_concept and "text" in g_concept["4"].get("inputs", {}):
+                g_concept["4"]["inputs"]["text"] = prop_prompt
+            elif "6" in g_concept and "prompt" in g_concept["6"].get("inputs", {}):
+                g_concept["6"]["inputs"]["prompt"] = prop_prompt
         outs = ns.comfy_run(g_concept, f"{args.tag}_concept", timeout=900)
         peak_vram = max(peak_vram, _sample_rtx5080_vram_mib())
         files = ns.out_files(outs)
@@ -503,6 +577,7 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--tex-size", type=int, default=1024)
     ap.add_argument("--decimate-tris", type=int, default=50000)
     ap.add_argument("--tag", default="gen")
+    ap.add_argument("--category", default="prop")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args(argv)
 
