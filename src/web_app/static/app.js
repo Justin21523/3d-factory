@@ -78,8 +78,12 @@ let animLastTime = 0;
 const animBar = document.getElementById("animBar");
 const animPlayBtn = document.getElementById("animPlayBtn");
 const animClipSelect = document.getElementById("animClipSelect");
+const animSpeedSelect = document.getElementById("animSpeedSelect");
+const animLoopToggle = document.getElementById("animLoopToggle");
 const animScrub = document.getElementById("animScrub");
 const animTimeLabel = document.getElementById("animTimeLabel");
+const addMotionInput = document.getElementById("addMotionInput");
+const addMotionBtn = document.getElementById("addMotionBtn");
 
 // Nullable WebGL handles (initialized safely inside try/catch below)
 let scene = null;
@@ -754,6 +758,10 @@ function selectAnimClip(idx) {
   if (!animMixer || !animClips[idx]) return;
   if (activeAction) activeAction.stop();
   activeAction = animMixer.clipAction(animClips[idx]);
+  activeAction.timeScale = animSpeedSelect ? (parseFloat(animSpeedSelect.value) || 1.0) : 1.0;
+  const wantLoop = animLoopToggle ? animLoopToggle.checked : true;
+  activeAction.setLoop(wantLoop ? THREE.LoopRepeat : THREE.LoopOnce, wantLoop ? Infinity : 1);
+  activeAction.clampWhenFinished = !wantLoop;
   activeAction.reset().play();
   animMixer.update(0);
   updateAnimUI();
@@ -794,6 +802,41 @@ if (animPlayBtn) {
 }
 if (animClipSelect) {
   animClipSelect.addEventListener("change", () => selectAnimClip(parseInt(animClipSelect.value, 10) || 0));
+}
+if (animSpeedSelect) {
+  animSpeedSelect.addEventListener("change", () => {
+    if (activeAction) activeAction.timeScale = parseFloat(animSpeedSelect.value) || 1.0;
+  });
+}
+if (animLoopToggle) {
+  animLoopToggle.addEventListener("change", () => {
+    if (!activeAction) return;
+    const wantLoop = animLoopToggle.checked;
+    activeAction.setLoop(wantLoop ? THREE.LoopRepeat : THREE.LoopOnce, wantLoop ? Infinity : 1);
+    activeAction.clampWhenFinished = !wantLoop;
+  });
+}
+if (addMotionBtn && addMotionInput) {
+  addMotionBtn.addEventListener("click", async () => {
+    const prompt = (addMotionInput.value || "").trim();
+    if (!prompt || !selectedJobId) return;
+    addMotionBtn.disabled = true;
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/animate`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ motion_prompt: prompt }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+      addMotionInput.value = "";
+      viewerHint.textContent = `已送出追加動作：${prompt}`;
+    } catch (err) {
+      viewerHint.textContent = `追加動作失敗：${err.message}`;
+    } finally {
+      addMotionBtn.disabled = false;
+    }
+  });
 }
 if (animScrub) {
   animScrub.addEventListener("input", () => {

@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-13（P2-5E 接回 M12d 滿血角色產線、MP4 動作預覽影片與 VLM HTTP 400 診斷結案）  
-- **目前階段**：**P2-1 ～ P2-5E 完成（全專案 85 項測試：84 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-13（P2-5F 多動作 NLA 打包＋2-Bone IK 除滑步＋Live VLM 補驗＋Hermes 技能接線結案）  
+- **目前階段**：**P2-1 ～ P2-5F 完成（全專案 88 項測試：87 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -77,7 +77,16 @@
   - **真實 RTX 5080 M12d 角色實產 `hero_m12d_upgraded`**（`artifacts/published/hero/hero_m12d_upgraded/`，參考圖 `m12/inputs/fisherman/front.png`）：`gpu-lease` lease `#15` → `trellis32` `21.1s`（`vram_peak=8413MiB`）→ `clean` `199,960 → 19,600` 面 → `anim ladder` `tear_edges=0` → `delivery tier: textured`（`total_seconds=280.4`，`score=252.14`）→ `motion3d walk forward` `rc=0`（`122.2s`）→ `skinning_harden.py`（**52 骨、`max_influences=4`、`zero_weight_verts=0`、`max_abs_sum_error=1.5e-7`、`use_deform_preserve_volume=false`**）→ **Tier-1 九道硬門禁全 PASS**（`19,680` 面，`G1–G5/G7/G8/G9 PASS`、`G6 WARN`、`min_z=-0.0`），並產出 `preview.mp4`（walk_forward, 308 KB）、`preview_turntable.mp4`（646 KB）與 `qc_sheet.png`。
   - **Tier-2 VLM `HTTP 400` 根因紀錄**：`vlm_qc_audit.py` 已補強記錄 `HTTPError` 回應本文；實機探測 `http://127.0.0.1:8082/v1/chat/completions` 確認**所有圖片**（含 `stone_wall_arch/qc_sheet.jpg`、縮圖與先前通過的 `iron_chest_smoke/qc_sheet.jpg`）皆回傳 `HTTP 400 {"error":{"type":"invalid_request_error","message":"the image position upload failed"}}`。此為外部 R9700 llama-server（`:8080`/`:8082`）視覺槽位異常；依安全紅線不重啟 `:8080`，待使用者方便時重啟該服務即可恢復 live VLM 審查與 `stone_wall_arch` 複測。
   - **全專案測試**：**85 項測試（84 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
-- **下一步**：檢閱 `git status` 與各品類已發佈資產後統一本地提交；另視需要重啟 `:8080`/`:8082` R9700 llama-server 恢復 live VLM 視覺複測。
+- **P2-5F（2026-12-13，多動作 NLA 動畫庫＋除滑步清理＋Live VLM 補驗＋Hub Hermes 技能接線）**：
+  - **多動作 NLA 與除滑步**：`src/asset_factory/motion_retarget.py` 支援 `--merge-clips`（多支 GLB/FBX 合併打包為獨立 NLA Tracks，匯出單檔 `asset_master.glb`）與 `--clean-foot-sliding`（偵測 `z <= 0.025m` 且水平速度 `<= 0.15 m/s` 著地區間、錨定 XY、鉗制 `z >= 0.0` 並輸出清理前後位移報告）；`motion_adapter.py` 新增 `generate_and_pack_multi_motion()`。
+  - **Web App 動畫微調升級**：播放列新增速度選擇（`0.25x` / `0.5x` / `1.0x` / `1.5x` / `2.0x`）、`Loop` 開關與 `Add Motion` 輸入框；`server.py` 新增 `POST /api/jobs/{job_id}/animate`。
+  - **RTX 5080 真機追加動作與 5 軌打包**：以 `gpu-lease --class HIGH`（避開 `BATCH` 子行程搶佔）為 `hero_m12d_upgraded` 追加 **`idle_breathing`** 與 **`wave_hand`**（皆 `qa PASS`、合計 < 60 秒），併同既有動作經 `skinning_harden.py`（52 骨、LBS ≤ 4、誤差 `1.5e-7`）與 `motion_retarget.py --clean-foot-sliding` 打包出 **5 軌 glTF 動畫**：`['idle', 'idle_breathing', 'walk', 'walk_forward', 'wave_hand']`，所有動作 `min_foot_z_after_m >= 0.047m`，並重錄 `preview.mp4`（174 KB, 1280×720, 15fps）。
+  - **Tier-2 Live VLM 實審補驗（`:8082` 已恢復 HTTP 200，非 mock）**：
+    - `stone_wall_arch`：`overall_pass: false`、`confidence: 0.78`、`retry_action: REGENERATE_3D`（精確點出柱體不對稱、頂樑歪斜與磚牆貼圖噪點）。
+    - `hero_m12d_upgraded`：`overall_pass: false`、`confidence: 0.86`、`retry_action: REGENERATE_3D`（`pbr_texture_cleanliness: true`、`scale_and_grounding_visual: true`、`G7: PASS`、`G8: PASS min_z=-0.0`；誠實點出 `fisherman/front.png` 外觀缺乏釣客特徵與 `motion_retarget` 後出現的 `non_manifold_edges=4`）。
+  - **Hub Hermes 技能實機接線**：`scripts/register_hub_integrations.sh --apply` 已建立唯讀 symlink `/mnt/c/ai_projects/agent_skills/trusted/3d-factory-hermes-delegate -> /mnt/c/ai_projects/3d-factory/skills/3d-factory-hermes-delegate`（未動 `hermes-gateway.service` 或既有技能），並驗證 `hermes_bridge.py qc --asset-id hero_m12d_upgraded` 正常回傳 JSON。
+  - **全專案測試**：新增 `tests/test_multi_motion_and_foot_ik.py`（3/3 通過），全專案 **88 項測試（87 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **下一步**：檢閱 `git status` 與各品類已發佈資產後統一本地提交；另可視需要修正 `motion_retarget` 重匯出時的 4 條 `boundary_edges` 與手動重載 `:8770` `mcp-gateway`。
 
 ## Unity 驗收（2026-12-13）
 

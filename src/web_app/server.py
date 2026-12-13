@@ -504,6 +504,38 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail=str(exc))
         return state
 
+    @app.post("/api/jobs/{job_id}/animate", status_code=202)
+    def animate_job(job_id: str, payload: dict[str, Any]) -> JSONResponse:
+        rec = None
+        for item in _collect_all_jobs():
+            if item.get("job_id") == job_id or item.get("asset_id") == job_id:
+                rec = item
+                break
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+        motion_prompt = str(payload.get("motion_prompt") or "").strip()
+        if not motion_prompt:
+            raise HTTPException(status_code=400, detail="motion_prompt is required")
+        dry_run = bool(payload.get("dry_run", False))
+        base_dir = rec.get("published_dir") or rec.get("staging_dir")
+        if not base_dir or not os.path.isdir(base_dir):
+            raise HTTPException(status_code=400, detail="Job has no artifact directory")
+        src_glb = os.path.join(base_dir, rec.get("original_glb_name") or "asset_master.glb")
+        if not os.path.isfile(src_glb):
+            raise HTTPException(status_code=404, detail=f"Base GLB not found: {src_glb}")
+
+        from src.asset_factory.generators.motion_adapter import generate_and_retarget_motion
+
+        res = generate_and_retarget_motion(
+            asset_id=rec.get("asset_id") or job_id,
+            char_glb=src_glb,
+            motion_prompt=motion_prompt,
+            out_glb=src_glb,
+            retarget=not dry_run,
+            dry_run=dry_run,
+        )
+        return JSONResponse(status_code=200 if dry_run else 202, content=res)
+
     @app.post("/api/jobs/{job_id}/export")
     def export_job(job_id: str, req: ExportRequest) -> dict[str, Any]:
         rec = None

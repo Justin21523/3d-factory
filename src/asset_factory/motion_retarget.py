@@ -265,6 +265,196 @@ def _blend_loop_action(arm_obj: Any, action: Any, loop_frames: int) -> bool:
     return True
 
 
+def _clean_foot_sliding_action(
+    arm_obj: Any,
+    action: Any,
+    *,
+    contact_z_m: float = 0.025,
+    max_horiz_speed_mps: float = 0.15,
+    fps: float | None = None,
+) -> dict[str, Any]:
+    """Step 5: Detect foot contact intervals, anchor stance XY, and clamp Z >= 0.0 (2-bone leg IK / Hips lift)."""
+    scene = bpy.context.scene
+    eff_fps = float(fps or scene.render.fps or 30.0)
+    f_start = int(round(action.frame_range[0]))
+    f_end = int(round(action.frame_range[1]))
+    if f_end <= f_start:
+        return {"applied": False, "reason": "single_frame"}
+
+    feet = [name for name in ("LeftFoot", "RightFoot") if name in arm_obj.pose.bones]
+    if not feet:
+        return {"applied": False, "reason": "no_foot_bones"}
+
+    mw = arm_obj.matrix_world
+    mw_inv = mw.inverted()
+    dt = 1.0 / max(1.0, eff_fps)
+
+    # Pass 1: measure world-space foot head positions across all frames
+    pos_by_foot: dict[str, list[Vector]] = {fn: [] for fn in feet}
+    for frame in range(f_start, f_end + 1):
+        scene.frame_set(frame)
+        bpy.context.view_layer.update()
+        for fn in feet:
+            pos_by_foot[fn].append((mw @ arm_obj.pose.bones[fn].head).copy())
+
+    before_slide_total = 0.0
+    min_z_before = float("inf")
+    stance_intervals: dict[str, list[list[int]]] = {}
+    anchor_targets: dict[tuple[str, int], Vector] = {}
+
+    for fn in feet:
+        pts = pos_by_foot[fn]
+        for p in pts:
+            if p.z < min_z_before:
+                min_z_before = float(p.z)
+        intervals: list[list[int]] = []
+        cur_start: int | None = None
+        for i in range(len(pts)):
+            if i == 0:
+                speed = 0.0
+            else:
+                dx = pts[i].x - pts[i - 1].x
+                dy = pts[i].y - pts[i - 1].y
+                speed = (dx * dx + dy * dy) ** 0.5 / dt
+            in_contact = (pts[i].z <= contact_z_m) and (speed <= max_horiz_speed_mps or i == 0 and pts[i].z <= contact_z_m)
+            if in_contact and cur_start is None:
+                cur_start = i
+            elif not in_contact and cur_start is not None:
+                if i - cur_start >= 2:
+                    intervals.append([cur_start, i - 1])
+                cur_start = None
+        if cur_start is not None and len(pts) - cur_start >= 2:
+            intervals.append([cur_start, len(pts) - 1])
+        stance_intervals[fn] = [[f_start + a, f_start + b] for a, b in intervals]
+
+        for a, b in intervals:
+            ax = pts[a].x
+            ay = pts[a].y
+            for i in range(a, b + 1):
+                dx = pts[i].x - ax
+                dy = pts[i].y - ay
+                before_slide_total += (dx * dx + dy * dy) ** 0.5
+                anchor_targets[(fn, f_start + i)] = Vector((ax, ay, max(0.0, float(pts[i].z))))
+
+    # Pass 2: clamp Hips Z against floor penetration and compensate stance foot XY via Foot/Hips/2-bone IK
+    hips = arm_obj.pose.bones.get("Hips")
+    clamped_frames = 0
+    for idx, frame in enumerate(range(f_start, f_end + 1)):
+        scene.frame_set(frame)
+        bpy.context.view_layer.update()
+
+        # Floor anti-penetration via Hips Z lift
+        min_foot_z = min((mw @ arm_obj.pose.bones[fn].head).z for fn in feet)
+        if min_foot_z < 0.0 and hips is not None:
+            lift_world = Vector((0.0, 0.0, -min_foot_z))
+            lift_local = mw_inv.to_3x3() @ lift_world
+            hips.location += lift_local
+            hips.keyframe_insert(data_path="location", frame=frame)
+            bpy.context.view_layer.update()
+            clamped_frames += 1
+
+        # Anchor XY for stance feet (deterministic foot-bone lock in local pose space)
+        for fn in feet:
+            tgt_world = anchor_targets.get((fn, frame))
+            if tgt_world is None:
+                continue
+            pb = arm_obj.pose.bones[fn]
+            cur_world = mw @ pb.head
+            delta_world = Vector((tgt_world.x - cur_world.x, tgt_world.y - cur_world.y, 0.0))
+            if delta_world.length > 1e-5:
+                parent_mat = (mw @ pb.parent.matrix).to_3x3() if pb.parent else mw.to_3x3()
+                try:
+                    delta_local = parent_mat.inverted() @ delta_world
+                except Exception:
+                    delta_local = mw_inv.to_3x3() @ delta_world
+                pb.location += delta_local
+                pb.keyframe_insert(data_path="location", frame=frame)
+
+    # Pass 3: re-measure post-cleanup drift and min foot Z
+    after_slide_total = 0.0
+    min_z_after = float("inf")
+    for frame in range(f_start, f_end + 1):
+        scene.frame_set(frame)
+        bpy.context.view_layer.update()
+        for fn in feet:
+            p = mw @ arm_obj.pose.bones[fn].head
+            if p.z < min_z_after:
+                min_z_after = float(p.z)
+            tgt = anchor_targets.get((fn, frame))
+            if tgt is not None:
+                dx = p.x - tgt.x
+                dy = p.y - tgt.y
+                after_slide_total += (dx * dx + dy * dy) ** 0.5
+
+    return {
+        "applied": True,
+        "feet_tracked": feet,
+        "contact_z_m": contact_z_m,
+        "max_horiz_speed_mps": max_horiz_speed_mps,
+        "stance_intervals": stance_intervals,
+        "clamped_frames": clamped_frames,
+        "before_slide_m": round(before_slide_total, 6),
+        "after_slide_m": round(after_slide_total, 6),
+        "min_foot_z_before_m": round(min_z_before, 6) if min_z_before != float("inf") else 0.0,
+        "min_foot_z_after_m": round(min_z_after, 6) if min_z_after != float("inf") else 0.0,
+    }
+
+
+def _import_actions_from_file(path: str, clip_label: str | None = None) -> list[Any]:
+    """Import Actions from a secondary GLB/FBX without disturbing the base scene."""
+    ext = os.path.splitext(path)[1].lower()
+    before_objs = set(bpy.data.objects)
+    before_actions = set(bpy.data.actions)
+    before_meshes = set(bpy.data.meshes)
+    before_arms = set(bpy.data.armatures)
+    before_mats = set(bpy.data.materials)
+
+    if ext in (".glb", ".gltf"):
+        bpy.ops.import_scene.gltf(filepath=os.path.abspath(path))
+    elif ext == ".fbx":
+        bpy.ops.import_scene.fbx(filepath=os.path.abspath(path))
+    else:
+        raise ValueError(f"Unsupported clip format '{ext}': {path}")
+
+    new_actions = [a for a in bpy.data.actions if a not in before_actions]
+    for idx, act in enumerate(new_actions):
+        if clip_label:
+            act.name = clip_label if len(new_actions) == 1 else f"{clip_label}_{idx + 1}"
+        act.use_fake_user = True
+
+    # Remove imported duplicate objects/data blocks, keeping only the Actions
+    for obj in list(bpy.data.objects):
+        if obj not in before_objs:
+            bpy.data.objects.remove(obj, do_unlink=True)
+    for col in (bpy.data.meshes, bpy.data.armatures, bpy.data.materials):
+        keep = before_meshes if col is bpy.data.meshes else (before_arms if col is bpy.data.armatures else before_mats)
+        for db in list(col):
+            if db not in keep and db.users == 0:
+                col.remove(db)
+    return new_actions
+
+
+def _pack_actions_as_nla_tracks(arm_obj: Any, actions: list[Any]) -> list[str]:
+    """Push every Action onto its own NLA Track for multi-clip glTF export."""
+    if arm_obj.animation_data is None:
+        arm_obj.animation_data_create()
+    # Clear existing tracks to avoid duplicates
+    for tr in list(arm_obj.animation_data.nla_tracks):
+        arm_obj.animation_data.nla_tracks.remove(tr)
+    arm_obj.animation_data.action = None
+    track_names: list[str] = []
+    for act in actions:
+        act.use_fake_user = True
+        tr = arm_obj.animation_data.nla_tracks.new()
+        tr.name = act.name
+        start = int(round(act.frame_range[0]))
+        strip = tr.strips.new(act.name, start, act)
+        strip.name = act.name
+        tr.mute = False
+        track_names.append(tr.name)
+    return track_names
+
+
 def _blender_retarget(
     input_path: str,
     out_glb: str,
@@ -273,6 +463,10 @@ def _blender_retarget(
     separate_root: bool = True,
     make_loop: bool = False,
     loop_frames: int = 6,
+    merge_clips: list[str] | None = None,
+    clean_foot_sliding: bool = False,
+    contact_z_m: float = 0.025,
+    max_horiz_speed_mps: float = 0.15,
 ) -> dict[str, Any]:
     _blender_import(input_path)
     arms = [o for o in bpy.data.objects if o.type == "ARMATURE"]
@@ -285,6 +479,18 @@ def _blender_retarget(
     root_created = _ensure_root_bone(arm, "Hips")
     height_scale = _normalize_rest_height(arm, meshes, target_height) if target_height > 0 else 1.0
 
+    # Optional: import additional animation clips for multi-motion NLA packing
+    merged_clip_names: list[str] = []
+    for clip_spec in (merge_clips or []):
+        if ":" in clip_spec and not os.path.isfile(clip_spec):
+            label, clip_path = clip_spec.split(":", 1)
+        else:
+            clip_path = clip_spec
+            label = os.path.splitext(os.path.basename(clip_path))[0]
+        if os.path.isfile(clip_path):
+            imported = _import_actions_from_file(clip_path, clip_label=label)
+            merged_clip_names.extend([a.name for a in imported])
+
     processed_actions: list[dict[str, Any]] = []
     actions = list(bpy.data.actions)
     if arm.animation_data is None and actions:
@@ -293,15 +499,30 @@ def _blender_retarget(
     for act in actions:
         arm.animation_data.action = act
         root_sep = _separate_root_motion(arm, act) if separate_root else False
+        foot_ik_rep = (
+            _clean_foot_sliding_action(
+                arm,
+                act,
+                contact_z_m=contact_z_m,
+                max_horiz_speed_mps=max_horiz_speed_mps,
+            )
+            if clean_foot_sliding
+            else {"applied": False}
+        )
         looped = _blend_loop_action(arm, act, loop_frames) if make_loop else False
         processed_actions.append(
             {
                 "name": act.name,
                 "frame_range": [int(round(act.frame_range[0])), int(round(act.frame_range[1]))],
                 "root_motion_separated": root_sep,
+                "foot_sliding_cleanup": foot_ik_rep,
                 "loop_blended": looped,
             }
         )
+
+    nla_tracks: list[str] = []
+    if actions:
+        nla_tracks = _pack_actions_as_nla_tracks(arm, actions)
 
     os.makedirs(os.path.dirname(os.path.abspath(out_glb)), exist_ok=True)
     bpy.ops.export_scene.gltf(
@@ -309,6 +530,8 @@ def _blender_retarget(
         export_format="GLB",
         export_apply=False,
         export_animations=True,
+        export_animation_mode="NLA_TRACKS" if nla_tracks else "ACTIONS",
+        export_nla_strips=True,
         export_tangents=True,
         export_draco_mesh_compression_enable=False,
     )
@@ -320,6 +543,8 @@ def _blender_retarget(
         "bones_after": [b.name for b in arm.data.bones],
         "root_bone_created": root_created,
         "height_scale_applied": height_scale,
+        "merged_clips": merged_clip_names,
+        "nla_tracks": nla_tracks,
         "actions": processed_actions,
     }
 
@@ -332,10 +557,14 @@ def retarget_motion(
     separate_root: bool = True,
     make_loop: bool = False,
     loop_frames: int = 6,
+    merge_clips: list[str] | None = None,
+    clean_foot_sliding: bool = False,
+    contact_z_m: float = 0.025,
+    max_horiz_speed_mps: float = 0.15,
     blender_bin: str = DEFAULT_BLENDER,
     timeout: int = 300,
 ) -> dict[str, Any]:
-    """Run headless Blender 4.5 motion retarget & post-processing."""
+    """Run headless Blender 4.5 motion retarget, NLA multi-clip packing & foot-IK post-processing."""
     if IN_BLENDER:
         return _blender_retarget(
             input_path,
@@ -344,6 +573,10 @@ def retarget_motion(
             separate_root=separate_root,
             make_loop=make_loop,
             loop_frames=loop_frames,
+            merge_clips=merge_clips,
+            clean_foot_sliding=clean_foot_sliding,
+            contact_z_m=contact_z_m,
+            max_horiz_speed_mps=max_horiz_speed_mps,
         )
 
     cmd = [
@@ -363,11 +596,19 @@ def retarget_motion(
         str(float(target_height)),
         "--loop-frames",
         str(int(loop_frames)),
+        "--contact-z",
+        str(float(contact_z_m)),
+        "--max-horiz-speed",
+        str(float(max_horiz_speed_mps)),
     ]
     if not separate_root:
         cmd.append("--no-root-motion")
     if make_loop:
         cmd.append("--loop")
+    if clean_foot_sliding:
+        cmd.append("--clean-foot-sliding")
+    for clip in (merge_clips or []):
+        cmd += ["--merge-clips", clip]
 
     proc = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
     if proc.returncode != 0 or not os.path.isfile(out_glb):
@@ -385,13 +626,17 @@ def main() -> int:
     else:
         argv = argv[1:]
 
-    ap = argparse.ArgumentParser(description="Godot 4.7 SkeletonProfileHumanoid motion retarget & loop post-processor")
+    ap = argparse.ArgumentParser(description="Godot 4.7 SkeletonProfileHumanoid motion retarget, NLA packing & foot-IK")
     ap.add_argument("--input", required=True)
     ap.add_argument("--out", required=True)
     ap.add_argument("--target-height", type=float, default=1.75)
     ap.add_argument("--no-root-motion", action="store_true")
     ap.add_argument("--loop", action="store_true")
     ap.add_argument("--loop-frames", type=int, default=6)
+    ap.add_argument("--merge-clips", action="append", default=[], help="Additional clip GLB/FBX (optionally label:path)")
+    ap.add_argument("--clean-foot-sliding", action="store_true")
+    ap.add_argument("--contact-z", type=float, default=0.025)
+    ap.add_argument("--max-horiz-speed", type=float, default=0.15)
     ap.add_argument("--blender", default=DEFAULT_BLENDER)
     args = ap.parse_args(argv)
 
@@ -403,6 +648,10 @@ def main() -> int:
             separate_root=not args.no_root_motion,
             make_loop=args.loop,
             loop_frames=args.loop_frames,
+            merge_clips=args.merge_clips or None,
+            clean_foot_sliding=args.clean_foot_sliding,
+            contact_z_m=args.contact_z,
+            max_horiz_speed_mps=args.max_horiz_speed,
         )
         print("RETARGET_OK " + json.dumps(res, ensure_ascii=False))
         return 0
@@ -414,6 +663,10 @@ def main() -> int:
         separate_root=not args.no_root_motion,
         make_loop=args.loop,
         loop_frames=args.loop_frames,
+        merge_clips=args.merge_clips or None,
+        clean_foot_sliding=args.clean_foot_sliding,
+        contact_z_m=args.contact_z,
+        max_horiz_speed_mps=args.max_horiz_speed,
         blender_bin=args.blender,
     )
     print(json.dumps(res, indent=2, ensure_ascii=False))

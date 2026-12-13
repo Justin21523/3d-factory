@@ -144,6 +144,106 @@ def generate_and_retarget_motion(
     return {"ok": True, "dry_run": False, "elapsed_s": elapsed_s, "retargeted": False, "out_glb": final_src, **spec}
 
 
+def generate_and_pack_multi_motion(
+    *,
+    asset_id: str,
+    char_glb: str,
+    motion_prompts: list[str],
+    out_glb: str,
+    engine: str = "hymotion",
+    duration: float = 3.0,
+    loop: bool = True,
+    clean_foot_sliding: bool = True,
+    record_preview_mp4: bool = True,
+    dry_run: bool = False,
+    timeout: int = 900,
+) -> dict[str, Any]:
+    """Generate multiple motion clips sequentially under gpu-lease and pack all into one NLA GLB."""
+    prompts = [p.strip() for p in motion_prompts if p and p.strip()]
+    if not prompts:
+        raise ValueError("motion_prompts must contain at least one prompt")
+
+    out_dir = os.path.dirname(os.path.abspath(out_glb))
+    os.makedirs(out_dir, exist_ok=True)
+    clip_results: list[dict[str, Any]] = []
+    clip_specs: list[str] = []
+
+    for idx, prompt in enumerate(prompts):
+        slug = _sanitize_tag(prompt.lower().replace(" ", "_"))[:24] or f"clip_{idx}"
+        if dry_run:
+            spec = build_motion_command(
+                asset_id=f"{asset_id}_{slug}",
+                char_glb=char_glb,
+                motion_prompt=prompt,
+                name=slug,
+                engine=engine,
+                duration=duration,
+                loop=loop,
+            )
+            clip_results.append({"ok": True, "dry_run": True, "name": slug, "prompt": prompt, "gpu_lease_tag": spec["gpu_lease_tag"]})
+            continue
+
+        res = generate_and_retarget_motion(
+            asset_id=f"{asset_id}_{slug}",
+            char_glb=char_glb,
+            motion_prompt=prompt,
+            out_glb=os.path.join(out_dir, f"_clip_{slug}.glb"),
+            name=slug,
+            engine=engine,
+            duration=duration,
+            loop=loop,
+            retarget=False,
+            dry_run=False,
+            timeout=timeout,
+        )
+        clip_results.append({"ok": bool(res.get("ok")), "name": slug, "prompt": prompt, "elapsed_s": res.get("elapsed_s"), "out_glb": res.get("out_glb")})
+        if res.get("ok") and res.get("out_glb") and os.path.isfile(res["out_glb"]):
+            clip_specs.append(f"{slug}:{res['out_glb']}")
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "asset_id": asset_id,
+            "out_glb": os.path.abspath(out_glb),
+            "clips": clip_results,
+            "clean_foot_sliding": clean_foot_sliding,
+        }
+
+    from ..motion_retarget import retarget_motion
+
+    retarget_rep = retarget_motion(
+        char_glb,
+        out_glb,
+        separate_root=True,
+        make_loop=loop,
+        merge_clips=clip_specs or None,
+        clean_foot_sliding=clean_foot_sliding,
+    )
+
+    preview_mp4_res: dict[str, Any] | None = None
+    if record_preview_mp4 and os.path.isfile(out_glb):
+        try:
+            from ..preview_video import render_preview_video
+
+            preview_mp4_res = render_preview_video(
+                out_glb,
+                os.path.join(out_dir, "preview.mp4"),
+            )
+        except Exception as exc:
+            preview_mp4_res = {"ok": False, "error": str(exc)}
+
+    return {
+        "ok": bool(retarget_rep.get("ok")),
+        "dry_run": False,
+        "asset_id": asset_id,
+        "out_glb": os.path.abspath(out_glb),
+        "clips": clip_results,
+        "retarget_report": retarget_rep,
+        "preview_mp4": preview_mp4_res,
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="motion3d gpu-lease adapter with Godot retargeting (P2-5D)")
     ap.add_argument("--asset-id", required=True)
