@@ -1,15 +1,23 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-13  
-- **目前階段**：**Phase 0（專案初始化完成，準備執行 DR-B1 與 DR-B2 深度調研）**  
+- **最後更新**：2026-12-13（Wave 1 + Wave 2 DR-B2 Phase 1 結案）  
+- **目前階段**：**Wave 1（本地 Coding Agent `llm-local` 全能化）＋ Wave 2 DR-B2 Phase 1 核心落地完成（待檢閱後統一提交）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
   - Godot `4.7.2-stable`（`/mnt/c/ai_tools/godot/current/Godot_v4.7.2-stable_linux.x86_64`）  
   - Three.js `0.187.0`（離線 vendor 於 `/mnt/c/ai_tools/app-adapters/vendor/`）  
-  - Unity Editor `6000.4.9f1`（`/home/justin/Unity/Hub/Editor/6000.4.9f1/Editor/Unity` — 授權已啟用，見下方「Unity 驗收（2026-12-13）」）  
-  - 既有一代 3D 工具：`asset3d` / `motion3d`（`/mnt/c/ai_tools/3dgen/`）  
-- **下一步**：執行 **DR-B1（3D 資產全自動產線）** 與 **DR-B2（跨引擎空間幾何與 Unity/Godot/Three.js 橋接）** → 彙整 Spoke B 實作藍圖 v1。
+  - Unity Editor `6000.4.9f1`（`/home/justin/Unity/Hub/Editor/6000.4.9f1/Editor/Unity` — 授權與 `-batchmode` 編譯驗收通過）  
+  - 既有一代 3D 工具：`asset3d` / `motion3d`（`/mnt/c/ai_tools/3dgen/`，唯讀盤點完成見 `docs/LEGACY_3DGEN_AUDIT.md`，已封裝於 `src/asset_factory/legacy_wrapper.py`）  
+- **已驗收之 Phase 0 ＋ Wave 1 ＋ Wave 2 Phase 1 元件（2026-12-13）**：  
+  - **任務 A–C（Phase 0 工程底座）**：標準目錄、`scripts/archive_to_6tb.sh`、Blender Tier-1 QC 閘門（`blender_qc_gate.py` + `qc_cli.py`，3/3 通過）、Godot/Web `AgentBridge v1` + `agent-gate` Gate 1/3 原型（6/6 通過）。  
+  - **Wave 1（本地 Coding Agent `llm-local` 全能化）**：Sidecar `:8082` 支援 `llm-local/{iq3s,fast,q6}` 路由與 `qwen-local` 相容別名；全線 CLI（`opencode`/`opencode2`/`pi-local`/`pi`/`pi-next`/`omp-local`/`claude-local`/`hermes-local`/`ai`/`ai-orchestrate`）統一對齊 `llm-local/iq3s` 與 `AGENTS.md`；新增 `ai-backup-edits` 與 `/backup-edits`；Konsole PTY 與 E2E 實測全數通過（見 `docs/LOCAL_AGENTS_CHEATSHEET.md`）。  
+  - **Wave 2 DR-B2 Phase 1（`21/21` 全專案測試通過）**：  
+    - `P1-1`：`src/asset_factory/legacy_wrapper.py`（100% `gpu-lease` 包裝 + `commercial`/`research` 雙軌）  
+    - `P1-2`：`src/spatial_solver/{schema.py,solver.py,preflight.py}` + `navmesh_worker/`（`recast-navigation` WASM 連通 + SLSQP 零碰撞 `loss = 1.54e-11` + `UNREACHABLE_JUMP` 攔截）  
+    - `P1-3`：`src/asset_factory/blender_exporter.py`（`-colonly` Object 命名強制 + 無壓縮 `asset_master.glb` 過 QC Gate）、`src/bridges/unity/{CrossEngineGlbImporter.cs,AgentBridgeRuntime.cs}`（Unity 6000.4.9f1 `-batchmode` 零錯誤編譯）、`src/bridges/threejs/{SimCore.js,agent_bridge_3d.js}`（120 步同種子 SHA-256 雜湊 100% 一致）  
+- **總驗收報告**：見 `docs/OVERNIGHT_RUN_REPORT_20261213.md`。  
+- **下一步**：檢閱報告與 `git status` 後統一本地提交，並進入 DR-B2 Phase 2（FastMCP `/mcp/game` 與 `skills/` 落地）。
 
 ## Unity 驗收（2026-12-13）
 

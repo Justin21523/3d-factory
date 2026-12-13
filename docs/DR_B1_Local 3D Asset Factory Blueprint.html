@@ -1,0 +1,1981 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2026 本地開源 3D 資產全自動工廠｜互動工程架構儀表板</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Noto+Sans+TC:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Noto Sans TC', -apple-system, BlinkMacSystemFont, sans-serif;
+      background-color: #FAF9F6;
+      color: #1E293B;
+      overflow-x: hidden;
+    }
+    code, pre, .font-mono {
+      font-family: 'JetBrains Mono', monospace;
+    }
+    .chart-container {
+      position: relative;
+      width: 100%;
+      max-width: 760px;
+      margin-left: auto;
+      margin-right: auto;
+      height: 310px;
+      max-height: 390px;
+    }
+    @media (min-width: 768px) {
+      .chart-container {
+        height: 350px;
+      }
+    }
+    .blueprint-canvas-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 860px;
+      margin-left: auto;
+      margin-right: auto;
+      height: 380px;
+      max-height: 440px;
+    }
+    @media (min-width: 768px) {
+      .blueprint-canvas-wrap {
+        height: 420px;
+      }
+    }
+    .nav-pill-active {
+      background-color: #0F766E;
+      color: #FFFFFF;
+      border-color: #0F766E;
+    }
+    .custom-scrollbar::-webkit-scrollbar {
+      height: 6px;
+      width: 6px;
+    }
+    .custom-scrollbar::-webkit-scrollbar-track {
+      background: #F3F1EC;
+    }
+    .custom-scrollbar::-webkit-scrollbar-thumb {
+      background: #CBD5E1;
+      border-radius: 3px;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-teal-100 selection:text-teal-900">
+  <!-- Chosen Palette: Warm Alabaster & Deep Slate-Teal Engineering Harmony (#FAF9F6 background, #FFFFFF cards, #0F766E/#2A9D8F primary teal accents, #3B6998 steel-blue native metrics, #D97706 amber 24GB tier, #DC2626 OOM/restricted alerts) -->
+  <!-- Application Structure Plan: Task-oriented 5-module interactive engineering dashboard with global Hardware Topology (RTX 5080 16GB single-CUDA vs RTX 5080 16GB + RTX 3090 24GB dual-CUDA) and License Profile (commercial_clean vs research_high_detail) switchers, sticky thematic navigation, interactive Chart.js analytics, custom HTML5 Canvas 2D humanoid skeleton & axis conversion blueprint, and live 64GB DDR5 RAM concurrency & QC Gate simulators. Chosen so systems architects and technical artists can filter models, inspect hardware bottlenecks, verify cross-engine contracts, and test memory guardrails dynamically without linear document fatigue. -->
+  <!-- Visualization & Content Choices: 1) SOTA 3D Model VRAM Comparison (Chart.js horizontal bar Canvas) with 16GB/24GB threshold overlays and license/hardware filtering; 2) PBR Texture Compression VRAM & Blender 4.5 Headless Latency Charts (Chart.js bar Canvas) quantifying KTX2 79.2% VRAM savings and >12x EGL/Vulkan speedup; 3) Cross-Engine Canonical Humanoid Skeleton & Z-Up to Y-Up Axis Contract Diagram (HTML5 Canvas 2D) with clickable bone groups and coordinate-space toggle; 4) Per-Stage GPU VRAM & Interactive 64GB DDR5 RAM Concurrency Stress Simulator (Chart.js bar Canvas + JS state) verifying MAX_CONCURRENT_HEAVY_STAGES <= 2; 5) Interactive Tier-1/Tier-2 Conjunctive VLM QC Gate & FastMCP/Manifest Contract Explorers (HTML/CSS/Tailwind + Vanilla JS). Confirmed NO SVG and NO Mermaid JS used. -->
+  <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+
+  <header class="bg-white border-b border-stone-200 sticky top-0 z-40 shadow-sm">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded text-xs font-semibold bg-teal-50 text-teal-800 border border-teal-200">
+              2026.12 深度工程藍圖
+            </span>
+            <span class="inline-flex items-center px-2.5 py-0.5 rounded text-xs font-mono bg-stone-100 text-stone-700 border border-stone-200">
+              Ryzen 9 9950X · 64GB DDR5 · R9700 32GB · RTX 5080 16GB
+            </span>
+          </div>
+          <h1 class="text-lg sm:text-xl font-bold text-slate-900 mt-1">
+            本地開源 3D 資產全自動工廠｜跨引擎架構與算力決策儀表板
+          </h1>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 bg-stone-50 p-2 rounded-lg border border-stone-200">
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-semibold text-slate-600">硬體拓撲：</span>
+            <button id="btn-hw-5080" onclick="setHardwareMode('5080')" class="px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-teal-700 text-white border-teal-700">
+              🖥️ 現況 RTX 5080 (16GB)
+            </button>
+            <button id="btn-hw-dual" onclick="setHardwareMode('dual')" class="px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-white text-slate-700 border-stone-300 hover:bg-stone-100">
+              🚀 擴充 +RTX 3090 (24GB)
+            </button>
+          </div>
+          <div class="h-4 w-px bg-stone-300 hidden sm:block"></div>
+          <div class="flex items-center gap-1.5">
+            <span class="text-xs font-semibold text-slate-600">授權策略：</span>
+            <button id="btn-prof-comm" onclick="setProfileMode('commercial_clean')" class="px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-slate-800 text-white border-slate-800">
+              🛡️ commercial_clean
+            </button>
+            <button id="btn-prof-res" onclick="setProfileMode('research_high_detail')" class="px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-white text-slate-700 border-stone-300 hover:bg-stone-100">
+              🔬 research_high_detail
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <nav class="flex items-center gap-1.5 overflow-x-auto pt-3 pb-1 custom-scrollbar" aria-label="架構模組導覽">
+        <button onclick="switchTab('tab-sota')" id="nav-tab-sota" class="nav-pill-active whitespace-nowrap px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium border border-stone-300 transition cursor-pointer">
+          1️⃣ 3D 生成選型與 Blackwell 陷阱
+        </button>
+        <button onclick="switchTab('tab-retopo')" id="nav-tab-retopo" class="bg-white text-slate-700 hover:bg-stone-100 whitespace-nowrap px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium border border-stone-300 transition cursor-pointer">
+          2️⃣ 無頭重拓撲、UV 與 OptiX 烘焙
+        </button>
+        <button onclick="switchTab('tab-rig')" id="nav-tab-rig" class="bg-white text-slate-700 hover:bg-stone-100 whitespace-nowrap px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium border border-stone-300 transition cursor-pointer">
+          3️⃣ 標準人形骨架與動作管線
+        </button>
+        <button onclick="switchTab('tab-qc')" id="nav-tab-qc" class="bg-white text-slate-700 hover:bg-stone-100 whitespace-nowrap px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium border border-stone-300 transition cursor-pointer">
+          4️⃣ 雙層自動化 QC 品管閘門
+        </button>
+        <button onclick="switchTab('tab-dag')" id="nav-tab-dag" class="bg-white text-slate-700 hover:bg-stone-100 whitespace-nowrap px-3.5 py-1.5 rounded-md text-xs sm:text-sm font-medium border border-stone-300 transition cursor-pointer">
+          5️⃣ DAG 調度、RAM 壓力與 FastMCP
+        </button>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3" aria-label="即時架構摘要指標">
+      <div class="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
+        <div class="text-xs font-medium text-slate-500">主力 PBR 3D 生成路徑</div>
+        <div id="kpi-3d-engine" class="text-sm font-bold text-teal-800 mt-1">TRELLIS.2 FP8 / Pixal3D-MV</div>
+        <div id="kpi-3d-sub" class="text-xs text-slate-600 mt-1">13.8–14.2 GB VRAM · ComfyUI v0.34+ 原生</div>
+      </div>
+      <div class="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
+        <div class="text-xs font-medium text-slate-500">綁骨與動作合成主力</div>
+        <div id="kpi-rig-engine" class="text-sm font-bold text-slate-800 mt-1">SkinTokens (14GB) + Kimodo (&lt;3GB)</div>
+        <div id="kpi-rig-sub" class="text-xs text-slate-600 mt-1">MIT / NVIDIA Open · 免 spconv 支援 sm_120</div>
+      </div>
+      <div class="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
+        <div class="text-xs font-medium text-slate-500">64GB DDR5 主記憶體峰值護欄</div>
+        <div id="kpi-ram-guard" class="text-sm font-bold text-amber-700 mt-1">單階段 29.5 GB（餘裕 34.5 GB）</div>
+        <div id="kpi-ram-sub" class="text-xs text-slate-600 mt-1">嚴守 MAX_CONCURRENT_HEAVY_STAGES ≤ 2</div>
+      </div>
+      <div class="bg-white p-4 rounded-xl border border-stone-200 shadow-xs">
+        <div class="text-xs font-medium text-slate-500">雙層品管與吞吐增益</div>
+        <div id="kpi-qc-metric" class="text-sm font-bold text-teal-800 mt-1">Tier-1 硬門禁 + VLM 94.8% 準確率</div>
+        <div id="kpi-qc-sub" class="text-xs text-slate-600 mt-1">消除純視覺審查 45.6% 誤放風險</div>
+      </div>
+    </section>
+
+    <!-- MODULE 1: SOTA 3D GENERATION & BLACKWELL TRAPS -->
+    <section id="tab-sota" class="space-y-6">
+      <div class="bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-2 border-b border-stone-100 pb-3 mb-4">
+          <div>
+            <span class="text-xs font-semibold uppercase tracking-wider text-teal-700">Stage 1 – Stage 3 · 生成模型選型與硬體相容性</span>
+            <h2 class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5">2026 年底本地開源 3D 生成 SOTA 評測與多品類選型</h2>
+          </div>
+          <span class="text-xs bg-stone-100 text-slate-700 px-2.5 py-1 rounded font-medium">
+            註：Hunyuan3D 2.5 / 3.0 / 3.1 皆閉源託管，未釋出本地權重
+          </span>
+        </div>
+        <p class="text-sm text-slate-600 leading-relaxed">
+          本模組彙整截至 2026 年 12 月可於本地部署的開源 3D 基礎模型實測與顯存門檻。您可以透過下方圖表篩選器對比<strong>原生 FP16/BF16</strong> 與 <strong>FP8/INT8 低顯存量化模式</strong>在 RTX 5080 (16GB) 與 RTX 3090 (24GB) 之間的硬體邊界，並切換四大遊戲資產類別（硬表面道具、可拆件角色、模組建築、兩階段 2D-to-3D）與 Blackwell (<code class="text-xs bg-stone-100 px-1 py-0.5 rounded">sm_120</code> / CUDA 13) 部署檢核清單。
+        </p>
+
+        <div class="mt-5 bg-stone-50 p-4 rounded-xl border border-stone-200">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-3">
+            <div>
+              <h3 class="text-sm font-bold text-slate-800">主流開源 3D 模型 VRAM 需求對比（原生 vs. 量化 / Low-VRAM）</h3>
+              <p class="text-xs text-slate-500">基準線：綠色 16 GB（RTX 5080 現況上限）｜琥珀色 24 GB（RTX 3090 擴充門檻）</p>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button onclick="filterVramChart('all')" id="vram-filter-all" class="px-2.5 py-1 text-xs font-medium rounded bg-teal-700 text-white cursor-pointer">全部模型 (8)</button>
+              <button onclick="filterVramChart('5080')" id="vram-filter-5080" class="px-2.5 py-1 text-xs font-medium rounded bg-white text-slate-700 border border-stone-300 hover:bg-stone-100 cursor-pointer">5080 16GB 可執行</button>
+              <button onclick="filterVramChart('commercial')" id="vram-filter-commercial" class="px-2.5 py-1 text-xs font-medium rounded bg-white text-slate-700 border border-stone-300 hover:bg-stone-100 cursor-pointer">僅商用安全授權</button>
+            </div>
+          </div>
+          <div class="chart-container">
+            <canvas id="vramChart"></canvas>
+          </div>
+          <div class="mt-2 text-xs text-slate-500 flex flex-wrap justify-between gap-2">
+            <span>💡 互動提示：點擊圖表上方按鈕可過濾授權與 16GB 可行性；懸停長條可檢視官方基準與 <code class="bg-white px-1 rounded">[推估]</code> 說明。</span>
+            <span>數據來源：官方 README 與本機 16GB 8/8 穩定實測緩衝估算</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-7 bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs flex flex-col justify-between">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">四大遊戲資產類別生成策略分流器</h3>
+            <p class="text-xs text-slate-500 mt-1 mb-4">點選不同遊戲資產類型，檢視最佳商業安全路線、替代方案與實證工程禁忌。</p>
+            <div class="grid grid-cols-2 sm:grid-cols-4 gap-2 mb-4">
+              <button onclick="selectCategory('hard_surface')" id="cat-btn-hard_surface" class="px-3 py-2 text-xs font-semibold rounded-lg border bg-teal-700 text-white border-teal-700 text-left cursor-pointer">
+                ⚔️ 硬表面道具
+              </button>
+              <button onclick="selectCategory('character')" id="cat-btn-character" class="px-3 py-2 text-xs font-semibold rounded-lg border bg-stone-50 text-slate-700 border-stone-200 hover:bg-stone-100 text-left cursor-pointer">
+                🧝 角色與可拆件
+              </button>
+              <button onclick="selectCategory('modular')" id="cat-btn-modular" class="px-3 py-2 text-xs font-semibold rounded-lg border bg-stone-50 text-slate-700 border-stone-200 hover:bg-stone-100 text-left cursor-pointer">
+                🏛️ 模組化建築
+              </button>
+              <button onclick="selectCategory('two_stage')" id="cat-btn-two_stage" class="px-3 py-2 text-xs font-semibold rounded-lg border bg-stone-50 text-slate-700 border-stone-200 hover:bg-stone-100 text-left cursor-pointer">
+                🎨 兩階段 2D→3D
+              </button>
+            </div>
+            <div id="category-detail-box" class="bg-stone-50 rounded-xl p-4 border border-stone-200 space-y-3 text-sm">
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-5 bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs">
+          <div class="flex items-center justify-between mb-2">
+            <h3 class="text-base font-bold text-slate-900">RTX 5080 Blackwell (<code class="text-xs bg-stone-100 px-1 rounded">sm_120</code>) 五大部署陷阱</h3>
+            <span id="trap-progress" class="text-xs font-mono font-semibold text-teal-700 bg-teal-50 px-2 py-0.5 rounded">已核對 5/5</span>
+          </div>
+          <p class="text-xs text-slate-500 mb-3">勾選檢核項目以確認 Linux + CUDA 13 環境已封堵所有編譯與靜默降級風險：</p>
+          <div id="blackwell-checklist" class="space-y-2.5">
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-3 mb-4">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">2026 年底本地開源 3D 生成模型完整工程對比表</h3>
+            <p class="text-xs text-slate-500">涵蓋架構、商用合規、峰值 VRAM/RAM 與硬體可行性標籤</p>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <input id="model-search" oninput="renderModelTable()" type="text" placeholder="搜尋模型名稱或關鍵字 (如 MIT, O-Voxel)..." class="px-3 py-1.5 text-xs border border-stone-300 rounded-lg bg-stone-50 focus:bg-white focus:outline-none focus:border-teal-600 w-56" />
+            <select id="model-tag-filter" onchange="renderModelTable()" class="px-2.5 py-1.5 text-xs border border-stone-300 rounded-lg bg-stone-50 text-slate-700">
+              <option value="all">所有硬體標籤</option>
+              <option value="5080">RTX 5080 16GB 現在可做</option>
+              <option value="3090">需 RTX 3090 24GB 擴充</option>
+              <option value="avoid">商用不建議</option>
+            </select>
+          </div>
+        </div>
+        <div class="overflow-x-auto custom-scrollbar border border-stone-200 rounded-lg">
+          <table class="min-w-full divide-y divide-stone-200 text-xs">
+            <thead class="bg-stone-100 text-slate-700 font-semibold">
+              <tr>
+                <th class="px-3 py-2.5 text-left">模型名稱與版本</th>
+                <th class="px-3 py-2.5 text-left">輸出格式與架構</th>
+                <th class="px-3 py-2.5 text-left">授權與合規</th>
+                <th class="px-3 py-2.5 text-left">Peak VRAM / RAM</th>
+                <th class="px-3 py-2.5 text-left">硬體可行性標籤</th>
+              </tr>
+            </thead>
+            <tbody id="model-table-body" class="divide-y divide-stone-200 bg-white">
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULE 2: HEADLESS RETOPOLOGY, UV & PBR BAKING -->
+    <section id="tab-retopo" class="hidden space-y-6">
+      <div class="bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs">
+        <div class="border-b border-stone-100 pb-3 mb-4">
+          <span class="text-xs font-semibold uppercase tracking-wider text-teal-700">Stage 4 · 確定性幾何清理與 PBR 烘焙</span>
+          <h2 class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5">Blender 4.5.17 LTS 全無頭後製管線：重拓撲、UV 與 Cycles OptiX 烘焙</h2>
+        </div>
+        <p class="text-sm text-slate-600 leading-relaxed">
+          AI 生成的原始高模高達 30 萬至 100 萬三角面且常夾雜非流形殘面與烘焙高光。本模組捨棄面數受限或授權受阻的神經重拓撲模型，改由 <strong>Ryzen 9 9950X 純 CPU 確定性演算法（0 GB VRAM）</strong> 執行拓撲重建與 <code class="text-xs bg-stone-100 px-1 rounded">xatlas</code> 零重疊 UV 打包，再由 <strong>RTX 5080 Cycles OptiX</strong> 完成高低模 PBR 烘焙並拆分 Godot/Unity 主檔與 Three.js Web KTX2 雙軌封裝。
+        </p>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-5">
+          <div class="bg-stone-50 p-4 rounded-xl border border-stone-200">
+            <h3 class="text-sm font-bold text-slate-800">PBR 貼圖壓縮 GPU VRAM 佔用對比（2K / 3 張貼圖）</h3>
+            <p class="text-xs text-slate-500 mb-3">WebP 解碼後仍佔未壓縮 RGBA8 顯存；KTX2 (1×ETC1S + 2×UASTC) 實省 79.2% VRAM</p>
+            <div class="chart-container">
+              <canvas id="ktxChart"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-stone-50 p-4 rounded-xl border border-stone-200">
+            <h3 class="text-sm font-bold text-slate-800">Blender 4.5 Linux 無頭渲染單張延遲（512×512）</h3>
+            <p class="text-xs text-slate-500 mb-3">原生 EGL / AMD iGPU Vulkan 較 Xvfb CPU llvmpipe 提速 &gt;12× 並根除 GLX 崩潰</p>
+            <div class="chart-container">
+              <canvas id="renderLatencyChart"></canvas>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs space-y-4">
+          <h3 class="text-base font-bold text-slate-900">確定性重拓撲與 Texel Density 面積預算試算器</h3>
+          <p class="text-xs text-slate-500">選擇資產類別與貼圖解析度，動態計算單張貼圖可承載的最大 3D 表面積與對應重拓撲引擎。</p>
+
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">資產類別 (Target TD)</label>
+              <select id="td-category" onchange="updateTdCalculator()" class="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-stone-50">
+                <option value="hero">Hero 角色 (1024 px/m · 利用率 79%)</option>
+                <option value="prop">一般硬表面道具 (512 px/m · 利用率 78%)</option>
+                <option value="modular">模組化建築套件 (256 px/m · 利用率 80%)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold text-slate-700 mb-1">目標貼圖解析度</label>
+              <select id="td-resolution" onchange="updateTdCalculator()" class="w-full px-3 py-2 text-xs border border-stone-300 rounded-lg bg-stone-50">
+                <option value="2048">2048 × 2048 (2K)</option>
+                <option value="1024">1024 × 1024 (1K)</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="td-result-card" class="bg-teal-50/60 border border-teal-200 rounded-xl p-4 space-y-2 text-xs">
+          </div>
+
+          <div class="border-t border-stone-200 pt-3">
+            <h4 class="text-xs font-bold text-slate-800 mb-2">跨引擎雙軌 `.glb` 壓縮與格式契約</h4>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
+                <div class="font-bold text-slate-800">📦 Master `.glb` (Godot 4.7.2 / Unity 6)</div>
+                <ul class="mt-1.5 space-y-1 text-slate-600 list-disc list-inside">
+                  <li>幾何：<strong>嚴格未壓縮</strong>（Godot 標準匯入器拒收 Draco / Meshopt / Quantization）</li>
+                  <li>貼圖：PNG 或 KTX2 (<code class="bg-white px-1 rounded">KHR_texture_basisu</code>)</li>
+                  <li>ORM 通道：R=AO, G=Roughness, B=Metallic (Linear)</li>
+                </ul>
+              </div>
+              <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
+                <div class="font-bold text-teal-800">🌐 Web `.web.glb` (Three.js 0.187.0)</div>
+                <ul class="mt-1.5 space-y-1 text-slate-600 list-disc list-inside">
+                  <li>幾何：<code class="bg-white px-1 rounded">@gltf-transform/cli</code> Meshopt / Draco</li>
+                  <li>Normal &amp; ORM：<strong>一律 UASTC + Zstd</strong>（禁 ETC1S 防法線區塊雜訊）</li>
+                  <li>Base Color：一般道具 ETC1S、Hero 角色 UASTC</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-base font-bold text-slate-900">Cycles OptiX 無頭烘焙核心腳本</h3>
+              <button onclick="copyCode('code-bake', this)" class="px-2.5 py-1 text-xs font-medium bg-stone-100 hover:bg-stone-200 text-slate-700 rounded border border-stone-300 cursor-pointer">
+                📋 複製腳本
+              </button>
+            </div>
+            <p class="text-xs text-slate-500 mb-3">動態探測 <code class="bg-stone-100 px-1 rounded">OPTIX → CUDA</code> 防止靜默落回 CPU，並依包圍盒對角線自動縮放光線投射包絡（Envelope）。</p>
+            <pre id="code-bake" class="bg-slate-900 text-slate-100 p-3.5 rounded-lg text-xs overflow-x-auto custom-scrollbar leading-relaxed"><code># env -u DISPLAY blender --background --factory-startup --python blender_bake_pbr.py
+import bpy
+
+scene = bpy.context.scene
+scene.render.engine = "CYCLES"
+scene.cycles.device = "GPU"
+scene.cycles.samples = 32
+scene.cycles.use_denoising = False
+
+prefs = bpy.context.preferences.addons["cycles"].preferences
+selected_backend = None
+for backend in ("OPTIX", "CUDA"):
+    prefs.compute_device_type = backend
+    prefs.get_devices()
+    gpus = [d for d in prefs.devices if d.type == backend]
+    if gpus:
+        for d in prefs.devices:
+            d.use = (d.type == backend)
+        selected_backend = backend
+        break
+assert selected_backend is not None, "FATAL: no Cycles OPTIX or CUDA GPU detected"
+
+bake = scene.render.bake
+bake.use_selected_to_active = True
+bake.use_cage = False
+bake.cage_extrusion = max(0.005, bbox_diag * 0.015)
+bake.max_ray_distance = max(0.02, bbox_diag * 0.04)
+bake.margin = 16
+bake.margin_type = "ADJACENT_FACES"
+bake.normal_space = "TANGENT"
+bake.normal_r, bake.normal_g, bake.normal_b = "POS_X", "POS_Y", "POS_Z"</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULE 3: CANONICAL SKELETON & MOTION PIPELINE -->
+    <section id="tab-rig" class="hidden space-y-6">
+      <div class="bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs">
+        <div class="border-b border-stone-100 pb-3 mb-4">
+          <span class="text-xs font-semibold uppercase tracking-wider text-teal-700">Stage 5 · 自動綁骨、蒙皮硬化與動作重定向</span>
+          <h2 class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5">跨引擎單一標準人形骨架契約與 2026 綁骨動作管線</h2>
+        </div>
+        <p class="text-sm text-slate-600 leading-relaxed">
+          2026 年自動綁骨與文生動作迎來關鍵世代交替：<strong>SkinTokens/TokenRig（MIT、免 <code class="text-xs bg-stone-100 px-1 rounded">spconv</code>、原生地支援 RTX 5080 <code class="text-xs bg-stone-100 px-1 rounded">cu128</code>）</strong> 較舊世代基線提升 98%–133% 蒙皮精度；<strong>NVIDIA Kimodo</strong> 設定 <code class="text-xs bg-stone-100 px-1 rounded">TEXT_ENCODER_DEVICE=cpu</code> 僅需 <strong>&lt;3 GB VRAM</strong> 並原生支援路徑航點與起訖鎖定。所有角色統一對齊 <strong>Godot 4.7 <code class="text-xs bg-stone-100 px-1 rounded">SkeletonProfileHumanoid</code> 56 骨標準</strong>，實現 Godot / Unity 6 / Three.js 零扭轉共用動畫。
+        </p>
+
+        <div class="mt-5 bg-stone-50 p-4 rounded-xl border border-stone-200">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+            <div>
+              <h3 class="text-sm font-bold text-slate-800">互動式技術藍圖：跨引擎單一標準人形骨架與軸向轉換契約</h3>
+              <p class="text-xs text-slate-500">點擊畫布上的骨架節點或切換空間模式，檢視 Bone Roll 規則與純旋轉矩陣 $R_x(-90^\circ)$ ($\det = +1$)</p>
+            </div>
+            <div class="flex items-center gap-1.5">
+              <button onclick="setSkeletonView('both')" id="skel-view-both" class="px-2.5 py-1 text-xs font-medium rounded bg-teal-700 text-white cursor-pointer">雙空間對照視圖</button>
+              <button onclick="setSkeletonView('blender')" id="skel-view-blender" class="px-2.5 py-1 text-xs font-medium rounded bg-white text-slate-700 border border-stone-300 cursor-pointer">Blender Z-Up</button>
+              <button onclick="setSkeletonView('gltf')" id="skel-view-gltf" class="px-2.5 py-1 text-xs font-medium rounded bg-white text-slate-700 border border-stone-300 cursor-pointer">glTF / Godot Y-Up</button>
+            </div>
+          </div>
+
+          <div class="blueprint-canvas-wrap bg-white rounded-lg border border-stone-200 overflow-hidden">
+            <canvas id="skeletonBlueprintCanvas"></canvas>
+          </div>
+
+          <div id="bone-inspector-bar" class="mt-3 p-3 bg-white rounded-lg border border-teal-200 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div>
+              <span class="font-bold text-teal-800" id="selected-bone-title">選定骨段：Root → Hips 核心層級</span>
+              <span class="text-slate-600 ml-2" id="selected-bone-desc">Root 置於原點 (0,0,0) 唯一承載水平 Root Motion 與 Yaw；Hips Tail 朝 +Z、局部 +Z 朝前（Blender -Y）。</span>
+            </div>
+            <span class="font-mono text-slate-500 shrink-0" id="selected-bone-engines">Godot / Unity / Three.js 同名直映</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs space-y-3">
+          <h3 class="text-base font-bold text-slate-900">純無頭 <code class="text-xs bg-stone-100 px-1 rounded">bpy</code> 動作重定向與除滑步五步驟</h3>
+          <p class="text-xs text-slate-500">零付費 GUI 外掛，將 Kimodo / MoMask 輸出轉為遊戲引擎可用之乾淨動畫軌道：</p>
+          <div id="retarget-steps" class="space-y-2">
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs flex flex-col justify-between">
+          <div>
+            <div class="flex items-center justify-between mb-2">
+              <h3 class="text-base font-bold text-slate-900">GPU 蒙皮權重硬化後處理（4 骨上限 + LBS）</h3>
+              <button onclick="copyCode('code-skin', this)" class="px-2.5 py-1 text-xs font-medium bg-stone-100 hover:bg-stone-200 text-slate-700 rounded border border-stone-300 cursor-pointer">
+                📋 複製腳本
+              </button>
+            </div>
+            <p class="text-xs text-slate-500 mb-3">停用 Dual Quaternion 對齊三大引擎 Linear Blend Skinning，平滑肩胯權重並根除 <code class="bg-stone-100 px-1 rounded">ACCESSOR_WEIGHTS_NON_NORMALIZED</code>。</p>
+            <pre id="code-skin" class="bg-slate-900 text-slate-100 p-3.5 rounded-lg text-xs overflow-x-auto custom-scrollbar leading-relaxed"><code># bpy_harden_skinning.py: enforce GPU 4-influence cap, shoulder/hip smooth, LBS parity
+import bpy
+
+def harden_skinning_weights(
+    mesh_obj,
+    shoulder_hip_groups=("LeftUpperArm", "RightUpperArm", "LeftUpperLeg", "RightUpperLeg"),
+):
+    bpy.context.view_layer.objects.active = mesh_obj
+    for mod in mesh_obj.modifiers:
+        if mod.type == "ARMATURE":
+            mod.use_deform_preserve_volume = False
+
+    bpy.ops.object.mode_set(mode="WEIGHT_PAINT")
+    for gname in shoulder_hip_groups:
+        vg = mesh_obj.vertex_groups.get(gname)
+        if vg is not None:
+            mesh_obj.vertex_groups.active_index = vg.index
+            bpy.ops.object.vertex_group_smooth(
+                group_select_mode="ACTIVE", factor=0.30, repeat=2, expand=0.0
+            )
+
+    bpy.ops.object.vertex_group_clean(group_select_mode="ALL", limit=0.01, keep_single=True)
+    bpy.ops.object.vertex_group_limit_total(group_select_mode="ALL", limit=4)
+    bpy.ops.object.vertex_group_normalize_all(group_select_mode="ALL", lock_active=False)
+    bpy.ops.object.mode_set(mode="OBJECT")</code></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULE 4: DUAL-TIER QC GATE -->
+    <section id="tab-qc" class="hidden space-y-6">
+      <div class="bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs">
+        <div class="border-b border-stone-100 pb-3 mb-4">
+          <span class="text-xs font-semibold uppercase tracking-wider text-teal-700">Stage 6 · 確定性幾何硬門禁 + 公制標註 VLM 審查</span>
+          <h2 class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5">雙層自動化品管閘門（QC Gate）與有界重試斷路器</h2>
+        </div>
+        <p class="text-sm text-slate-600 leading-relaxed">
+          <em>WorldCoder-Bench</em> 實證純視覺檢查代理會將 <strong>45.6% 嚴重瑕疵資產誤判通過</strong>；而併附精準公制 3D 包圍盒清單可將 VLM 空間審查準確率從 <strong>68.6% 躍升至 94.8%（+26.2 pp）</strong>。本工廠先以 <strong>Tier-1 零 LLM 成本幾何硬門禁（&lt;2 秒）</strong> 攔截拓撲與 glTF 規範錯誤，再透過 <strong>AMD iGPU (<code class="text-xs bg-stone-100 px-1 rounded">renderD129</code>) Vulkan 離屏渲染</strong>產出 6 視角診斷拼圖交由 R9700 Qwen3.8-27B 執行合取式（Conjunctive）審查。
+        </p>
+
+        <div class="mt-5">
+          <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-3">
+            <h3 class="text-base font-bold text-slate-900">Tier-1 九大確定性幾何硬門禁（CPU <code class="text-xs bg-stone-100 px-1 rounded">bmesh</code> / <code class="text-xs bg-stone-100 px-1 rounded">trimesh</code> / <code class="text-xs bg-stone-100 px-1 rounded">gltf_validator</code>）</h3>
+            <div class="flex items-center gap-1.5 text-xs">
+              <span class="text-slate-600 font-medium">LOD 預算檢視：</span>
+              <button onclick="setLodTier('hero')" id="lod-btn-hero" class="px-2.5 py-1 rounded bg-teal-700 text-white font-medium cursor-pointer">Hero 角色</button>
+              <button onclick="setLodTier('prop')" id="lod-btn-prop" class="px-2.5 py-1 rounded bg-stone-100 text-slate-700 border border-stone-300 cursor-pointer">一般道具</button>
+              <button onclick="setLodTier('modular')" id="lod-btn-modular" class="px-2.5 py-1 rounded bg-stone-100 text-slate-700 border border-stone-300 cursor-pointer">模組建築</button>
+            </div>
+          </div>
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-3" id="tier1-gates-grid">
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h3 class="text-base font-bold text-slate-900">Tier-2 6 視角診斷拼圖與合取式（Conjunctive）VLM 審查模擬器</h3>
+            <p class="text-xs text-slate-500">任一指標為 <code class="bg-stone-100 px-1 rounded">false</code> 即強制判定 <code class="bg-stone-100 px-1 rounded">overall_pass: false</code> 並觸發最小外科手術式回退（Max 3 Attempts）</p>
+          </div>
+          <span class="text-xs font-mono bg-teal-50 text-teal-800 border border-teal-200 px-2.5 py-1 rounded">
+            renderD129 Vulkan · 0 CUDA gpu-lease
+          </span>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+          <div class="lg:col-span-6 space-y-3">
+            <div class="bg-stone-800 p-3 rounded-xl border border-stone-700 text-white">
+              <div class="flex items-center justify-between text-[11px] font-mono text-stone-300 mb-2">
+                <span>s6_qc_sheet.jpg · 1536×1024 (2×3 Grid)</span>
+                <span>BG: #808080 · Metric Ruler: ON</span>
+              </div>
+              <div class="grid grid-cols-3 gap-2 text-center text-xs">
+                <div class="bg-neutral-500/90 rounded p-3 border border-neutral-400/50 flex flex-col items-center justify-center h-24">
+                  <span class="text-base">🧍</span>
+                  <span class="font-semibold mt-1">1. 正面正交</span>
+                  <span class="text-[10px] text-neutral-200 font-mono">min_y=0.000m</span>
+                </div>
+                <div class="bg-neutral-500/90 rounded p-3 border border-neutral-400/50 flex flex-col items-center justify-center h-24">
+                  <span class="text-base">🔙</span>
+                  <span class="font-semibold mt-1">2. 背面正交</span>
+                  <span class="text-[10px] text-neutral-200 font-mono">背部細節檢核</span>
+                </div>
+                <div class="bg-neutral-500/90 rounded p-3 border border-neutral-400/50 flex flex-col items-center justify-center h-24">
+                  <span class="text-base">🚶</span>
+                  <span class="font-semibold mt-1">3. 左側正交</span>
+                  <span class="text-[10px] text-neutral-200 font-mono">H=1.80m 刻度線</span>
+                </div>
+                <div class="bg-neutral-500/90 rounded p-3 border border-neutral-400/50 flex flex-col items-center justify-center h-24">
+                  <span class="text-base">🚶‍♂️</span>
+                  <span class="font-semibold mt-1">4. 右側正交</span>
+                  <span class="text-[10px] text-neutral-200 font-mono">重心垂直校驗</span>
+                </div>
+                <div class="bg-neutral-500/90 rounded p-3 border border-neutral-400/50 flex flex-col items-center justify-center h-24">
+                  <span class="text-base">📐</span>
+                  <span class="font-semibold mt-1">5. 3/4 透視</span>
+                  <span class="text-[10px] text-neutral-200 font-mono">仰角35°/方位45°</span>
+                </div>
+                <div class="bg-neutral-600 rounded p-3 border border-teal-400/70 flex flex-col items-center justify-center h-24">
+                  <span class="text-base">🦴</span>
+                  <span class="font-semibold text-teal-200 mt-1">6. 線框+骨架診斷</span>
+                  <span class="text-[10px] text-teal-100 font-mono">舉手+微蹲測試姿態</span>
+                </div>
+              </div>
+            </div>
+
+            <div class="bg-stone-50 p-3.5 rounded-xl border border-stone-200 space-y-2">
+              <div class="text-xs font-bold text-slate-800">點擊切換五項合取式審查結果（測試自動回退路由）：</div>
+              <div id="vlm-toggles" class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs">
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between mb-2">
+                <span class="text-xs font-bold text-slate-800">Qwen3.8-27B 結構化 JSON 回應與調度決策</span>
+                <span id="vlm-status-badge" class="px-2.5 py-0.5 rounded text-xs font-bold bg-teal-100 text-teal-800">PASS → 發佈入庫</span>
+              </div>
+              <pre id="vlm-json-output" class="bg-slate-900 text-slate-100 p-3.5 rounded-lg text-xs overflow-x-auto custom-scrollbar leading-relaxed"></pre>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- MODULE 5: END-TO-END DAG, 64GB RAM STRESS & FASTMCP -->
+    <section id="tab-dag" class="hidden space-y-6">
+      <div class="bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs">
+        <div class="border-b border-stone-100 pb-3 mb-4">
+          <span class="text-xs font-semibold uppercase tracking-wider text-teal-700">Stage 1 – Stage 7 · 系統編排、記憶體護欄與 MCP 介面</span>
+          <h2 class="text-lg sm:text-xl font-bold text-slate-900 mt-0.5">端對端工廠 DAG 架構、<code class="text-sm bg-stone-100 px-1.5 py-0.5 rounded">gpu-lease</code> 排程與 64GB DDR5 壓力模型</h2>
+        </div>
+        <p class="text-sm text-slate-600 leading-relaxed">
+          所有 CUDA 階段必須包裝於短生命週期獨立子行程 <code class="text-xs bg-stone-100 px-1 rounded">gpu-lease run --class BATCH --tag 3d-factory:&lt;id&gt;:&lt;stage&gt;</code>，任務完成即退出行程由 OS 徹底回收 VRAM 與 CUDA Context，根除 CUDA 13 黏滯記憶體錯誤。擴充 <strong>RTX 3090 24GB</strong> 後雖可解鎖原生 BF16 1024 與雙卡 2-Way 流水線重疊（預估吞吐提升 <strong>1.8–2.3×</strong>），但仍須嚴守 <strong><code class="text-xs bg-stone-100 px-1 rounded">MAX_CONCURRENT_HEAVY_STAGES ≤ 2</code></strong> 避免觸發 64GB DDR5 OOM Killer。
+        </p>
+
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6 mt-5">
+          <div class="bg-stone-50 p-4 rounded-xl border border-stone-200">
+            <h3 class="text-sm font-bold text-slate-800">各產線階段 GPU VRAM 需求分佈（16GB vs 24GB 邊界）</h3>
+            <p class="text-xs text-slate-500 mb-3">對比 RTX 5080 現況量化路徑與擴充 RTX 3090 24GB 解鎖之原生 BF16 / 全 GPU 路徑</p>
+            <div class="chart-container">
+              <canvas id="stageVramChart"></canvas>
+            </div>
+          </div>
+
+          <div class="bg-stone-50 p-4 rounded-xl border border-stone-200 flex flex-col justify-between">
+            <div>
+              <h3 class="text-sm font-bold text-slate-800">64GB DDR5 系統主記憶體並發壓力互動模擬器</h3>
+              <p class="text-xs text-slate-500 mb-2">勾選同時執行的產線階段，即時檢驗主機 RAM 峰值與調度器安全護欄（含 OS 基準 5.5 GB）：</p>
+              <div id="ram-stage-toggles" class="flex flex-wrap gap-1.5 mb-3">
+              </div>
+            </div>
+            <div class="chart-container">
+              <canvas id="ramStressChart"></canvas>
+            </div>
+            <div id="ram-alert-banner" class="mt-2 p-2.5 rounded-lg text-xs font-medium bg-teal-50 text-teal-800 border border-teal-200">
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs space-y-4">
+          <h3 class="text-base font-bold text-slate-900"><code class="text-xs bg-stone-100 px-1 rounded">agentskills.io</code> 四大原子技能邊界與紅線契約</h3>
+          <p class="text-xs text-slate-500">本地 Coding Agents（<code class="bg-stone-100 px-1 rounded">OpenCode</code> / <code class="bg-stone-100 px-1 rounded">Pi</code>）僅透過 <code class="bg-stone-100 px-1 rounded">:8770/mcp/create</code> Streamable HTTP 互動：</p>
+          <div class="space-y-2.5 text-xs">
+            <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
+              <div class="font-bold text-teal-800">1. asset-factory-generate</div>
+              <p class="text-slate-600 mt-0.5">呼叫 <code class="bg-white px-1 rounded">submit_asset_job</code> + <code class="bg-white px-1 rounded">get_asset_job_status</code>，預設鎖死 <code class="bg-white px-1 rounded">profile="commercial_clean"</code>。</p>
+            </div>
+            <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
+              <div class="font-bold text-teal-800">2. asset-factory-retopo-bake</div>
+              <p class="text-slate-600 mt-0.5">呼叫 <code class="bg-white px-1 rounded">retry_asset_stage(from_stage="s4_retopo_bake")</code> + <code class="bg-white px-1 rounded">export_engine_variants</code> 執行無頭重拓撲與雙軌匯出。</p>
+            </div>
+            <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
+              <div class="font-bold text-teal-800">3. asset-factory-rig-motion</div>
+              <p class="text-slate-600 mt-0.5">呼叫 <code class="bg-white px-1 rounded">retry_asset_stage(from_stage="s5_rig_motion")</code> 執行 SkinTokens 綁骨、Kimodo 動作合成與標準骨架對齊。</p>
+            </div>
+            <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
+              <div class="font-bold text-teal-800">4. asset-factory-qc-gate</div>
+              <p class="text-slate-600 mt-0.5">呼叫 <code class="bg-white px-1 rounded">run_asset_qc</code>，交接下游 <code class="bg-white px-1 rounded">/mcp/game</code> 前必須具備 <code class="bg-white px-1 rounded">tier1_passed && tier2_vlm_passed</code>。</p>
+            </div>
+          </div>
+          <div class="p-3 rounded-lg bg-red-50 border border-red-200 text-xs text-red-900">
+            <div class="font-bold">🚨 Coding Agent 硬性執行紅線</div>
+            <p class="mt-1 leading-relaxed">嚴禁直接呼叫 <code class="bg-white/80 px-1 rounded">/mnt/c/ai_tools/3dgen/</code> 底下任何獨立 venv 腳本、嚴禁繞過 <code class="bg-white/80 px-1 rounded">gpu-lease</code> 搶佔 RTX 5080、嚴禁將 3D 算繪排程至 AMD R9700。</p>
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 bg-white p-5 sm:p-6 rounded-xl border border-stone-200 shadow-xs flex flex-col justify-between">
+          <div>
+            <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+              <div class="flex items-center gap-1.5">
+                <button onclick="switchContractTab('manifest')" id="contract-btn-manifest" class="px-3 py-1.5 text-xs font-semibold rounded bg-teal-700 text-white cursor-pointer">
+                  📄 asset_manifest.json 契約
+                </button>
+                <button onclick="switchContractTab('mcp')" id="contract-btn-mcp" class="px-3 py-1.5 text-xs font-semibold rounded bg-stone-100 text-slate-700 border border-stone-300 cursor-pointer">
+                  🔌 FastMCP (/mcp/create) 伺服器
+                </button>
+              </div>
+              <button onclick="copyActiveContract(this)" class="px-2.5 py-1 text-xs font-medium bg-stone-100 hover:bg-stone-200 text-slate-700 rounded border border-stone-300 cursor-pointer">
+                📋 複製程式碼
+              </button>
+            </div>
+            <pre id="contract-code-box" class="bg-slate-900 text-slate-100 p-3.5 rounded-lg text-xs overflow-x-auto custom-scrollbar leading-relaxed max-h-[430px]"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 border-t border-stone-200 mt-8 text-xs text-slate-500 flex flex-col sm:flex-row items-center justify-between gap-2">
+    <span>本地開源 3D 資產全自動工廠深度工程藍圖（截至 2026 年 12 月實證交叉核對版）</span>
+    <span class="font-mono">HF_HUB_OFFLINE=1 · MIT / Apache-2.0 Commercial-Clean Backbone</span>
+  </footer>
+
+  <script>
+    const state = {
+      hardwareMode: '5080',
+      profileMode: 'commercial_clean',
+      activeTab: 'tab-sota',
+      vramFilter: 'all',
+      selectedCategory: 'hard_surface',
+      checklist: [true, true, true, true, true],
+      skeletonView: 'both',
+      selectedBone: 'root_hips',
+      lodTier: 'hero',
+      vlmCriteria: {
+        semantic_alignment: true,
+        structural_integrity: true,
+        anatomy_or_symmetry: true,
+        pbr_texture_cleanliness: true,
+        scale_and_grounding_visual: true
+      },
+      activeRamStages: ['os', 's3_gen', 's4a_retopo'],
+      contractTab: 'manifest'
+    };
+
+    const modelsData = [
+      {
+        name: 'TRELLIS.2-4B',
+        version: 'Microsoft · 2025/12 · ComfyUI v0.34+',
+        arch: '4B DiT + O-Voxel Sparse VAE · Mesh + 全套 PBR',
+        license: 'MIT License（須將 RMBG-2.0 替換為 BiRefNet MIT）',
+        commercialSafe: true,
+        nativeVram: 24.0,
+        quantVram: 13.8,
+        vramText: '原生 BF16 ≥24 GB｜ComfyUI FP8/INT8 估 ~13.8 GB [推估] / RAM ~22 GB',
+        tag: '5080',
+        tagLabel: 'FP8/INT8【RTX 5080 16GB 現在可做】／原生【需 RTX 3090 24GB 擴充】'
+      },
+      {
+        name: 'Pixal3D / Pixal3D-MV',
+        version: 'Tencent ARC + 清華 · SIGGRAPH 2026',
+        arch: '顯式 2D→3D 像素反投影 (TRELLIS.2 骨幹) · Mesh + PBR',
+        license: 'MIT License（須審核相依之 gated DINOv3 條款）',
+        commercialSafe: true,
+        nativeVram: 24.0,
+        quantVram: 14.2,
+        vramText: '原生 1024 ≥24 GB｜--low_vram + FP8 估 ~14.2 GB [推估] / RAM ~24 GB',
+        tag: '5080',
+        tagLabel: 'FP8【RTX 5080 16GB 現在可做】／原生 1024–1536【需 RTX 3090 24GB 擴充】'
+      },
+      {
+        name: 'Hunyuan3D 2.1 (2.5/3.0/3.1 閉源)',
+        version: 'Tencent · 2025/06',
+        arch: '3.3B Shape DiT + 2B PBR Paint · Mesh + 全套 PBR',
+        license: 'Hunyuan 2.1 Community（排除 EU/UK/韓國，含非商用宣告）',
+        commercialSafe: false,
+        nativeVram: 29.0,
+        quantVram: 21.0,
+        vramText: 'Shape 10 GB｜Paint PBR 21 GB｜合併 29 GB VRAM',
+        tag: '3090',
+        tagLabel: '完整 PBR 研究【需 RTX 3090 24GB 擴充】／商用【不建議】'
+      },
+      {
+        name: 'Step1X-3D',
+        version: 'StepFun · 2025/05',
+        arch: '1.3B Hybrid VAE-DiT + MV-Adapter · Mesh + RGB',
+        license: 'Apache-2.0（權重與訓練碼全開源）',
+        commercialSafe: true,
+        nativeVram: 29.0,
+        quantVram: 16.0,
+        vramText: '完整流程 29 GB VRAM（152s）；5080 僅能拆跑幾何',
+        tag: '3090',
+        tagLabel: '【需 RTX 3090 24GB 擴充】（CUDA 13 編譯相依較重）'
+      },
+      {
+        name: 'Direct3D-S2 (1024)',
+        version: 'DreamTechAI · NeurIPS 2025',
+        arch: 'Spatial Sparse Attention 3D DiT · 僅幾何',
+        license: 'MIT License',
+        commercialSafe: true,
+        nativeVram: 24.0,
+        quantVram: 10.0,
+        vramText: '1024 解析度約 24 GB VRAM（512 版 10GB 品質低落）',
+        tag: '3090',
+        tagLabel: '【需 RTX 3090 24GB 擴充】'
+      },
+      {
+        name: 'UltraShape 1.0',
+        version: 'PKU-YuanGroup · 2025/12',
+        arch: '3D-to-3D 幾何精修器（粗網格升級高細節水密幾何）',
+        license: 'Apache-2.0（獨立權重 infinith/UltraShape）',
+        commercialSafe: true,
+        nativeVram: 24.0,
+        quantVram: 15.5,
+        vramText: 'octree=384 壓入 ≤15.5 GB [推估]｜octree=512 需 24–32 GB',
+        tag: '5080',
+        tagLabel: 'oct384【RTX 5080 16GB 現在可做】／oct512【需 RTX 3090 24GB 擴充】'
+      },
+      {
+        name: 'PartCrafter',
+        version: 'PKU / ByteDance · NeurIPS 2025',
+        arch: '1B Compositional Latent DiT · 多獨立子網格（僅幾何）',
+        license: 'MIT License（商用安全；可接本地 R9700 建議分件數）',
+        commercialSafe: true,
+        nativeVram: 11.5,
+        quantVram: 8.0,
+        vramText: '官方 ≥8 GB｜本機 16GB 8/8 穩定實測估 ~11.5 GB [推估]',
+        tag: '5080',
+        tagLabel: '【RTX 5080 16GB 現在可做】'
+      },
+      {
+        name: 'TripoSG (1.5B)',
+        version: 'VAST-AI · 2025/03',
+        arch: '1.5B Rectified-Flow Image-to-Shape · 僅幾何',
+        license: 'MIT License',
+        commercialSafe: true,
+        nativeVram: 12.0,
+        quantVram: 4.0,
+        vramText: '最低 4 GB / 建議 12 GB VRAM（估 8–15s [推估]）',
+        tag: '5080',
+        tagLabel: '【RTX 5080 16GB 現在可做】'
+      },
+      {
+        name: 'HoloPart',
+        version: 'VAST-AI · 2025/04',
+        arch: 'Amodal Part Completion 遮擋零件幾何補全',
+        license: 'MIT License（禁搭 CC-BY-NC 之 sonata/p3sam）',
+        commercialSafe: true,
+        nativeVram: 12.5,
+        quantVram: 10.0,
+        vramText: '本機 5080 16GB 8/8 通過（估 10–13 GB [推估]，避開極薄板件 #11）',
+        tag: '5080',
+        tagLabel: '【RTX 5080 16GB 現在可做】'
+      },
+      {
+        name: 'OmniPart',
+        version: 'HKU-MMLab · SIGGRAPH Asia 2025',
+        arch: 'TRELLIS 骨幹 + 2D .exr 遮罩語意拆件 · 僅幾何',
+        license: 'MIT License',
+        commercialSafe: true,
+        nativeVram: 24.0,
+        quantVram: 15.0,
+        vramText: '少分件估 14–16 GB [推估]｜多分件角色 24 GB',
+        tag: '3090',
+        tagLabel: '少分件【RTX 5080 16GB 現在可做】／複雜分件【需 RTX 3090 24GB 擴充】'
+      },
+      {
+        name: 'Hunyuan3D-Omni',
+        version: 'Tencent · 2025/09',
+        arch: '3.3B Shape + bbox / pose / voxel 條件控制 · 僅幾何',
+        license: '客製授權（HF 標註 other，商用需洽詢騰訊）',
+        commercialSafe: false,
+        nativeVram: 10.0,
+        quantVram: 10.0,
+        vramText: '官方 ~10 GB VRAM（支援 --flashvdm）',
+        tag: 'avoid',
+        tagLabel: '研究【RTX 5080 16GB 現在可做】／商用【不建議】'
+      },
+      {
+        name: 'PartPacker / SAM 3D',
+        version: 'NVlabs 2025/06 · Meta 2025/11',
+        arch: '雙體積封裝分件 / 雜亂實拍重建',
+        license: 'NVIDIA Non-Commercial / Meta Gated SAM License',
+        commercialSafe: false,
+        nativeVram: 28.0,
+        quantVram: 10.0,
+        vramText: 'PartPacker ~10 GB｜SAM 3D 24–32+ GB VRAM',
+        tag: 'avoid',
+        tagLabel: '商用【不建議】'
+      }
+    ];
+
+    const categoryDetails = {
+      hard_surface: {
+        title: '⚔️ 硬表面道具與通用物件（武器、家具、載具、工具）',
+        primary: 'TRELLIS.2（ComfyUI v0.34+ 原生 INT8/FP8 路徑）或 Pixal3D-MV（--low_vram + FP8）',
+        tag: '【RTX 5080 16GB 現在可做】',
+        highlights: [
+          'O-Voxel 無場稀疏體素打破 Marching Cubes 水密限制，可直接呈現刀刃、護手與鏤空結構，並原生輸出 BaseColor / Roughness / Metallic / Opacity（網格 F1 從 0.074 躍升至 0.971）。',
+          '純幾何快速草模備案：TripoSG（1.5B、MIT）搭配 UltraShape 1.0（Apache-2.0、octree_resolution=384）可在 16GB 內精修銳利幾何。',
+          '後製禁止通過 Voxel Remesh（會磨鈍 90° 銳邊），須改用 PyMeshLab QSLIM 保邊簡化 + WeightedNormal。'
+        ]
+      },
+      character: {
+        title: '🧝 角色與可分離式服飾與配件（防頭髮、護甲、衣物熔接）',
+        primary: '正交 A/T-Pose 四視圖 → Pixal3D-MV / TRELLIS.2（整體）或 PartCrafter（原生分件）',
+        tag: '【RTX 5080 16GB 現在可做】',
+        highlights: [
+          '人形主力路線：先於 2D 階段產出四肢張開、腳底無裁切的正交 A/T-Pose 四視圖，避免手臂與軀幹黏連導致綁骨失效。',
+          '獨立物理布料與可換裝護甲：採用 PartCrafter（NeurIPS 2025、MIT、本機 16GB 8/8 穩定），可呼叫 R9700 Qwen3.8-27B 自動建議分件數量；事後遮擋補全串接 HoloPart（MIT，避開極薄門板）。',
+          'PartPacker（NVIDIA 非商用）與 Hunyuan3D-Part（帶騰訊地域/社群條款）於 commercial_clean Profile 一律排除。'
+        ]
+      },
+      modular: {
+        title: '🏛️ 模組化建築套件與 3D 場景資產（Mesh vs. 3DGS 物理實證）',
+        primary: 'Mesh-based 管線（TRELLIS.2 / Pixal3D-MV + Blender 4.5 公制模數網格釘選）',
+        tag: '3DGS 明確【不建議】用於互動關卡',
+        highlights: [
+          'Genesis 物理模擬器實證（arXiv:2606.00444）：3DGS 變動拓撲會迫使 Godot Jolt / Unity PhysX 每幀重建 BVH 碰撞樹，效能驟降 4.65 倍（31.8 FPS vs 147.8 FPS）；強轉固定拓撲則引發 65%–80% 幾何精度退化。',
+          '3DGS 缺乏明確表面碰撞幾何且無法保證 0.25m / 0.5m / 1.0m 公制網格無縫拼接（Grid Snapping），僅限遠景無互動天空盒。',
+          '建築套件由 Blender 4.5 無頭腳本執行正交裁切與模數對齊，並自動生成 -colonly / -boxcolonly 碰撞子節點。'
+        ]
+      },
+      two_stage: {
+        title: '🎨 兩階段 2D-to-3D 管線 vs. 原生 Text-to-3D 與去背淨化',
+        primary: 'FLUX.2 [klein] 4B NVFP4 / Z-Image-Turbo（Apache-2.0）+ BiRefNet（MIT）→ Image-to-3D',
+        tag: '【RTX 5080 16GB 現在可做】',
+        highlights: [
+          'FLUX.2 [klein] 4B（Apache-2.0）僅 4 步蒸餾並支援最多 10 張 Multi-Reference Editing，在 RTX 5080 上啟用 NVFP4 較 BF16 節省 55% VRAM（約 7.5 GB）並提速 2.7× 達亞秒級產出一致四視圖。',
+          '嚴格排除 Non-Commercial 的 FLUX.2 [klein] 9B 與 FLUX.2 [dev] 32B；寫實備援採 Z-Image-Turbo（6B、Apache-2.0）。',
+          '去背模型商用淨化：TRELLIS.2 / Pixal3D 預設的 briaai/RMBG-2.0 採 CC-BY-NC 4.0 非商用授權，商用管線一律替換為 BiRefNet（MIT、~973 MB、DIS-VD S-measure 0.898）。'
+        ]
+      }
+    };
+
+    const blackwellTraps = [
+      {
+        title: '1. PyTorch 與 CUDA 13 版本下限鎖定',
+        desc: '封堵 cu121/cu124/cu126 的 no kernel image 錯誤，統一鎖定 torch>=2.8.0+cu128 或 torch 2.13–2.15+cu130 並驗證 sm_120。'
+      },
+      {
+        title: '2. 停用 flash-attn 硬相依，全面預設 ATTN_BACKEND=sdpa',
+        desc: '避開 flash-attn 2.x 在 sm_120 編譯失敗及 xFormers 誤判 Hopper FA3 崩潰（xformers#1342），改用 PyTorch 原生 cuDNN SDPA。'
+      },
+      {
+        title: '3. 優先選用無 spconv 上游或以 C++17 重編',
+        desc: '主力採用免 spconv 的 ComfyUI v0.34+ TRELLIS.2 與 SkinTokens；備援 UniRig 須將 CUDA_STANDARD 14 改為 17 並設 ARCH="8.6;12.0"。'
+      },
+      {
+        title: '4. 雙架構原生編譯 CuMesh / FlexGEMM / natten',
+        desc: '傳入 TORCH_CUDA_ARCH_LIST="8.6;12.0" 並將 CuMesh cub::Sum() 修補為 thrust::plus()，杜絕 TRELLIS.2#99 靜默輸出點雲。'
+      },
+      {
+        title: '5. 短生命週期子行程防禦 CUDA 13 黏滯錯誤',
+        desc: '所有 CUDA 階段包裝於獨立 gpu-lease 子行程，任務結束即退出由 OS 回收 Context，防禦 ComfyUI#17515 黏滯性記憶體錯誤。'
+      }
+    ];
+
+    const tier1Gates = [
+      { id: 'G1', name: '1. 流形性與非流形邊', threshold: '封閉體 non_manifold == 0 且 is_watertight == True', fix: '退回 Voxel Remesh 重建' },
+      { id: 'G2', name: '2. 反向與零長度法線', threshold: '反向法線面 0.0%；零長度法線 == 0', fix: 'bmesh.ops.recalc_face_normals()' },
+      { id: 'G3', name: '3. 退化與零面積三角面', threshold: 'Area < 1e-6 m² == 0；極短邊 < 1e-5 m == 0', fix: 'dissolve_degenerate(dist=1e-5)' },
+      { id: 'G4', name: '4. 孤立懸浮碎片', threshold: '微碎片 (<0.5% 體積或 <20 面) == 0', fix: '自動剔除微碎片；主體斷裂退回 S3' },
+      { id: 'G5', name: '5. 分級 LOD 面數預算', threshold: 'dynamic', fix: '超標自動觸發 PyMeshLab / QuadriFlow 簡化' },
+      { id: 'G6', name: '6. UV 重疊與紋素密度', threshold: 'UV 重疊 ≤ 0.1%；利用率 ≥ 70%；TD 偏差 ≤ ±15%', fix: '重跑 xatlas 調整 padding 與 chart_area' },
+      { id: 'G7', name: '7. 骨骼權重與 4 骨上限', threshold: '1 ≤ k ≤ 4 骨/頂點；|Σw - 1.0| < 1e-4', fix: '執行 bpy_harden_skinning.py 歸一化' },
+      { id: 'G8', name: '8. 原點接地與公制尺度', threshold: '|min_y| ≤ 0.001 m (1mm)；人形高 1.50–2.10m', fix: '自動平移 (-cx, -min_y, -cz) 與尺度校正' },
+      { id: 'G9', name: '9. glTF 2.0 規範驗證', threshold: 'gltf_validator numErrors == 0；Master 禁 Draco', fix: '補啟 export_tangents 或剝除擴充重匯' }
+    ];
+
+    const retargetStepsData = [
+      { step: '步驟 1｜源骨架匯入與身高歸一化', detail: '計算目標與源骨架 Hips Rest 高度比 s = H_tgt / H_src，均勻縮放 Arm_Src 並套用縮放，消除腿長差異造成的跨步失真。' },
+      { step: '步驟 2｜Rest-Pose 旋轉補償與烘焙', detail: '於目標變形骨建立 COPY_ROTATION 與 Rest 四元數差補償 q_Δ，呼叫 bpy.ops.nla.bake(..., visual_keying=True, clear_constraints=True)。' },
+      { step: '步驟 3｜確定性 Root Motion 分離', detail: '讀取 Hips 世界水平位移 (x_t, y_t) 與低通濾波偏航角 yaw_t 寫入 Root 骨，並從 Hips 局部平移扣除，防止模型飛出碰撞膠囊。' },
+      { step: '步驟 4｜循環動作無縫混合 (-loop)', detail: '尾段 K=12 幀與頭段 K=12 幀採餘弦權重做最短路徑四元數 SLERP 混合，並加 -loop 後綴讓 Godot 4.7 自動啟用 LOOP_LINEAR。' },
+      { step: '步驟 5｜2-Bone IK 滑步與穿地清理', detail: '檢測腳掌著地區間（z_t ≤ 0.025m 且 v_xy ≤ 0.15m/s），建立膝前 Pole Target 2-Bone IK 錨定腳踝並淡入淡出重烘焙。' }
+    ];
+
+    const ramStagesSpec = [
+      { id: 'os', label: 'Linux OS + R9700 常駐服務', ram: 5.5, locked: true },
+      { id: 's2_2d', label: 'S2: FLUX.2 NVFP4 + BiRefNet', ram: 13.5, locked: false },
+      { id: 's3_gen', label: 'S3: TRELLIS.2 / Pixal3D (17GB 權重)', ram: 24.0, locked: false },
+      { id: 's4a_retopo', label: 'S4a: CPU 百萬面重拓撲 + xatlas', ram: 16.0, locked: false },
+      { id: 's4b_bake', label: 'S4b: Blender OptiX 烘焙 + KTX2', ram: 12.0, locked: false },
+      { id: 's5_rig', label: 'S5: SkinTokens + Kimodo 動作', ram: 14.0, locked: false },
+      { id: 's6_qc', label: 'S6: Tier-1 + iGPU Vulkan QC', ram: 4.5, locked: false }
+    ];
+
+    const codeSnippets = {
+      manifest: `{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "schema_version": "2.0.0",
+  "asset_id": "char_knight_iron_001",
+  "category": "hero_character",
+  "profile": "commercial_clean",
+  "license_provenance": {
+    "commercial_safe": true,
+    "territorial_restrictions": [],
+    "stages": {
+      "concept_2d": { "model": "FLUX.2-klein-4B-NVFP4", "license": "Apache-2.0" },
+      "bg_removal": { "model": "BiRefNet-general", "license": "MIT" },
+      "mesh_3d": { "model": "TRELLIS.2-4B-FP8", "license": "MIT" },
+      "delighting": { "model": "StableDelight-yoso-v0.4", "license": "Apache-2.0" },
+      "rigging": { "model": "SkinTokens-TokenRig-GRPO", "license": "MIT" },
+      "motion": { "model": "Kimodo-SOMA-RP-v1.2", "license": "NVIDIA-Open-Model" }
+    }
+  },
+  "geometry": {
+    "lod0_triangles": 24180,
+    "lod1_triangles": 10840,
+    "lod2_triangles": 4120,
+    "is_watertight": true,
+    "non_manifold_edges": 0,
+    "pivot_ground_y_m": 0.0
+  },
+  "materials": [{
+    "name": "mat_knight_main",
+    "texel_density_px_per_m": 1024.0,
+    "uv_utilization_ratio": 0.81,
+    "uv_overlap_ratio": 0.0,
+    "orm_packed": true,
+    "textures": {
+      "base_color": "textures/base_color_2k.ktx2",
+      "normal_opengl_uastc": "textures/normal_2k.ktx2",
+      "orm_uastc": "textures/orm_2k.ktx2"
+    }
+  }],
+  "rigging_and_motion": {
+    "skeleton_contract": "Godot_SkeletonProfileHumanoid_56_Tpose_ZForward",
+    "bone_count": 56,
+    "max_bone_influences": 4,
+    "root_motion_bone": "Root",
+    "clips": [
+      { "name": "idle-loop", "fps": 30, "frames": 90, "loop": true, "root_motion": false },
+      { "name": "walk-loop", "fps": 30, "frames": 36, "loop": true, "root_motion": true }
+    ]
+  },
+  "qc_audit": {
+    "tier1_passed": true,
+    "gltf_validator_errors": 0,
+    "tier2_vlm_passed": true,
+    "vlm_model": "Qwen3.8-27B-Q4@127.0.0.1:8080",
+    "vlm_confidence": 0.93,
+    "retry_attempts": 1
+  }
+}`,
+      mcp: `# src/asset_factory/mcp_create_server.py (mounted on shared :8770 FastAPI gateway)
+from contextlib import asynccontextmanager
+from typing import Literal
+from fastapi import FastAPI
+from fastmcp import FastMCP
+from fastmcp.utilities.lifespan import combine_lifespans
+
+create_mcp = FastMCP("3D-Asset-Factory-Create")
+
+@create_mcp.tool()
+async def submit_asset_job(
+    prompt: str,
+    category: Literal["hero_character", "prop", "modular_env", "creature"],
+    profile: Literal["commercial_clean", "research_high_detail"] = "commercial_clean",
+    enable_part_split: bool = False,
+    enable_rigging: bool = False,
+    motion_prompts: list[str] | None = None,
+    target_height_m: float | None = None,
+) -> dict:
+    """Enqueue an asynchronous 3D asset build wrapped under gpu-lease. Returns job_id immediately."""
+    ...
+
+@create_mcp.tool()
+async def get_asset_job_status(job_id: str) -> dict:
+    """Poll DAG stage progress, gpu-lease wait state, Tier-1/Tier-2 QC telemetry, and manifest path."""
+    ...
+
+@create_mcp.tool()
+async def run_asset_qc(glb_path: str, prompt: str, category: str, run_vlm_tier2: bool = True) -> dict:
+    """Run deterministic Tier-1 (bmesh/trimesh/gltf_validator) and optional Tier-2 VLM audit."""
+    ...
+
+@create_mcp.tool()
+async def retry_asset_stage(
+    job_id: str,
+    from_stage: Literal["s2_concept", "s3_3dgen", "s4_retopo_bake", "s5_rig_motion"],
+    prompt_patch: str = "",
+) -> dict:
+    """Surgical bounded retry (enforces max 3 retries) from a specific failed stage."""
+    ...
+
+create_mcp_app = create_mcp.http_app(path="/", transport="streamable-http")
+
+@asynccontextmanager
+async def gateway_lifespan(app: FastAPI):
+    yield
+
+gateway_app = FastAPI(lifespan=combine_lifespans(gateway_lifespan, create_mcp_app.lifespan))
+gateway_app.mount("/mcp/create", create_mcp_app)`
+    };
+
+    let charts = {};
+
+    function wrapLabel(str, maxLen = 16) {
+      if (str.length <= maxLen) return str;
+      const words = str.split(' ');
+      if (words.length > 1) {
+        const lines = [];
+        let cur = '';
+        words.forEach(w => {
+          if ((cur + ' ' + w).trim().length <= maxLen) {
+            cur = (cur + ' ' + w).trim();
+          } else {
+            if (cur) lines.push(cur);
+            cur = w;
+          }
+        });
+        if (cur) lines.push(cur);
+        return lines;
+      }
+      const res = [];
+      for (let i = 0; i < str.length; i += maxLen) {
+        res.push(str.slice(i, i + maxLen));
+      }
+      return res;
+    }
+
+    function setHardwareMode(mode) {
+      state.hardwareMode = mode;
+      const btn5080 = document.getElementById('btn-hw-5080');
+      const btnDual = document.getElementById('btn-hw-dual');
+      if (mode === '5080') {
+        btn5080.className = 'px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-teal-700 text-white border-teal-700';
+        btnDual.className = 'px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-white text-slate-700 border-stone-300 hover:bg-stone-100';
+      } else {
+        btnDual.className = 'px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-amber-600 text-white border-amber-600';
+        btn5080.className = 'px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-white text-slate-700 border-stone-300 hover:bg-stone-100';
+      }
+      updateGlobalKpis();
+      renderModelTable();
+    }
+
+    function setProfileMode(profile) {
+      state.profileMode = profile;
+      const btnComm = document.getElementById('btn-prof-comm');
+      const btnRes = document.getElementById('btn-prof-res');
+      if (profile === 'commercial_clean') {
+        btnComm.className = 'px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-slate-800 text-white border-slate-800';
+        btnRes.className = 'px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-white text-slate-700 border-stone-300 hover:bg-stone-100';
+      } else {
+        btnRes.className = 'px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-indigo-700 text-white border-indigo-700';
+        btnComm.className = 'px-2.5 py-1 text-xs font-medium rounded border transition cursor-pointer bg-white text-slate-700 border-stone-300 hover:bg-stone-100';
+      }
+      updateGlobalKpis();
+      renderModelTable();
+    }
+
+    function updateGlobalKpis() {
+      const kpi3d = document.getElementById('kpi-3d-engine');
+      const kpi3dSub = document.getElementById('kpi-3d-sub');
+      const kpiRig = document.getElementById('kpi-rig-engine');
+      const kpiRigSub = document.getElementById('kpi-rig-sub');
+      const kpiRam = document.getElementById('kpi-ram-guard');
+      const kpiRamSub = document.getElementById('kpi-ram-sub');
+
+      if (state.hardwareMode === '5080') {
+        if (state.profileMode === 'commercial_clean') {
+          kpi3d.textContent = 'TRELLIS.2 FP8 / Pixal3D-MV';
+          kpi3dSub.textContent = '13.8–14.2 GB VRAM · MIT/Apache-2.0 商用安全';
+          kpiRig.textContent = 'SkinTokens (14GB) + Kimodo (<3GB)';
+          kpiRigSub.textContent = 'CPU 文字編碼節省顯存 · 單階段獨佔租約';
+        } else {
+          kpi3d.textContent = 'TRELLIS.2 FP8 + Hunyuan3D-Omni';
+          kpi3dSub.textContent = '10.0–14.2 GB VRAM · 支援 Pose/BBox 控制';
+          kpiRig.textContent = 'SkinTokens + Kimodo / MoMask';
+          kpiRigSub.textContent = '研究模式啟用實驗性控制條件';
+        }
+        kpiRam.textContent = '單階段 29.5 GB（餘裕 34.5 GB）';
+        kpiRamSub.textContent = '單 CUDA 卡循序租約 · 零 OOM 風險';
+      } else {
+        if (state.profileMode === 'commercial_clean') {
+          kpi3d.textContent = '原生 BF16 TRELLIS.2 / Pixal3D 1024';
+          kpi3dSub.textContent = '24.0 GB VRAM (RTX 3090) + UltraShape oct512';
+          kpiRig.textContent = 'SkinTokens + Kimodo 全 GPU (17GB)';
+          kpiRigSub.textContent = '3090 承載全 GPU 動作合成 · 吞吐 1.8–2.3×';
+        } else {
+          kpi3d.textContent = 'BF16 TRELLIS.2 + Hunyuan3D-2.1 PBR';
+          kpi3dSub.textContent = '21–24 GB VRAM (RTX 3090) · 含地域限制研究權重';
+          kpiRig.textContent = 'Kimodo (17GB) / HY-Motion Lite (24GB)';
+          kpiRigSub.textContent = '3090 亦相容 cu118 Puppeteer / MagicArticulate';
+        }
+        kpiRam.textContent = '2-Way 流水線 45.5 GB（餘裕 18.5 GB）';
+        kpiRamSub.textContent = 'S3 (3090) + S4a (CPU) 重疊 · 嚴守並發 ≤ 2';
+      }
+    }
+
+    function switchTab(tabId) {
+      state.activeTab = tabId;
+      const tabs = ['tab-sota', 'tab-retopo', 'tab-rig', 'tab-qc', 'tab-dag'];
+      tabs.forEach(t => {
+        const el = document.getElementById(t);
+        const nav = document.getElementById('nav-' + t);
+        if (t === tabId) {
+          el.classList.remove('hidden');
+          nav.classList.add('nav-pill-active');
+          nav.classList.remove('bg-white', 'text-slate-700');
+        } else {
+          el.classList.add('hidden');
+          nav.classList.remove('nav-pill-active');
+          nav.classList.add('bg-white', 'text-slate-700');
+        }
+      });
+
+      if (tabId === 'tab-retopo') {
+        initRetopoCharts();
+      } else if (tabId === 'tab-rig') {
+        drawSkeletonBlueprint();
+      } else if (tabId === 'tab-dag') {
+        initDagCharts();
+      }
+    }
+
+    function initVramChart() {
+      const ctx = document.getElementById('vramChart').getContext('2d');
+      const filtered = modelsData.slice(0, 8).filter(m => {
+        if (state.vramFilter === '5080') return m.quantVram <= 16.0;
+        if (state.vramFilter === 'commercial') return m.commercialSafe;
+        return true;
+      });
+
+      const labels = filtered.map(m => wrapLabel(m.name, 16));
+      const nativeData = filtered.map(m => m.nativeVram);
+      const quantData = filtered.map(m => m.quantVram);
+
+      if (charts.vram) charts.vram.destroy();
+      charts.vram = new Chart(ctx, {
+        type: 'bar',
+        data: {
+          labels,
+          datasets: [
+            {
+              label: '原生 FP16/BF16 (GB)',
+              data: nativeData,
+              backgroundColor: '#3B6998',
+              borderRadius: 4
+            },
+            {
+              label: '量化 / Low-VRAM 模式 (GB)',
+              data: quantData,
+              backgroundColor: '#2A9D8F',
+              borderRadius: 4
+            },
+            {
+              label: 'RTX 5080 16GB 上限',
+              data: filtered.map(() => 16),
+              type: 'line',
+              borderColor: '#0F766E',
+              borderDash: [6, 4],
+              borderWidth: 2,
+              pointRadius: 0,
+              fill: false
+            },
+            {
+              label: 'RTX 3090 24GB 門檻',
+              data: filtered.map(() => 24),
+              type: 'line',
+              borderColor: '#D97706',
+              borderDash: [4, 4],
+              borderWidth: 2,
+              pointRadius: 0,
+              fill: false
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          interaction: { mode: 'index', intersect: false },
+          plugins: {
+            legend: { position: 'top', labels: { font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                afterBody: function(items) {
+                  const idx = items[0].dataIndex;
+                  const m = filtered[idx];
+                  return [
+                    '授權：' + m.license,
+                    '標籤：' + m.tagLabel
+                  ];
+                }
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              max: 32,
+              title: { display: true, text: 'Peak VRAM (GB)', font: { size: 11 } }
+            },
+            x: {
+              ticks: { font: { size: 11 } }
+            }
+          }
+        }
+      });
+    }
+
+    function filterVramChart(filter) {
+      state.vramFilter = filter;
+      ['all', '5080', 'commercial'].forEach(f => {
+        const b = document.getElementById('vram-filter-' + f);
+        if (f === filter) {
+          b.className = 'px-2.5 py-1 text-xs font-medium rounded bg-teal-700 text-white cursor-pointer';
+        } else {
+          b.className = 'px-2.5 py-1 text-xs font-medium rounded bg-white text-slate-700 border border-stone-300 hover:bg-stone-100 cursor-pointer';
+        }
+      });
+      initVramChart();
+    }
+
+    function selectCategory(catKey) {
+      state.selectedCategory = catKey;
+      ['hard_surface', 'character', 'modular', 'two_stage'].forEach(k => {
+        const btn = document.getElementById('cat-btn-' + k);
+        if (k === catKey) {
+          btn.className = 'px-3 py-2 text-xs font-semibold rounded-lg border bg-teal-700 text-white border-teal-700 text-left cursor-pointer';
+        } else {
+          btn.className = 'px-3 py-2 text-xs font-semibold rounded-lg border bg-stone-50 text-slate-700 border-stone-200 hover:bg-stone-100 text-left cursor-pointer';
+        }
+      });
+
+      const d = categoryDetails[catKey];
+      const box = document.getElementById('category-detail-box');
+      box.innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-slate-900">${d.title}</span>
+          <span class="px-2 py-0.5 rounded text-xs font-semibold bg-teal-100 text-teal-800">${d.tag}</span>
+        </div>
+        <div class="bg-white p-2.5 rounded border border-stone-200 text-xs">
+          <span class="font-semibold text-teal-800">首選商用安全管線：</span>
+          <span class="text-slate-800 font-medium">${d.primary}</span>
+        </div>
+        <ul class="space-y-1.5 text-xs text-slate-700 list-disc list-inside leading-relaxed">
+          ${d.highlights.map(h => `<li>${h}</li>`).join('')}
+        </ul>
+      `;
+    }
+
+    function renderBlackwellChecklist() {
+      const container = document.getElementById('blackwell-checklist');
+      container.innerHTML = blackwellTraps.map((item, idx) => `
+        <label class="flex items-start gap-2.5 p-2.5 rounded-lg border ${state.checklist[idx] ? 'bg-teal-50/40 border-teal-200' : 'bg-stone-50 border-stone-200'} cursor-pointer transition">
+          <input type="checkbox" ${state.checklist[idx] ? 'checked' : ''} onchange="toggleBlackwellCheck(${idx})" class="mt-0.5 accent-teal-700" />
+          <div class="text-xs">
+            <div class="font-bold text-slate-800">${item.title}</div>
+            <div class="text-slate-600 mt-0.5 leading-relaxed">${item.desc}</div>
+          </div>
+        </label>
+      `).join('');
+      const count = state.checklist.filter(Boolean).length;
+      document.getElementById('trap-progress').textContent = `已核對 ${count}/5`;
+    }
+
+    function toggleBlackwellCheck(idx) {
+      state.checklist[idx] = !state.checklist[idx];
+      renderBlackwellChecklist();
+    }
+
+    function renderModelTable() {
+      const query = document.getElementById('model-search').value.toLowerCase();
+      const tagFilter = document.getElementById('model-tag-filter').value;
+      const tbody = document.getElementById('model-table-body');
+
+      const rows = modelsData.filter(m => {
+        if (state.profileMode === 'commercial_clean' && !m.commercialSafe && tagFilter !== 'avoid') {
+          return false;
+        }
+        if (tagFilter !== 'all' && m.tag !== tagFilter) return false;
+        const hay = `${m.name} ${m.version} ${m.arch} ${m.license} ${m.tagLabel}`.toLowerCase();
+        return hay.includes(query);
+      });
+
+      if (rows.length === 0) {
+        tbody.innerHTML = `<tr><td colspan="5" class="px-4 py-6 text-center text-slate-500">目前篩選條件下無符合模型（提示：切換至 research_high_detail 可檢視受限權重模型）。</td></tr>`;
+        return;
+      }
+
+      tbody.innerHTML = rows.map(m => {
+        const badgeColor = m.tag === '5080'
+          ? 'bg-teal-50 text-teal-800 border-teal-200'
+          : m.tag === '3090'
+            ? 'bg-amber-50 text-amber-800 border-amber-200'
+            : 'bg-red-50 text-red-800 border-red-200';
+        const licColor = m.commercialSafe ? 'text-teal-700 font-semibold' : 'text-red-700 font-semibold';
+        return `
+          <tr class="hover:bg-stone-50 transition">
+            <td class="px-3 py-2.5">
+              <div class="font-bold text-slate-900">${m.name}</div>
+              <div class="text-[11px] text-slate-500">${m.version}</div>
+            </td>
+            <td class="px-3 py-2.5 text-slate-700">${m.arch}</td>
+            <td class="px-3 py-2.5 ${licColor}">${m.license}</td>
+            <td class="px-3 py-2.5 font-mono text-[11px] text-slate-700">${m.vramText}</td>
+            <td class="px-3 py-2.5">
+              <span class="inline-block px-2 py-0.5 rounded border text-[11px] font-medium ${badgeColor}">${m.tagLabel}</span>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function initRetopoCharts() {
+      if (!charts.ktx) {
+        const ctx1 = document.getElementById('ktxChart').getContext('2d');
+        charts.ktx = new Chart(ctx1, {
+          type: 'bar',
+          data: {
+            labels: [
+              wrapLabel('未壓縮 RGBA8 (Uncompressed)', 16),
+              wrapLabel('WebP (解碼後仍佔 RGBA8)', 16),
+              wrapLabel('KTX2 (1x ETC1S + 2x UASTC)', 16)
+            ],
+            datasets: [{
+              label: 'GPU VRAM 佔用 (MB)',
+              data: [48, 48, 10],
+              backgroundColor: ['#94A3B8', '#D97706', '#0F766E'],
+              borderRadius: 5
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: ctx => `GPU 顯存佔用：${ctx.raw} MB` + (ctx.dataIndex === 2 ? '（較 RGBA8 節省 79.2%）' : '（0% 顯存節省）')
+                }
+              }
+            },
+            scales: {
+              y: { beginAtZero: true, max: 60, title: { display: true, text: 'VRAM (MB)', font: { size: 11 } } }
+            }
+          }
+        });
+      }
+
+      if (!charts.latency) {
+        const ctx2 = document.getElementById('renderLatencyChart').getContext('2d');
+        charts.latency = new Chart(ctx2, {
+          type: 'bar',
+          data: {
+            labels: [
+              wrapLabel('Xvfb CPU llvmpipe (基準高值)', 16),
+              wrapLabel('Xvfb CPU llvmpipe (基準低值)', 16),
+              wrapLabel('Native EGL / AMD iGPU Vulkan', 16)
+            ],
+            datasets: [{
+              label: '單張 512×512 算繪耗時 (秒)',
+              data: [9.5, 4.2, 0.35],
+              backgroundColor: ['#DC2626', '#F59E0B', '#0F766E'],
+              borderRadius: 5
+            }]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { display: false },
+              tooltip: {
+                callbacks: {
+                  label: ctx => `單幀延遲：${ctx.raw} 秒` + (ctx.dataIndex === 2 ? '（6 視角拼圖總計 < 3 秒）' : '（高頻觸發 GLX Segfault）')
+                }
+              }
+            },
+            scales: {
+              y: { beginAtZero: true, max: 11, title: { display: true, text: '耗時 (秒)', font: { size: 11 } } }
+            }
+          }
+        });
+      }
+    }
+
+    function updateTdCalculator() {
+      const cat = document.getElementById('td-category').value;
+      const res = parseInt(document.getElementById('td-resolution').value, 10);
+      const specs = {
+        hero: { td: 1024, util: 0.79, retopo: 'Blender 4.5 Voxel + QuadriFlow (對稱全四邊形 · 24k tris)', uv: 'xatlas (MIT) 零重疊 · padding=6px' },
+        prop: { td: 512, util: 0.78, retopo: 'PyMeshLab QSLIM 保邊簡化 + WeightedNormal (35° Sharp)', uv: 'xatlas (MIT) 零重疊 · padding=4px' },
+        modular: { td: 256, util: 0.80, retopo: 'PyMeshLab QSLIM 平面二次誤差簡化 + 公制網格對齊', uv: 'Blender 4.5 角度拆縫 (>35°) + CONCAVE 打包' }
+      };
+      const s = specs[cat];
+      const maxArea = ((res * Math.sqrt(s.util)) / s.td) ** 2;
+      document.getElementById('td-result-card').innerHTML = `
+        <div class="flex items-center justify-between">
+          <span class="font-bold text-teal-900">目標紋素密度：${s.td} px/m（${(s.td / 100).toFixed(2)} px/cm）</span>
+          <span class="font-mono font-bold text-teal-800 bg-white px-2 py-0.5 rounded border border-teal-200">最大覆蓋面積：${maxArea.toFixed(2)} m²</span>
+        </div>
+        <div class="text-slate-700"><strong>重拓撲引擎：</strong>${s.retopo}</div>
+        <div class="text-slate-700"><strong>UV 展開策略：</strong>${s.uv}</div>
+      `;
+    }
+
+    function setSkeletonView(view) {
+      state.skeletonView = view;
+      ['both', 'blender', 'gltf'].forEach(v => {
+        const b = document.getElementById('skel-view-' + v);
+        if (v === view) {
+          b.className = 'px-2.5 py-1 text-xs font-medium rounded bg-teal-700 text-white cursor-pointer';
+        } else {
+          b.className = 'px-2.5 py-1 text-xs font-medium rounded bg-white text-slate-700 border border-stone-300 cursor-pointer';
+        }
+      });
+      drawSkeletonBlueprint();
+    }
+
+    const boneZones = [
+      {
+        id: 'root_hips',
+        title: 'Root → Hips 核心骨盆層級',
+        desc: 'Root 置於原點 (0,0,0) 唯一承載水平 Root Motion 與 Yaw；Hips Tail 朝 +Z（上），Recalculate Roll → Global -Y 使局部 +Z 朝前。',
+        engines: 'Godot Root / Hips · Unity Avatar Hips · Three.js 同名直映',
+        rx: 0.5, ry: 0.54
+      },
+      {
+        id: 'spine_head',
+        title: 'Spine → Chest → UpperChest → Neck → Head',
+        desc: '逐層串聯向上（+Z），局部 +Z 朝前（Blender -Y）、局部 +X 朝角色解剖學左側（+X）。',
+        engines: 'Godot 56 骨標準 · Unity UpperChest 自動對映',
+        rx: 0.5, ry: 0.32
+      },
+      {
+        id: 'arms',
+        title: 'Left/Right Shoulder → UpperArm → LowerArm → Hand',
+        desc: '嚴格標準 T-Pose：左臂 Tail 水平朝 +X、右臂朝 -X，掌心朝下（-Z），肘屈曲軸對齊單一主軸。',
+        engines: '左右 X 軸嚴格鏡像 Roll · 零肘部反折',
+        rx: 0.25, ry: 0.30
+      },
+      {
+        id: 'legs',
+        title: 'Left/Right UpperLeg → LowerLeg → Foot → Toes',
+        desc: '腿骨垂直朝 -Z（下），膝彎曲統一繞局部 +X 軸；Foot/Toes 腳底嚴格貼合 Z = 0.000m 地面線。',
+        engines: 'Grounded |min_y| ≤ 1mm · 支持 2-Bone IK',
+        rx: 0.43, ry: 0.78
+      }
+    ];
+
+    function drawSkeletonBlueprint() {
+      const canvas = document.getElementById('skeletonBlueprintCanvas');
+      if (!canvas) return;
+      const rect = canvas.parentElement.getBoundingClientRect();
+      const dpr = window.devicePixelRatio || 1;
+      canvas.width = rect.width * dpr;
+      canvas.height = rect.height * dpr;
+      const ctx = canvas.getContext('2d');
+      ctx.scale(dpr, dpr);
+      const W = rect.width;
+      const H = rect.height;
+
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, W, H);
+
+      ctx.strokeStyle = '#F1F5F9';
+      ctx.lineWidth = 1;
+      for (let x = 0; x < W; x += 24) {
+        ctx.beginPath(); ctx.moveTo(x, 0); ctx.lineTo(x, H); ctx.stroke();
+      }
+      for (let y = 0; y < H; y += 24) {
+        ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+      }
+
+      const drawFigure = (cx, title, subtitle, axisLabel, isGltf) => {
+        ctx.fillStyle = '#0F172A';
+        ctx.font = 'bold 13px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(title, cx, 26);
+
+        ctx.fillStyle = '#64748B';
+        ctx.font = '11px "JetBrains Mono", monospace';
+        ctx.fillText(subtitle, cx, 44);
+
+        const groundY = H - 48;
+        ctx.strokeStyle = '#0F766E';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(cx - 110, groundY);
+        ctx.lineTo(cx + 110, groundY);
+        ctx.stroke();
+
+        ctx.fillStyle = '#0F766E';
+        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.fillText(isGltf ? 'min_y = 0.000m (Grounded)' : 'Z = 0.000m (Grounded)', cx, groundY + 15);
+
+        const headY = 82;
+        const neckY = 104;
+        const chestY = 132;
+        const spineY = 166;
+        const hipsY = 198;
+        const kneeY = 266;
+        const ankleY = groundY - 12;
+
+        ctx.strokeStyle = isGltf ? '#0F766E' : '#3B6998';
+        ctx.lineWidth = 3.5;
+
+        const segs = [
+          [cx, hipsY, cx, spineY],
+          [cx, spineY, cx, chestY],
+          [cx, chestY, cx, neckY],
+          [cx, neckY, cx, headY],
+          [cx, chestY, cx - 32, chestY],
+          [cx - 32, chestY, cx - 72, chestY],
+          [cx - 72, chestY, cx - 108, chestY],
+          [cx, chestY, cx + 32, chestY],
+          [cx + 32, chestY, cx + 72, chestY],
+          [cx + 72, chestY, cx + 108, chestY],
+          [cx, hipsY, cx - 22, hipsY + 8],
+          [cx - 22, hipsY + 8, cx - 24, kneeY],
+          [cx - 24, kneeY, cx - 24, ankleY],
+          [cx - 24, ankleY, cx - 34, groundY],
+          [cx, hipsY, cx + 22, hipsY + 8],
+          [cx + 22, hipsY + 8, cx + 24, kneeY],
+          [cx + 24, kneeY, cx + 24, ankleY],
+          [cx + 24, ankleY, cx + 34, groundY]
+        ];
+
+        segs.forEach(([x1, y1, x2, y2]) => {
+          ctx.beginPath();
+          ctx.moveTo(x1, y1);
+          ctx.lineTo(x2, y2);
+          ctx.stroke();
+        });
+
+        const joints = [
+          [cx, groundY, '#DC2626', 'Root (0,0,0)'],
+          [cx, hipsY, '#0F766E', 'Hips'],
+          [cx, chestY, '#3B6998', 'UpperChest'],
+          [cx, headY, '#3B6998', 'Head'],
+          [cx - 72, chestY, '#D97706', 'R_Elbow'],
+          [cx + 72, chestY, '#D97706', 'L_Elbow'],
+          [cx - 24, kneeY, '#0F766E', 'R_Knee'],
+          [cx + 24, kneeY, '#0F766E', 'L_Knee']
+        ];
+
+        joints.forEach(([jx, jy, col, lbl]) => {
+          ctx.fillStyle = col;
+          ctx.beginPath();
+          ctx.arc(jx, jy, 4.5, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillStyle = '#334155';
+          ctx.font = '10px "JetBrains Mono", monospace';
+          ctx.textAlign = jx < cx ? 'right' : jx > cx ? 'left' : 'left';
+          ctx.fillText(lbl, jx + (jx < cx ? -7 : 7), jy + 3);
+        });
+
+        const axX = cx - 95;
+        const axY = groundY - 26;
+        ctx.strokeStyle = '#DC2626';
+        ctx.lineWidth = 2;
+        ctx.beginPath(); ctx.moveTo(axX, axY); ctx.lineTo(axX + 26, axY); ctx.stroke();
+        ctx.fillStyle = '#DC2626';
+        ctx.font = 'bold 10px "JetBrains Mono", monospace';
+        ctx.textAlign = 'left';
+        ctx.fillText('+X (Left)', axX + 28, axY + 3);
+
+        ctx.strokeStyle = '#16A34A';
+        ctx.beginPath(); ctx.moveTo(axX, axY); ctx.lineTo(axX, axY - 26); ctx.stroke();
+        ctx.fillStyle = '#16A34A';
+        ctx.fillText(isGltf ? '+Y (Up)' : '+Z (Up)', axX - 10, axY - 30);
+
+        ctx.fillStyle = '#475569';
+        ctx.font = '10px "Noto Sans TC", sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(axisLabel, cx, H - 14);
+      };
+
+      if (state.skeletonView === 'both') {
+        drawFigure(W * 0.26, 'Blender 4.5.17 LTS (來源空間)', 'Right-Hand Z-Up · Facing -Y', 'Roll: 局部 +Z 朝前 (-Y)', false);
+        drawFigure(W * 0.74, 'glTF 2.0 / Godot 4.7 / Unity 6', 'Right-Hand Y-Up · Facing +Z', 'GPU 4骨上限 · Σw = 1.0 (LBS)', true);
+
+        ctx.fillStyle = '#F8FAFC';
+        ctx.strokeStyle = '#CBD5E1';
+        ctx.lineWidth = 1;
+        const boxW = 128;
+        const boxH = 58;
+        ctx.fillRect(W * 0.5 - boxW / 2, H * 0.44 - boxH / 2, boxW, boxH);
+        ctx.strokeRect(W * 0.5 - boxW / 2, H * 0.44 - boxH / 2, boxW, boxH);
+
+        ctx.fillStyle = '#0F766E';
+        ctx.font = 'bold 11px "JetBrains Mono", monospace';
+        ctx.textAlign = 'center';
+        ctx.fillText('Rx(-90°) 轉換矩陣', W * 0.5, H * 0.44 - 8);
+        ctx.fillStyle = '#475569';
+        ctx.font = '10px "JetBrains Mono", monospace';
+        ctx.fillText('det = +1 (零鏡像)', W * 0.5, H * 0.44 + 10);
+      } else if (state.skeletonView === 'blender') {
+        drawFigure(W * 0.5, 'Blender 4.5.17 LTS (來源空間)', 'Right-Hand Z-Up · Facing -Y', 'Roll: 局部 +Z 朝前 (-Y)', false);
+      } else {
+        drawFigure(W * 0.5, 'glTF 2.0 / Godot 4.7 / Unity 6 / Three.js', 'Right-Hand Y-Up · Facing +Z', 'GPU 4骨上限 · Σw = 1.0 (LBS)', true);
+      }
+    }
+
+    function renderRetargetSteps() {
+      const container = document.getElementById('retarget-steps');
+      container.innerHTML = retargetStepsData.map(s => `
+        <div class="p-3 rounded-lg bg-stone-50 border border-stone-200">
+          <div class="text-xs font-bold text-slate-800">${s.step}</div>
+          <div class="text-xs text-slate-600 mt-1 leading-relaxed">${s.detail}</div>
+        </div>
+      `).join('');
+    }
+
+    function renderTier1Gates() {
+      const lodSpecs = {
+        hero: 'Hero 角色：LOD0 ≤ 35,000（硬上限 50k）、LOD1 ≤ 12,000、LOD2 ≤ 4,500 tris',
+        prop: '一般道具：LOD0 ≤ 10,000、LOD1 ≤ 3,500、LOD2 ≤ 1,200 tris',
+        modular: '模組建築：LOD0 ≤ 4,000、LOD1 ≤ 1,200、LOD2 ≤ 400 tris'
+      };
+      const grid = document.getElementById('tier1-gates-grid');
+      grid.innerHTML = tier1Gates.map(g => {
+        const thresh = g.threshold === 'dynamic' ? lodSpecs[state.lodTier] : g.threshold;
+        return `
+          <div class="p-3.5 rounded-xl bg-stone-50 border border-stone-200 flex flex-col justify-between">
+            <div>
+              <div class="text-xs font-bold text-slate-900">${g.name}</div>
+              <div class="text-xs text-teal-800 font-medium mt-1">${thresh}</div>
+            </div>
+            <div class="text-[11px] text-slate-500 mt-2 pt-2 border-t border-stone-200">
+              自動修復：<span class="font-mono text-slate-700">${g.fix}</span>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function setLodTier(tier) {
+      state.lodTier = tier;
+      ['hero', 'prop', 'modular'].forEach(t => {
+        const b = document.getElementById('lod-btn-' + t);
+        if (t === tier) {
+          b.className = 'px-2.5 py-1 rounded bg-teal-700 text-white font-medium cursor-pointer';
+        } else {
+          b.className = 'px-2.5 py-1 rounded bg-stone-100 text-slate-700 border border-stone-300 cursor-pointer';
+        }
+      });
+      renderTier1Gates();
+    }
+
+    function renderVlmSimulator() {
+      const labels = {
+        semantic_alignment: '1. semantic_alignment (語意輪廓)',
+        structural_integrity: '2. structural_integrity (結構完整)',
+        anatomy_or_symmetry: '3. anatomy_or_symmetry (解剖對稱)',
+        pbr_texture_cleanliness: '4. pbr_texture_cleanliness (貼圖無高光)',
+        scale_and_grounding_visual: '5. scale_and_grounding_visual (公制接地)'
+      };
+
+      const container = document.getElementById('vlm-toggles');
+      container.innerHTML = Object.keys(labels).map(k => {
+        const val = state.vlmCriteria[k];
+        return `
+          <button onclick="toggleVlmKey('${k}')" class="flex items-center justify-between px-2.5 py-1.5 rounded border text-left transition cursor-pointer ${val ? 'bg-white border-teal-300 text-slate-800' : 'bg-red-50 border-red-300 text-red-900'}">
+            <span class="truncate pr-1">${labels[k]}</span>
+            <span class="font-mono font-bold">${val ? 'true' : 'false'}</span>
+          </button>
+        `;
+      }).join('');
+
+      const c = state.vlmCriteria;
+      const allPass = Object.values(c).every(Boolean);
+      let retryAction = 'NONE';
+      let defects = [];
+      let patch = '';
+
+      if (!c.semantic_alignment) {
+        retryAction = 'REGENERATE_2D';
+        defects.push('BACK_VIEW: missing rear quiver and cape silhouette');
+        patch = 'Add explicit back-view armor straps and full-length cloak in orthographic prompt';
+      } else if (!c.structural_integrity) {
+        retryAction = 'REGENERATE_3D';
+        defects.push('PERSPECTIVE_3_4: thin sword guard fragmented into floating shards');
+        patch = 'Increase guard thickness and switch to Pixal3D-MV 4-view conditioning';
+      } else if (!c.anatomy_or_symmetry) {
+        retryAction = 'RERIG_ONLY';
+        defects.push('WIREFRAME_RIG: shoulder vertex tear under raised-arm diagnostic pose');
+        patch = 'Increase shoulder weight smoothing radius and re-run SkinTokens transfer';
+      } else if (!c.pbr_texture_cleanliness) {
+        retryAction = 'REBAKE_OR_DELIGHT';
+        defects.push('FRONT_ORTHO: harsh baked directional shadow on chestplate albedo');
+        patch = 'Re-run StableDelight yoso-v0.4 pass before Cycles OptiX bake';
+      } else if (!c.scale_and_grounding_visual) {
+        retryAction = 'REBAKE_OR_DELIGHT';
+        defects.push('LEFT_ORTHO: left heel floating 1.4cm above min_y=0 ground line');
+        patch = 'Snap bounding-box min_y to 0.000m and re-verify foot contact';
+      }
+
+      const badge = document.getElementById('vlm-status-badge');
+      if (allPass) {
+        badge.className = 'px-2.5 py-0.5 rounded text-xs font-bold bg-teal-100 text-teal-800';
+        badge.textContent = 'PASS (confidence 0.93) → 發佈入庫';
+      } else {
+        badge.className = 'px-2.5 py-0.5 rounded text-xs font-bold bg-amber-100 text-amber-900';
+        badge.textContent = `FAIL → 觸發 ${retryAction}（上限 3 次）`;
+      }
+
+      const payload = {
+        semantic_alignment: c.semantic_alignment,
+        structural_integrity: c.structural_integrity,
+        anatomy_or_symmetry: c.anatomy_or_symmetry,
+        pbr_texture_cleanliness: c.pbr_texture_cleanliness,
+        scale_and_grounding_visual: c.scale_and_grounding_visual,
+        overall_pass: allPass,
+        confidence: allPass ? 0.93 : 0.88,
+        defects: defects,
+        retry_action: retryAction,
+        prompt_patch: patch
+      };
+      document.getElementById('vlm-json-output').textContent = JSON.stringify(payload, null, 2);
+    }
+
+    function toggleVlmKey(key) {
+      state.vlmCriteria[key] = !state.vlmCriteria[key];
+      renderVlmSimulator();
+    }
+
+    function initDagCharts() {
+      if (!charts.stageVram) {
+        const ctx1 = document.getElementById('stageVramChart').getContext('2d');
+        const stageLabels = [
+          'S2: 2D概念+去背',
+          'S3: 3D生成 (量化)',
+          'S3: 3D生成 (原生BF16)',
+          'S4b: OptiX烘焙',
+          'S5a: SkinTokens綁骨',
+          'S5b: Kimodo (CPU編碼)',
+          'S5b: Kimodo (全GPU)',
+          'S6: QC渲染 (iGPU)'
+        ].map(l => wrapLabel(l, 14));
+
+        charts.stageVram = new Chart(ctx1, {
+          type: 'bar',
+          data: {
+            labels: stageLabels,
+            datasets: [
+              {
+                label: 'CUDA GPU Peak VRAM (GB)',
+                data: [12.5, 14.2, 24.0, 9.5, 14.0, 3.0, 17.0, 0.0],
+                backgroundColor: [
+                  '#2A9D8F', '#2A9D8F', '#D97706', '#2A9D8F',
+                  '#2A9D8F', '#2A9D8F', '#D97706', '#94A3B8'
+                ],
+                borderRadius: 4
+              },
+              {
+                label: 'RTX 5080 (16GB)',
+                data: Array(8).fill(16),
+                type: 'line',
+                borderColor: '#0F766E',
+                borderDash: [5, 4],
+                borderWidth: 2,
+                pointRadius: 0
+              },
+              {
+                label: 'RTX 3090 (24GB)',
+                data: Array(8).fill(24),
+                type: 'line',
+                borderColor: '#D97706',
+                borderDash: [4, 4],
+                borderWidth: 2,
+                pointRadius: 0
+              }
+            ]
+          },
+          options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            plugins: {
+              legend: { position: 'top', labels: { font: { size: 11 } } }
+            },
+            scales: {
+              y: { beginAtZero: true, max: 28, title: { display: true, text: 'VRAM (GB)', font: { size: 11 } } },
+              x: { ticks: { font: { size: 10 } } }
+            }
+          }
+        });
+      }
+
+      renderRamStressSimulator();
+    }
+
+    function renderRamStressSimulator() {
+      const togglesEl = document.getElementById('ram-stage-toggles');
+      togglesEl.innerHTML = ramStagesSpec.map(st => {
+        const active = state.activeRamStages.includes(st.id);
+        return `
+          <button onclick="toggleRamStage('${st.id}')" class="px-2 py-1 rounded text-[11px] font-medium border transition cursor-pointer ${active ? 'bg-slate-800 text-white border-slate-800' : 'bg-white text-slate-600 border-stone-300 hover:bg-stone-100'}">
+            ${active ? '☑' : '☐'} ${st.label} (${st.ram}GB)
+          </button>
+        `;
+      }).join('');
+
+      const liveRam = ramStagesSpec
+        .filter(st => state.activeRamStages.includes(st.id))
+        .reduce((acc, cur) => acc + cur.ram, 0);
+
+      const banner = document.getElementById('ram-alert-banner');
+      if (liveRam >= 60) {
+        banner.className = 'mt-2 p-2.5 rounded-lg text-xs font-bold bg-red-50 text-red-900 border border-red-300';
+        banner.textContent = `🚨 模擬總 RAM：${liveRam.toFixed(1)} GB / 64.0 GB — 逼近 Linux OOM Killer 危險紅線！調度器必須拒絕啟動第 3 個重型階段。`;
+      } else if (liveRam > 46) {
+        banner.className = 'mt-2 p-2.5 rounded-lg text-xs font-medium bg-amber-50 text-amber-900 border border-amber-300';
+        banner.textContent = `⚠️ 模擬總 RAM：${liveRam.toFixed(1)} GB / 64.0 GB（餘裕 ${(64 - liveRam).toFixed(1)} GB）— 建議維持 MAX_CONCURRENT_HEAVY_STAGES ≤ 2。`;
+      } else {
+        banner.className = 'mt-2 p-2.5 rounded-lg text-xs font-medium bg-teal-50 text-teal-800 border border-teal-200';
+        banner.textContent = `✅ 模擬總 RAM：${liveRam.toFixed(1)} GB / 64.0 GB（安全餘裕 ${(64 - liveRam).toFixed(1)} GB）— 符合記憶體並發護欄契約。`;
+      }
+
+      const ctx2 = document.getElementById('ramStressChart').getContext('2d');
+      if (charts.ram) charts.ram.destroy();
+      charts.ram = new Chart(ctx2, {
+        type: 'bar',
+        data: {
+          labels: [
+            wrapLabel('單階段循序 (S3 峰值)', 15),
+            wrapLabel('雙卡受控 2-Way (S3+S4a)', 15),
+            wrapLabel('未受控 3 階段並發', 15),
+            wrapLabel('目前模擬並發組合', 15)
+          ],
+          datasets: [
+            {
+              label: '系統主記憶體峰值 (GB)',
+              data: [29.5, 45.5, 61.5, Number(liveRam.toFixed(1))],
+              backgroundColor: [
+                '#2A9D8F',
+                '#3B6998',
+                '#DC2626',
+                liveRam >= 60 ? '#DC2626' : liveRam > 46 ? '#D97706' : '#0F766E'
+              ],
+              borderRadius: 5
+            },
+            {
+              label: '64GB DDR5 物理上限紅線',
+              data: [64, 64, 64, 64],
+              type: 'line',
+              borderColor: '#DC2626',
+              borderDash: [6, 4],
+              borderWidth: 2,
+              pointRadius: 0
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', labels: { font: { size: 11 } } }
+          },
+          scales: {
+            y: { beginAtZero: true, max: 70, title: { display: true, text: 'System RAM (GB)', font: { size: 11 } } }
+          }
+        }
+      });
+    }
+
+    function toggleRamStage(id) {
+      if (id === 'os') return;
+      const idx = state.activeRamStages.indexOf(id);
+      if (idx >= 0) {
+        state.activeRamStages.splice(idx, 1);
+      } else {
+        state.activeRamStages.push(id);
+      }
+      renderRamStressSimulator();
+    }
+
+    function switchContractTab(tab) {
+      state.contractTab = tab;
+      const b1 = document.getElementById('contract-btn-manifest');
+      const b2 = document.getElementById('contract-btn-mcp');
+      if (tab === 'manifest') {
+        b1.className = 'px-3 py-1.5 text-xs font-semibold rounded bg-teal-700 text-white cursor-pointer';
+        b2.className = 'px-3 py-1.5 text-xs font-semibold rounded bg-stone-100 text-slate-700 border border-stone-300 cursor-pointer';
+      } else {
+        b2.className = 'px-3 py-1.5 text-xs font-semibold rounded bg-teal-700 text-white cursor-pointer';
+        b1.className = 'px-3 py-1.5 text-xs font-semibold rounded bg-stone-100 text-slate-700 border border-stone-300 cursor-pointer';
+      }
+      document.getElementById('contract-code-box').textContent = codeSnippets[tab];
+    }
+
+    function copyCode(preId, btn) {
+      const text = document.getElementById(preId).innerText;
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = '✅ 已複製';
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+      });
+    }
+
+    function copyActiveContract(btn) {
+      const text = codeSnippets[state.contractTab];
+      navigator.clipboard.writeText(text).then(() => {
+        const orig = btn.textContent;
+        btn.textContent = '✅ 已複製';
+        setTimeout(() => { btn.textContent = orig; }, 1600);
+      });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      initVramChart();
+      selectCategory('hard_surface');
+      renderBlackwellChecklist();
+      renderModelTable();
+      updateTdCalculator();
+      renderRetargetSteps();
+      renderTier1Gates();
+      renderVlmSimulator();
+      switchContractTab('manifest');
+
+      const canvas = document.getElementById('skeletonBlueprintCanvas');
+      canvas.addEventListener('click', (e) => {
+        const rect = canvas.getBoundingClientRect();
+        const nx = (e.clientX - rect.left) / rect.width;
+        const ny = (e.clientY - rect.top) / rect.height;
+        let closest = boneZones[0];
+        let minDist = 999;
+        boneZones.forEach(z => {
+          const mirrorX = state.skeletonView === 'both' ? (nx > 0.5 ? nx - 0.48 : nx) : nx - 0.24;
+          const d = Math.hypot(mirrorX - (z.rx - 0.24), ny - z.ry);
+          if (d < minDist) {
+            minDist = d;
+            closest = z;
+          }
+        });
+        document.getElementById('selected-bone-title').textContent = `選定骨段：${closest.title}`;
+        document.getElementById('selected-bone-desc').textContent = closest.desc;
+        document.getElementById('selected-bone-engines').textContent = closest.engines;
+      });
+
+      window.addEventListener('resize', () => {
+        if (state.activeTab === 'tab-rig') {
+          drawSkeletonBlueprint();
+        }
+      });
+    });
+  </script>
+</body>
+</html>

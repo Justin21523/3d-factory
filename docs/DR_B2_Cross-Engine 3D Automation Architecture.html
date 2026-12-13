@@ -1,0 +1,1406 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spoke B｜3D Factory：跨引擎 3D 自動化與空間求解工程基準（2026.12）</title>
+  <!-- Chosen Palette: Warm Engineering Stone & Studio Slate (Background: #faf8f5, Surface: #ffffff, Secondary Surface: #f3efe6, Border: #e4dfd3, Primary Ink: #1c1917, Muted Ink: #57534e, Accent Teal: #0f766e, Accent Indigo: #3730a3, Accent Amber: #b45309, Alert Rose: #be123c) -->
+  <!-- Application Structure Plan: Designed as a 5-pillar interactive engineering workbench ("Spoke B｜3D Factory 跨引擎自動化架構儀表板") tailored for architects and technical directors rather than mirroring linear report chapters. Section 1 introduces the Linux workstation hardware isolation topology (R9700 Qwen3.8-27B Q4, RTX 5080 gpu-lease, AMD iGPU renderD129) and an interactive filterable matrix of the 6 Silent Failure Traps discovered in Dec 2026 benchmarks. Section 2 unifies the Lossless Asset Contract with an interactive Coordinate & Quaternion Handedness Converter (RH glTF to Godot/Three.js -Z vs LH Unity +Z & gltfast#63 tangent fix), a Chart.js glTF 2.0 Cross-Engine Support Matrix, and a filterable Naming/Extras/Importer Explorer. Section 3 covers Multi-Engine Headless Control & Verification with an interactive Engine CLI & AgentBridge v1 Mode Explorer, a Chart.js JS/WASM 3D Physics Engine Benchmark, and an interactive G0–G5 Zero-LLM-Cost Gate Matrix. Section 4 operationalizes the Neuro-Symbolic Spatial Stack via Chart.js SOTA Benchmarks (WorldCoder-Bench & VSI-Bench +26.2 pp), an interactive HTML5 Canvas 2-Stage SLSQP Room Layout Solver Simulator, and an interactive HTML5 Canvas Jump Parabola & Capsule Kinematics Calculator. Section 5 details the FastMCP (:8770 /mcp/game) 8-Tool Contract Inspector, Qwen3.8-27B vs Deterministic Boundary Matrix, and 4-Step Deployment Roadmap. -->
+  <!-- Visualization & Content Choices: 1. Cross-Engine glTF 2.0 & Pipeline Support -> Compare -> Grouped Bar Chart (Chart.js Canvas) + Interactive Spec Table -> Filter by engine/category -> Clarifies why Godot 4.7.2 rejects Draco/Meshopt and mandates dual .glb/.web.glb export. 2. JS/WASM 3D Physics Engines -> Compare -> Horizontal Bar Chart (Chart.js Canvas) + Architecture Cards -> Highlights Rapier3D deterministic snapshot advantage vs Jolt RAII memory risk. 3. SOTA Spatial Reasoning Benchmarks -> Inform/Compare -> Bar Chart (Chart.js Canvas) -> Contrasts VLM-only failure (V-Cov <30%, 45.6% critic false-pass) with GT 3D Box prompting (+26.2 pp on VSI-Bench). 4. Two-Stage SLSQP Room Solver -> Relationships/Organize -> Custom HTML5 Canvas 2D Metric Floorplan -> Toggle Initial Colliding vs SLSQP Converged (loss 1.51e-12) vs Z3 Unsat Core -> Visually proves zero-collision convergence. 5. Jump Parabola Kinematics -> Change/Relationships -> Custom HTML5 Canvas Trajectory Plot + Sliders -> Real-time safe reach & UNREACHABLE_JUMP verification. CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+  <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    html {
+      scroll-behavior: smooth;
+      background-color: #faf8f5;
+      color: #1c1917;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    }
+    body {
+      overflow-x: hidden;
+    }
+    .chart-container {
+      position: relative;
+      width: 100%;
+      max-width: 660px;
+      margin-left: auto;
+      margin-right: auto;
+      height: 310px;
+      max-height: 390px;
+    }
+    @media (min-width: 768px) {
+      .chart-container {
+        height: 350px;
+      }
+    }
+    .sim-canvas-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 680px;
+      margin-left: auto;
+      margin-right: auto;
+    }
+    .mono-code {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+    .nav-pill.active {
+      background-color: #0f766e;
+      color: #ffffff;
+      border-color: #0f766e;
+    }
+    .tab-btn.active {
+      background-color: #1c1917;
+      color: #faf8f5;
+      border-color: #1c1917;
+    }
+  </style>
+</head>
+<body class="bg-[#faf8f5] text-[#1c1917] antialiased selection:bg-teal-100 selection:text-teal-900">
+
+  <header class="sticky top-0 z-40 bg-[#faf8f5]/95 backdrop-blur border-b border-[#e4dfd3]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+      <div class="flex items-center gap-3">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-teal-800 text-white font-bold text-lg shadow-sm">◈</span>
+        <div>
+          <div class="flex items-center gap-2 flex-wrap">
+            <h1 class="text-base sm:text-lg font-bold tracking-tight text-stone-900">Spoke B｜3D Factory 跨引擎自動化與空間求解基準</h1>
+            <span class="text-xs font-semibold px-2 py-0.5 rounded bg-teal-100 text-teal-900 border border-teal-200">2026.12 基準</span>
+          </div>
+          <p class="text-xs text-stone-500">Blender 4.5.17 · Godot 4.7.2 · Unity 6000.4.9f1 · Three.js 0.187.0 · Qwen3.8-27B Q4</p>
+        </div>
+      </div>
+      <nav aria-label="主導覽列" class="flex items-center gap-1.5 overflow-x-auto pb-1 lg:pb-0">
+        <a href="#sec-overview" data-nav="sec-overview" class="nav-pill active whitespace-nowrap text-xs font-medium px-3 py-1.5 rounded-full border border-[#d6d0c4] bg-white text-stone-700 hover:border-teal-700 transition">1. 架構與六大陷阱</a>
+        <a href="#sec-assets" data-nav="sec-assets" class="nav-pill whitespace-nowrap text-xs font-medium px-3 py-1.5 rounded-full border border-[#d6d0c4] bg-white text-stone-700 hover:border-teal-700 transition">2. 無損資產與座標契約</a>
+        <a href="#sec-engines" data-nav="sec-engines" class="nav-pill whitespace-nowrap text-xs font-medium px-3 py-1.5 rounded-full border border-[#d6d0c4] bg-white text-stone-700 hover:border-teal-700 transition">3. 引擎控制與 G0–G5 閘門</a>
+        <a href="#sec-spatial" data-nav="sec-spatial" class="nav-pill whitespace-nowrap text-xs font-medium px-3 py-1.5 rounded-full border border-[#d6d0c4] bg-white text-stone-700 hover:border-teal-700 transition">4. 神經符號空間求解器</a>
+        <a href="#sec-mcp" data-nav="sec-mcp" class="nav-pill whitespace-nowrap text-xs font-medium px-3 py-1.5 rounded-full border border-[#d6d0c4] bg-white text-stone-700 hover:border-teal-700 transition">5. MCP 工具與落地藍圖</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-14">
+
+    <section id="sec-overview" class="scroll-mt-24 space-y-6">
+      <div class="bg-white rounded-2xl border border-[#e4dfd3] p-6 sm:p-8 shadow-sm">
+        <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-6">
+          <div class="space-y-3 max-w-3xl">
+            <div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-800 bg-teal-50 px-2.5 py-1 rounded-md border border-teal-200">
+              <span>⚙ Linux 工作站全棧隔離與四條工程主幹</span>
+            </div>
+            <h2 class="text-2xl sm:text-3xl font-bold text-stone-900 leading-snug">消除本地 27B 模型在跨引擎轉換與 3D 空間數學的結構性盲點</h2>
+            <p class="text-sm sm:text-base text-stone-600 leading-relaxed">
+              本架構針對既定 Linux 工作站確立四條不可違背的工程主幹：（1）以「主檔非壓縮幾何 <code class="mono-code text-xs bg-stone-100 px-1.5 py-0.5 rounded">asset_master.glb</code> ＋ Web 壓縮衍生檔 <code class="mono-code text-xs bg-stone-100 px-1.5 py-0.5 rounded">asset_web.glb</code>」為軸心的雙軌資產契約；（2）以官方 <strong class="text-stone-800">Unity CLI（1.0.0-beta.17）</strong> 取代已棄用之 Editor 內建 MCP，並搭配自研 <code class="mono-code text-xs bg-stone-100 px-1.5 py-0.5 rounded">AgentBridgeRuntime</code>；（3）在 Unity 與 Three.js 落地與 Godot 完全對等的鎖步確定性 <strong class="text-stone-800">AgentBridge v1</strong> 與 <strong class="text-stone-800">G0–G5 零模型成本閘門</strong>；（4）以「宣告式 DSL → OR-Tools/Z3＋SLSQP 求解 → <code class="mono-code text-xs bg-stone-100 px-1.5 py-0.5 rounded">trimesh</code>/運動學/WASM Recast Pre-Flight 驗證 → 標註多視角 VLM 修正」的神經符號堆疊全面接管座標與物理計算。
+            </p>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5 shrink-0 lg:w-80">
+            <div class="p-3 rounded-xl bg-[#f6f3ec] border border-[#e4dfd3]">
+              <div class="text-xs font-semibold text-stone-500">推理算力層（LLM / VLM）</div>
+              <div class="text-sm font-bold text-stone-900 mt-0.5">AMD R9700 32GB</div>
+              <div class="text-xs text-stone-600 mt-0.5">專責 Qwen3.8-27B Q4 規劃、DSL 生成與標註圖審修</div>
+            </div>
+            <div class="p-3 rounded-xl bg-[#f6f3ec] border border-[#e4dfd3]">
+              <div class="text-xs font-semibold text-stone-500">3D 生成與 RL 訓練層</div>
+              <div class="text-sm font-bold text-stone-900 mt-0.5">NVIDIA RTX 5080 16GB</div>
+              <div class="text-xs text-stone-600 mt-0.5">統一受控於中央 <code class="mono-code text-xs">gpu-lease</code> 租約排程</div>
+            </div>
+            <div class="p-3 rounded-xl bg-teal-50/70 border border-teal-200">
+              <div class="text-xs font-semibold text-teal-800">離屏渲染與視覺 QA 隔離層</div>
+              <div class="text-sm font-bold text-teal-950 mt-0.5">AMD iGPU (<code class="mono-code text-xs">renderD129</code>)</div>
+              <div class="text-xs text-teal-900 mt-0.5"><code class="mono-code text-xs">MESA_VK_DEVICE_SELECT</code> 強制鎖定內顯，零搶佔主卡</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-6 pt-6 border-t border-[#e4dfd3]">
+          <div class="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
+            <div class="text-xs text-stone-500">跨引擎確定性閘門</div>
+            <div class="text-xl sm:text-2xl font-extrabold text-teal-800 mt-1">G0 – G5</div>
+            <div class="text-xs text-stone-600 mt-0.5">零 LLM Token 成本硬性阻斷</div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
+            <div class="text-xs text-stone-500">SLSQP 空間求解收斂誤差</div>
+            <div class="text-xl sm:text-2xl font-extrabold text-indigo-800 mt-1">1.51e-12</div>
+            <div class="text-xs text-stone-600 mt-0.5">嚴重穿模初值至零碰撞精確解</div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
+            <div class="text-xs text-stone-500">公制 3D 框 VLM 準率增益</div>
+            <div class="text-xl sm:text-2xl font-extrabold text-amber-700 mt-1">+26.2 pp</div>
+            <div class="text-xs text-stone-600 mt-0.5">VSI-Bench 68.6% → 94.8%</div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-stone-50 border border-stone-200/80">
+            <div class="text-xs text-stone-500">FastMCP 統一工具閘道</div>
+            <div class="text-xl sm:text-2xl font-extrabold text-stone-900 mt-1">8 Tools</div>
+            <div class="text-xs text-stone-600 mt-0.5"><code class="mono-code text-xs">:8770 /mcp/game</code> ＋ <code class="mono-code text-xs">agent-gate</code></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-[#e4dfd3] p-6 sm:p-8 shadow-sm space-y-5">
+        <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+          <div>
+            <h3 class="text-lg sm:text-xl font-bold text-stone-900">▲ 六大靜默崩潰工程陷阱與實證處置（2026 年 12 月交叉查證）</h3>
+            <p class="text-sm text-stone-600 mt-1">點擊引擎篩選按鈕，檢視各工具鏈版本中極易導致自動化管線靜默失敗的已確認缺陷與硬性修復方案。</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5" role="group" aria-label="陷阱引擎篩選">
+            <button type="button" data-trap-filter="all" class="trap-filter-btn tab-btn active text-xs font-medium px-3 py-1.5 rounded-lg border border-stone-300 transition">全部（6 項）</button>
+            <button type="button" data-trap-filter="godot" class="trap-filter-btn tab-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 transition">Godot 4.7.2</button>
+            <button type="button" data-trap-filter="unity" class="trap-filter-btn tab-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 transition">Unity 6000.4</button>
+            <button type="button" data-trap-filter="linux" class="trap-filter-btn tab-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-700 hover:bg-stone-100 transition">Linux 無頭 / NavMesh</button>
+          </div>
+        </div>
+
+        <div id="traps-grid" class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4"></div>
+      </div>
+    </section>
+
+    <section id="sec-assets" class="scroll-mt-24 space-y-6">
+      <div class="space-y-2">
+        <div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-indigo-800 bg-indigo-50 px-2.5 py-1 rounded-md border border-indigo-200">
+          <span>📐 單一真理來源（SSOT）與雙產物匯出契約</span>
+        </div>
+        <h2 class="text-2xl font-bold text-stone-900">一、無損跨引擎 3D 資產與材質契約（Blender 4.5.17 ↔ 三大引擎）</h2>
+        <p class="text-sm sm:text-base text-stone-600 leading-relaxed">
+          以 Blender <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">4.5.17 LTS</code> 為唯一匯出中樞，強制執行公制單位（1 Unit = 1.0 m）、<code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">Apply All Transforms</code> 與底部中心原點。為化解手性差異、Godot 拒收 Draco/Meshopt 壓縮以及 Unity <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">glTFast</code> 切線鏡像錯誤，產線實施「未壓縮主檔 <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">asset_master.glb</code> ＋ Web 最佳化衍生檔 <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">asset_web.glb</code>」雙軌契約，並統一節點命名後綴與 <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">node.extras</code>。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm flex flex-col justify-between space-y-4">
+          <div>
+            <h3 class="text-lg font-bold text-stone-900">glTF 2.0 擴充與管線相容度實測對照</h3>
+            <p class="text-xs text-stone-500 mt-1">比較 Godot 4.7.2、Unity 6000.4.9f1 (glTFast 6.21) 與 Three.js 0.187.0 在六大技術維度的原生支援度（滿分 100 分）。</p>
+          </div>
+          <div class="chart-container">
+            <canvas id="gltfSupportChart"></canvas>
+          </div>
+          <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-xs text-amber-950 leading-relaxed">
+            <strong>雙產物鐵律：</strong> <code class="mono-code">asset_master.glb</code> 關閉 Draco / Meshopt / Quantization，供 Godot 與 Unity 無錯匯入；Three.js 部署階段再離線執行 <code class="mono-code">@gltf-transform/cli optimize --compress meshopt --texture-compress ktx2</code> 產出 <code class="mono-code">asset_web.glb</code> 並由本機離線 WASM 解碼。
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm space-y-4">
+          <div class="flex items-start justify-between gap-2">
+            <div>
+              <h3 class="text-lg font-bold text-stone-900">互動式跨引擎座標、四元數與切線轉換器</h3>
+              <p class="text-xs text-stone-500 mt-1">輸入 Blender 座標與偏航角（Yaw），即時驗算 glTF (+Y RH)、Godot/Three.js (-Z 前向) 與 Unity (+Z LH 反射共軛與切線修正)。</p>
+            </div>
+            <span class="text-xs font-semibold px-2 py-1 rounded bg-stone-100 text-stone-700">M = Rx(-90°)</span>
+          </div>
+
+          <div class="grid grid-cols-4 gap-2.5 bg-[#f6f3ec] p-3.5 rounded-xl border border-[#e4dfd3]">
+            <div>
+              <label for="coord-x" class="block text-[11px] font-semibold text-stone-600">Blender X (m)</label>
+              <input id="coord-x" type="number" step="0.1" value="1.5" class="mt-1 w-full px-2 py-1.5 text-xs mono-code bg-white border border-stone-300 rounded-lg" />
+            </div>
+            <div>
+              <label for="coord-y" class="block text-[11px] font-semibold text-stone-600">Blender Y (m)</label>
+              <input id="coord-y" type="number" step="0.1" value="-2.0" class="mt-1 w-full px-2 py-1.5 text-xs mono-code bg-white border border-stone-300 rounded-lg" />
+            </div>
+            <div>
+              <label for="coord-z" class="block text-[11px] font-semibold text-stone-600">Blender Z (Up)</label>
+              <input id="coord-z" type="number" step="0.1" value="0.8" class="mt-1 w-full px-2 py-1.5 text-xs mono-code bg-white border border-stone-300 rounded-lg" />
+            </div>
+            <div>
+              <label for="coord-yaw" class="block text-[11px] font-semibold text-stone-600">Yaw 偏航 (°)</label>
+              <input id="coord-yaw" type="number" step="5" value="45" class="mt-1 w-full px-2 py-1.5 text-xs mono-code bg-white border border-stone-300 rounded-lg" />
+            </div>
+          </div>
+
+          <div id="coord-output" class="space-y-2.5 text-xs"></div>
+
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-xs text-rose-950 leading-relaxed">
+            <strong>Unity <code class="mono-code">gltfast#63</code> 切線外積修正：</strong> 在 X 軸反射矩陣 <code class="mono-code">Sx = diag(-1, 1, 1)</code> 下，原始 glTF 切線 <code class="mono-code">(tx, ty, tz, w)</code> 必須重映射為 <code class="mono-code">(-tx, ty, -tz, -w)</code>（修正 <code class="mono-code">glTFast</code> 誤反轉 Z 且漏翻轉手性 <code class="mono-code">w</code> 導致的法線貼圖凹凸反轉）。
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h3 class="text-lg font-bold text-stone-900">統一碰撞體、LOD 與動畫後綴及 <code class="mono-code text-sm bg-stone-100 px-1.5 py-0.5 rounded">node.extras</code> 映射契約</h3>
+            <p class="text-xs text-stone-500 mt-1">強制掛載於 Blender Object（glTF Node）名稱以規避 <code class="mono-code">godot#115869</code> 靜默忽略問題，並由三套引擎自動匯入器同步解析。</p>
+          </div>
+          <input id="suffix-search" type="text" placeholder="搜尋後綴（如 -colonly、_LOD、-loop）..." class="text-xs px-3 py-2 rounded-lg border border-stone-300 bg-[#faf8f5] w-full sm:w-64 focus:outline-none focus:border-teal-700" />
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b-2 border-[#e4dfd3] bg-[#f6f3ec] text-stone-700">
+                <th class="py-2.5 px-3 font-bold">Blender Object 後綴</th>
+                <th class="py-2.5 px-3 font-bold">glTF <code class="mono-code">node.extras</code></th>
+                <th class="py-2.5 px-3 font-bold">Godot 4.7.2 行為</th>
+                <th class="py-2.5 px-3 font-bold">Unity 6000.4 Importer</th>
+                <th class="py-2.5 px-3 font-bold">Three.js 0.187 (Rapier3D)</th>
+              </tr>
+            </thead>
+            <tbody id="suffix-table-body" class="divide-y divide-[#e4dfd3]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-engines" class="scroll-mt-24 space-y-6">
+      <div class="space-y-2">
+        <div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-teal-800 bg-teal-50 px-2.5 py-1 rounded-md border border-teal-200">
+          <span>🛡 雙平面解耦控制與零 LLM Token 確定性驗證</span>
+        </div>
+        <h2 class="text-2xl font-bold text-stone-900">二、多引擎 Headless 自動化、<code class="mono-code">AgentBridge v1</code> 與 G0–G5 閘門</h2>
+        <p class="text-sm sm:text-base text-stone-600 leading-relaxed">
+          Unity <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">6000.4.9f1</code> 全面棄用舊版 in-Editor MCP，改以官方 <strong class="text-stone-800">Unity CLI（Roslyn <code class="mono-code text-xs">unity eval</code> 免 Domain Reload）</strong> 掌管編輯器平面，並以自研 <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">AgentBridgeRuntime.cs</code>（<code class="mono-code text-xs">SimulationMode.Script</code> ＋ <code class="mono-code text-xs">AsyncGPUReadback.WaitAllRequests()</code> 防退出崩潰）接管執行期鎖步。Three.js <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">0.187.0</code> 則將純邏輯核心 <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">SimCore.js</code> 與 <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">@dimforge/rapier3d-deterministic-compat</code> 徹底抽離 DOM，達成無頭 Node.js RL-2 與 Playwright Vulkan 瀏覽器位元級一致。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-lg font-bold text-stone-900">引擎無頭執行與 <code class="mono-code text-sm">AgentBridge v1</code> 規格切換</h3>
+              <p class="text-xs text-stone-500 mt-0.5">選擇目標引擎，檢視其 Linux 無頭 CLI 指令、GPU 隔離策略與鎖步時鐘實作要點。</p>
+            </div>
+            <div class="flex gap-1.5">
+              <button type="button" data-eng-tab="unity" class="eng-tab-btn tab-btn active text-xs font-medium px-3 py-1.5 rounded-lg border border-stone-300">Unity 6000.4</button>
+              <button type="button" data-eng-tab="threejs" class="eng-tab-btn tab-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-700">Three.js 0.187</button>
+              <button type="button" data-eng-tab="godot" class="eng-tab-btn tab-btn text-xs font-medium px-3 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-700">Godot 4.7.2</button>
+            </div>
+          </div>
+          <div id="engine-spec-panel" class="space-y-3"></div>
+        </div>
+
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm flex flex-col justify-between space-y-4">
+          <div>
+            <h3 class="text-lg font-bold text-stone-900">JavaScript / WASM 3D 物理引擎基準對照（Chrome 1,000 動態方塊）</h3>
+            <p class="text-xs text-stone-500 mt-1">評估指標：桌面 Chrome 約 1,000 顆動態方塊幀率下限、壓縮體積與確定性快照安全度（Jolt WASM 實測可達 Rapier 約 2 倍速，但需手動呼叫 <code class="mono-code">Jolt.destroy()</code>）。</p>
+          </div>
+          <div class="chart-container">
+            <canvas id="physicsBenchChart"></canvas>
+          </div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+            <div class="p-2.5 rounded-xl bg-teal-50 border border-teal-200 text-teal-950">
+              <div class="font-bold">✓ 首選：Rapier3D Compat</div>
+              <div class="text-[11px] mt-0.5">單檔 Base64 WASM、位元級確定性、<code class="mono-code">takeSnapshot()</code> 毫秒回滾。</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-amber-50 border border-amber-200 text-amber-950">
+              <div class="font-bold">△ 進階備選：Jolt WASM</div>
+              <div class="text-[11px] mt-0.5">~2x 效能但無 GC，27B LLM 撰寫極易遺漏 <code class="mono-code">Release()</code> 導致洩漏。</div>
+            </div>
+            <div class="p-2.5 rounded-xl bg-rose-50 border border-rose-200 text-rose-950">
+              <div class="font-bold">✕ 淘汰：cannon-es</div>
+              <div class="text-[11px] mt-0.5">純 JS 單執行緒，千顆剛體低於 10 FPS 且無確定性重播。</div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <div>
+            <h3 class="text-lg font-bold text-stone-900">統一跨引擎零 LLM 成本確定性驗證閘門矩陣（G0 – G5）</h3>
+            <p class="text-xs text-stone-500 mt-1">點擊任意閘門層級，突顯檢視三套引擎的執行指令、阻斷紅線與 <code class="mono-code">agent-gate</code> 簽章條件。</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5" id="gate-pills"></div>
+        </div>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b-2 border-[#e4dfd3] bg-[#f6f3ec] text-stone-700">
+                <th class="py-2.5 px-3 font-bold w-36">閘門層級</th>
+                <th class="py-2.5 px-3 font-bold">Godot 4.7.2-stable</th>
+                <th class="py-2.5 px-3 font-bold">Unity 6000.4.9f1</th>
+                <th class="py-2.5 px-3 font-bold">Three.js 0.187.0</th>
+                <th class="py-2.5 px-3 font-bold">硬性通過標準</th>
+              </tr>
+            </thead>
+            <tbody id="gates-table-body" class="divide-y divide-[#e4dfd3]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-spatial" class="scroll-mt-24 space-y-6">
+      <div class="space-y-2">
+        <div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-amber-800 bg-amber-50 px-2.5 py-1 rounded-md border border-amber-200">
+          <span>🧠 確定性神經符號空間堆疊（Neuro-Symbolic Spatial Stack）</span>
+        </div>
+        <h2 class="text-2xl font-bold text-stone-900">三、破解本地 Qwen3.8-27B 空間幾何與物理數學短板</h2>
+        <p class="text-sm sm:text-base text-stone-600 leading-relaxed">
+          嚴禁本地 27B 模型直接輸出絕對 3D 浮點座標與三軸歐拉角。Qwen3.8-27B 僅負責撰寫高階宣告式關係約束 DSL（限縮 <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">yaw_only</code> 單軸偏航），交由 <strong class="text-stone-800">Stage 1（OR-Tools CP-SAT ＋ Z3 <code class="mono-code text-xs">unsat_core</code>）</strong> 與 <strong class="text-stone-800">Stage 2（支撐 DAG 定高 ＋ <code class="mono-code text-xs">scipy.optimize</code> SLSQP）</strong> 求出零碰撞精確座標，並經 <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">trimesh</code>、跳躍拋物線公式與 Linux Node.js WASM <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">recast-navigation-js</code> 執行 Pre-Flight 驗證。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm flex flex-col justify-between space-y-4">
+          <div>
+            <h3 class="text-lg font-bold text-stone-900">2025–2026 SOTA 空間推理與驗證實證</h3>
+            <p class="text-xs text-stone-500 mt-1">WorldCoder-Bench 揭示頂尖模型驗證覆蓋率低於 30% 且 VLM 審查誤放 45.6% 缺陷世界；而 VSI-Bench 併附公制 3D 包圍盒清單可帶來 +26.2 pp 躍升。</p>
+          </div>
+          <div class="chart-container">
+            <canvas id="sotaBenchChart"></canvas>
+          </div>
+          <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-xs text-indigo-950 leading-relaxed">
+            <strong>引擎產線天然紅利（arXiv:2611.38360）：</strong> 遊戲引擎場景樹天生掌握 100% 精準的 Ground-Truth 公制 3D 包圍盒，審核時將公制 3D 框 JSON 清單與雙視角標註圖併送 Qwen3.8-27B，免微調即可使空間判斷準率逼近 95%。
+          </div>
+        </div>
+
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm space-y-4">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div>
+              <h3 class="text-lg font-bold text-stone-900">互動式兩階段空間求解器模擬（6.0 m × 5.0 m 房間俯視平面）</h3>
+              <p class="text-xs text-stone-500 mt-0.5">切換求解狀態，觀察 SLSQP 如何消除嚴重初始穿模並滿足貼牆、朝向與 1.2 m 淨空約束。</p>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" data-room-mode="initial" class="room-mode-btn tab-btn text-xs font-medium px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-700">1. LLM 穿模初值</button>
+              <button type="button" data-room-mode="solved" class="room-mode-btn tab-btn active text-xs font-medium px-2.5 py-1.5 rounded-lg border border-stone-300">2. SLSQP 收斂解</button>
+              <button type="button" data-room-mode="unsat" class="room-mode-btn tab-btn text-xs font-medium px-2.5 py-1.5 rounded-lg border border-stone-300 bg-white text-stone-700">3. Z3 衝突診斷</button>
+            </div>
+          </div>
+
+          <div class="sim-canvas-wrap bg-[#f8f6f0] rounded-xl border border-[#d6d0c4] p-2">
+            <canvas id="roomSolverCanvas" width="640" height="360" class="w-full h-auto block rounded-lg"></canvas>
+          </div>
+
+          <div id="room-telemetry" class="grid grid-cols-1 sm:grid-cols-3 gap-2.5 text-xs"></div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm space-y-5">
+        <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
+          <div>
+            <h3 class="text-lg font-bold text-stone-900">互動式平台跳躍拋物線與角色膠囊運動學 Pre-Flight 驗證器</h3>
+            <p class="text-xs text-stone-500 mt-1">依據公式 <code class="mono-code bg-stone-100 px-1 py-0.5 rounded">d_safe(Δh) = η · v_x,max · (t_flight(Δh) + t_c)</code> 動態檢核跳躍可達性與天花板淨空（預設標準參數：<code class="mono-code">v_jump=6.0 m/s, v_x,max=5.0 m/s, g=9.81 m/s², t_c=0.10 s, η=0.85</code>）。</p>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button type="button" data-jump-preset="flat" class="jump-preset-btn text-xs font-medium px-2.5 py-1.5 rounded-lg border border-stone-300 bg-stone-100 hover:bg-stone-200 transition">平地跳躍 (Δh=0, 5.2m)</button>
+            <button type="button" data-jump-preset="step1" class="jump-preset-btn text-xs font-medium px-2.5 py-1.5 rounded-lg border border-stone-300 bg-stone-100 hover:bg-stone-200 transition">上跳 +1.0m (4.5m)</button>
+            <button type="button" data-jump-preset="step15" class="jump-preset-btn text-xs font-medium px-2.5 py-1.5 rounded-lg border border-stone-300 bg-stone-100 hover:bg-stone-200 transition">極限上跳 +1.5m (4.3m)</button>
+            <button type="button" data-jump-preset="unreach" class="jump-preset-btn text-xs font-medium px-2.5 py-1.5 rounded-lg border border-rose-300 bg-rose-50 text-rose-900 hover:bg-rose-100 transition">無解高台 +2.0m</button>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
+          <div class="lg:col-span-4 space-y-3 bg-[#f6f3ec] p-4 rounded-xl border border-[#e4dfd3] text-xs">
+            <div>
+              <div class="flex justify-between font-semibold text-stone-700">
+                <label for="sl-dh">平台高度差 Δh (m)</label>
+                <span id="val-dh" class="mono-code text-teal-800">+1.00 m</span>
+              </div>
+              <input id="sl-dh" type="range" min="-1.0" max="2.2" step="0.05" value="1.0" class="w-full mt-1 accent-teal-700" />
+            </div>
+            <div>
+              <div class="flex justify-between font-semibold text-stone-700">
+                <label for="sl-gap">平台水平間距 d_gap (m)</label>
+                <span id="val-gap" class="mono-code text-teal-800">4.50 m</span>
+              </div>
+              <input id="sl-gap" type="range" min="1.0" max="6.8" step="0.1" value="4.5" class="w-full mt-1 accent-teal-700" />
+            </div>
+            <div>
+              <div class="flex justify-between font-semibold text-stone-700">
+                <label for="sl-vjump">起跳初速 v_jump (m/s)</label>
+                <span id="val-vjump" class="mono-code text-stone-800">6.0 m/s</span>
+              </div>
+              <input id="sl-vjump" type="range" min="4.0" max="8.5" step="0.2" value="6.0" class="w-full mt-1 accent-indigo-700" />
+            </div>
+            <div>
+              <div class="flex justify-between font-semibold text-stone-700">
+                <label for="sl-vxmax">最大水平跑速 v_x,max (m/s)</label>
+                <span id="val-vxmax" class="mono-code text-stone-800">5.0 m/s</span>
+              </div>
+              <input id="sl-vxmax" type="range" min="3.0" max="8.0" step="0.2" value="5.0" class="w-full mt-1 accent-indigo-700" />
+            </div>
+            <div id="jump-status-box" class="p-3 rounded-lg border text-xs leading-relaxed"></div>
+          </div>
+
+          <div class="lg:col-span-8 sim-canvas-wrap bg-[#f8f6f0] rounded-xl border border-[#d6d0c4] p-2">
+            <canvas id="jumpParabolaCanvas" width="700" height="330" class="w-full h-auto block rounded-lg"></canvas>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-mcp" class="scroll-mt-24 space-y-6">
+      <div class="space-y-2">
+        <div class="inline-flex items-center gap-2 text-xs font-semibold uppercase tracking-wider text-stone-800 bg-stone-200/80 px-2.5 py-1 rounded-md border border-stone-300">
+          <span>🔗 介面收斂與四步零重工執行路徑</span>
+        </div>
+        <h2 class="text-2xl font-bold text-stone-900">四、FastMCP 工具契約（<code class="mono-code">:8770 /mcp/game</code>）、職責紅線與落地藍圖</h2>
+        <p class="text-sm sm:text-base text-stone-600 leading-relaxed">
+          所有跨引擎資產匯出、空間約束求解、Pre-Flight 物理驗證、Unity CLI 控制與 <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">AgentBridge v1</code> RPC 統一收斂於宿主端 FastMCP 閘道 <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">:8770 /mcp/game</code> 的 8 個結構化工具，並受 <code class="mono-code text-xs bg-stone-200/70 px-1.5 py-0.5 rounded">agent-gate</code> 不可變審計核心監管，確保交棒至 DR-3 RL-1／RL-2 時具備完整可重現 SHA-256 憑證。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-5 bg-white rounded-2xl border border-[#e4dfd3] p-5 shadow-sm space-y-2.5">
+          <h3 class="text-base font-bold text-stone-900 px-1">FastMCP Gateway 8 組核心工具（點擊檢視型別契約）</h3>
+          <div id="mcp-tool-list" class="space-y-1.5"></div>
+        </div>
+        <div class="lg:col-span-7 bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm flex flex-col justify-between space-y-4">
+          <div id="mcp-tool-detail" class="space-y-3"></div>
+          <div class="p-3.5 rounded-xl bg-[#f6f3ec] border border-[#e4dfd3] text-xs text-stone-700">
+            <strong>漸進式技能披露（<code class="mono-code">agentskills.io</code>）：</strong> 技能拆分為 6 份獨立 <code class="mono-code">SKILL.md</code>（每份 ≤ 180 行），避免單一大檔擠爆 Qwen3.8-27B 上下文視窗，重型腳本與 WASM 解碼器一律封裝於 <code class="mono-code">/mcp/game</code> 後端。
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm space-y-4">
+        <h3 class="text-lg font-bold text-stone-900">本地 Qwen3.8-27B 與確定性求解器職責邊界紅線</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b-2 border-[#e4dfd3] bg-[#f6f3ec] text-stone-700">
+                <th class="py-2.5 px-3 font-bold w-36">工程任務領域</th>
+                <th class="py-2.5 px-3 font-bold text-indigo-900">本地 Qwen3.8-27B Q4 負責範圍</th>
+                <th class="py-2.5 px-3 font-bold text-teal-900">確定性 Python / WASM / 引擎接管範圍</th>
+                <th class="py-2.5 px-3 font-bold">設限原因與工程護欄</th>
+              </tr>
+            </thead>
+            <tbody id="boundary-table-body" class="divide-y divide-[#e4dfd3]"></tbody>
+          </table>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-[#e4dfd3] p-6 shadow-sm space-y-4">
+        <h3 class="text-lg font-bold text-stone-900">Spoke B 專案四步零重工落地執行藍圖</h3>
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+          <div class="p-4 rounded-xl bg-[#f6f3ec] border border-[#e4dfd3] space-y-2">
+            <div class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-teal-800 text-white text-xs font-bold">1</div>
+            <h4 class="text-sm font-bold text-stone-900">空間求解與 Pre-Flight 核心</h4>
+            <p class="text-xs text-stone-600 leading-relaxed">於 <code class="mono-code">src/spatial_solver/</code> 實作 DSL Schema、OR-Tools/Z3＋SLSQP、<code class="mono-code">trimesh/python-fcl</code> 碰撞著地、拋物線檢核與 Node.js <code class="mono-code">recast-navigation-js</code> Worker。</p>
+          </div>
+          <div class="p-4 rounded-xl bg-[#f6f3ec] border border-[#e4dfd3] space-y-2">
+            <div class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-teal-800 text-white text-xs font-bold">2</div>
+            <h4 class="text-sm font-bold text-stone-900">Blender 雙軌匯出與匯入器</h4>
+            <p class="text-xs text-stone-600 leading-relaxed">建置 Blender 4.5.17 無頭匯出（<code class="mono-code">master.glb</code>＋<code class="mono-code">.web.glb</code>＋Object 後綴）與 Unity <code class="mono-code">CrossEngineGlbImporter.cs</code>（修補 <code class="mono-code">gltfast#63</code> 切線）及 Three.js 離線 WASM。</p>
+          </div>
+          <div class="p-4 rounded-xl bg-[#f6f3ec] border border-[#e4dfd3] space-y-2">
+            <div class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-teal-800 text-white text-xs font-bold">3</div>
+            <h4 class="text-sm font-bold text-stone-900">Unity / Three.js 鎖步橋接</h4>
+            <p class="text-xs text-stone-600 leading-relaxed">實作並煙霧測試 <code class="mono-code">AgentBridgeRuntime.cs</code>（官方 Unity CLI＋<code class="mono-code">Xephyr</code>/AMD iGPU）與 <code class="mono-code">agent_bridge_3d.js</code>（Rapier3D 120 步與 Playwright Vulkan 狀態 Hash 100% 一致）。</p>
+          </div>
+          <div class="p-4 rounded-xl bg-teal-50 border border-teal-200 space-y-2">
+            <div class="inline-flex items-center justify-center w-7 h-7 rounded-full bg-teal-900 text-white text-xs font-bold">4</div>
+            <h4 class="text-sm font-bold text-teal-950">接通 <code class="mono-code">agent-gate</code> 與 RL 交棒</h4>
+            <p class="text-xs text-teal-900 leading-relaxed">將 6 份 <code class="mono-code">SKILL.md</code> 與 8 組 <code class="mono-code">/mcp/game</code> 工具接通宿主端 G0–G5 閘門，簽發 SHA-256 憑證並啟動跨引擎複雜 3D 遊戲實戰與 DR-3 RL-1/RL-2 進化閉環。</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-[#e4dfd3] bg-[#f3efe6] mt-16 py-6">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-stone-600">
+      <div>Spoke B｜3D Factory — 跨引擎 3D 遊戲開發、空間幾何物理求解與多引擎自動化橋接工程深度調研（2026 年 12 月基準）</div>
+      <div class="mono-code text-[11px] text-stone-500">Zero-SVG · Canvas Verified · Neuro-Symbolic Pipeline</div>
+    </div>
+  </footer>
+
+  <script>
+    const trapsData = [
+      {
+        id: 'T1',
+        engine: 'godot',
+        badge: 'Godot 4.7.2',
+        title: '標準版拒收 Draco / Meshopt 與進階 PBR 擴充',
+        symptom: '官方 Godot 4.7.2 建置版可直接匯入 KTX2 貼圖，但會直接拒收 KHR_draco_mesh_compression、EXT_meshopt_compression 與 KHR_mesh_quantization，並靜默忽略 transmission / ior / clearcoat。',
+        fix: '實施雙軌匯出：主檔 asset_master.glb 關閉幾何壓縮供 Godot/Unity 匯入；Web 衍生檔 asset_web.glb 再離線壓縮供 Three.js。透明材質同步寫入 baseColorFactor Alpha (0.35–0.45) 作為 Godot 保底。'
+      },
+      {
+        id: 'T2',
+        engine: 'godot',
+        badge: 'Godot 4.7.2 · #115869',
+        title: '-colonly / -convcolonly 寫於 Mesh Data 遭忽略',
+        symptom: 'ResourceImporterScene::_pre_fix_node() 僅對 -col/-convcol 補捉 Mesh Data 名稱，將 -colonly 或 -convcolonly 寫在 obj.data.name 時會靜默失效且不報錯。',
+        fix: 'Blender 無頭匯出腳本強制將所有碰撞後綴命名於 bpy.types.Object.name（glTF Node 名稱），並驗證所有匯出物件 scale == (1,1,1)。'
+      },
+      {
+        id: 'T3',
+        engine: 'unity',
+        badge: 'Unity 6000.4 · gltfast#63',
+        title: 'ScriptedImporter 繞過 Postprocessor 且切線軸錯置',
+        symptom: 'glTFast 採 ScriptedImporter 註冊 .glb，AssetPostprocessor.OnPostprocessModel 完全不觸發；且 glTFast 6.21.0 誤將切線沿 Z 軸鏡像且未翻轉 w，導致法線貼圖凹凸反轉。',
+        fix: '以包裝式 CrossEngineGlbImporter 反射委派 GLTFast.Editor.GltfImporter，並將切線 (x,y,z,w) 重映射為 (-x,y,-z,-w)（或關閉預匯出切線改算 MikkTSpace）。'
+      },
+      {
+        id: 'T4',
+        engine: 'unity',
+        badge: 'Unity 6000.4 · UTF CLI',
+        title: '-runTests 併加 -quit 導致首幀即退出零測試',
+        symptom: '在 Unity Batchmode 同時傳入 -runTests 與 -quit，編輯器會在第一個 Update 幀立即退出，CommandLineTest.Executer 根本未執行測試亦無 NUnit XML。',
+        fix: '執行 UTF 測試嚴禁附加 -quit（改由外部 Linux timeout 240/360 守護），並將遊戲程式碼隔離至 Game.Runtime.asmdef 供 PlayMode 測試參照。'
+      },
+      {
+        id: 'T5',
+        engine: 'linux',
+        badge: 'Linux Headless · WebGL/WebGPU',
+        title: 'chrome-headless-shell 停用 GPU 合成與 -nographics 黑屏',
+        symptom: 'Playwright 預設舊版 chrome-headless-shell 停用 GPU 合成；Unity 附加 -nographics 則啟動 Null 圖形裝置，導致相機截圖全黑或拋出例外。',
+        fix: 'Playwright 改用 channel: "chromium" (--headless=new)＋Vulkan ANGLE；Unity 視覺測試移除 -nographics 改掛 Xephyr :98，兩者皆以 MESA_VK_DEVICE_SELECT 鎖定 AMD iGPU renderD129。'
+      },
+      {
+        id: 'T6',
+        engine: 'linux',
+        badge: 'Linux NavMesh · Recast',
+        title: 'PyRecastDetour 僅支援 Windows 且停更四年',
+        symptom: '文獻常引用的 Tugcga/PyRecastDetour 僅提供 Windows 預編譯二進位檔且最高僅支援 Python 3.10，無法於本機 Linux 工作站運行。',
+        fix: 'Pre-Flight 階段改用 Linux Node.js WASM 版 recast-navigation-js (v0.38.0+) 執行 generateSoloNavMesh() 毫秒驗證連通性，匯入後再以引擎原生無頭烘焙覆核。'
+      }
+    ];
+
+    const suffixData = [
+      { suffix: '-col', extras: '{"collider":"mesh","visible":true}', godot: '可視 Mesh + 靜態三角網格 StaticBody3D', unity: '保留 MeshRenderer + 非凸 MeshCollider', threejs: '保留渲染網格 + 靜態 Trimesh 碰撞體' },
+      { suffix: '-convcol', extras: '{"collider":"convex","visible":true}', godot: '可視 Mesh + 凸包碰撞體', unity: '保留 MeshRenderer + MeshCollider (convex=true)', threejs: '保留渲染網格 + ConvexHull 碰撞體' },
+      { suffix: '-colonly', extras: '{"collider":"mesh","visible":false}', godot: '移除可視 Mesh，僅保留靜態碰撞體（必掛 Node 名）', unity: '加掛 MeshCollider 並銷毀 MeshRenderer/Filter', threejs: '建立 Trimesh 碰撞體後自 Scene 移除網格' },
+      { suffix: '-convcolonly', extras: '{"collider":"convex","visible":false}', godot: '移除可視 Mesh，僅保留凸包碰撞體（必掛 Node 名）', unity: '加掛 convex MeshCollider 並移除渲染元件', threejs: '建立 ConvexHull 碰撞體後移除網格' },
+      { suffix: '-boxcolonly', extras: '{"collider":"box","visible":false}', godot: 'EditorScenePostImport 轉 BoxShape3D 並刪 Mesh', unity: '依 sharedMesh.bounds 建 BoxCollider 並刪渲染', threejs: '依 boundingBox 建 Cuboid 碰撞體並刪網格' },
+      { suffix: '-rigid', extras: '{"body_type":"dynamic"}', godot: '原生轉為動態 RigidBody3D', unity: '加掛 Rigidbody 並強制子碰撞體 convex=true', threejs: '建立 RigidBodyDesc.dynamic()' },
+      { suffix: '_LOD0 .. _LOD2', extras: '{"lod_group":"Base","lod_level":0}', godot: 'PostImport 設定 visibility_range_begin/end', unity: '於父節點自動組裝 LODGroup 與轉場比例', threejs: '組裝為 THREE.LOD 物件並註冊距離閾值' },
+      { suffix: 'Action 含 -loop', extras: '{"loop":true}', godot: '原生啟用 Animation.LOOP_LINEAR', unity: '設定 AnimationClipSettings.loopTime = true', threejs: 'action.setLoop(THREE.LoopRepeat, Infinity)' }
+    ];
+
+    const engineSpecs = {
+      unity: {
+        title: 'Unity 6000.4.9f1 — 官方 Unity CLI + AgentBridgeRuntime.cs 雙平面架構',
+        summary: 'Editor 控制平面採用官方 Unity CLI (1.0.0-beta.17) 執行 Roslyn unity eval（免 Domain Reload），執行期試玩由自研 AgentBridgeRuntime 鎖定 SimulationMode.Script 與 autoSyncTransforms = false。',
+        cli: `timeout 240 /home/justin/Unity/Hub/Editor/6000.4.9f1/Editor/Unity \\
+  -batchmode -nographics -forgetProjectPath -projectPath "$UNITY_PROJ" \\
+  -runTests -testPlatform EditMode -runSynchronously \\
+  -assemblyNames "Game.Tests.EditMode" -testResults /tmp/unity_editmode.xml -logFile -
+
+# 視覺 QA / PlayMode 截圖（移除 -nographics，隔離至 AMD iGPU renderD129）
+Xephyr :98 -screen 1280x720x24 &
+DISPLAY=:98 MESA_VK_DEVICE_SELECT=<iGPU_ID>! /home/justin/Unity/Hub/Editor/6000.4.9f1/Editor/Unity \\
+  -batchmode -force-vulkan -projectPath "$UNITY_PROJ" -executeMethod GateRunner.RunPlayQA -logFile -`,
+        highlights: [
+          '手動步進時序：IAgentSimulatable.SimTick(dt) → animator.Update(dt) → Physics.SyncTransforms() → Physics.Simulate(dt)。',
+          '退出崩潰護欄：6000.4 尚未修補 UUM-143136，OnDestroy() 必須先執行 AsyncGPUReadback.WaitAllRequests() 再釋放 RenderTexture。',
+          'Mecanim 分流：靜態/Generic 走 .glb；Humanoid 角色優先由 ScriptedImporter 呼叫 AvatarBuilder.BuildHumanAvatar，異常時自動啟用 FBX 7.4 側車檔。'
+        ]
+      },
+      threejs: {
+        title: 'Three.js 0.187.0 — SimCore.js 邏輯抽離 + Rapier3D Deterministic + Vulkan Playwright',
+        summary: '強制將純邏輯與 @dimforge/rapier3d-deterministic-compat 收斂於零 DOM 依賴的 SimCore.js，使 Node.js RL-2 訓練與瀏覽器 Playwright 視覺 QA 共享 100% 位元級一致物理軌跡。',
+        cli: `# Playwright 3D 視覺 QA（啟用 --headless=new 與 Vulkan ANGLE 鎖定 AMD iGPU）
+AMD_IGPU_VK_ID="<vendor>:<device>!" npx playwright test --config=playwright.3d.config.js
+
+# 關鍵啟動旗標：
+# channel: "chromium" (--headless=new)
+# --use-angle=vulkan --enable-features=Vulkan --disable-vulkan-surface --enable-unsafe-webgpu`,
+        highlights: [
+          'r185–r187 API 合規：廢除 DRACOLoader.setDecoderConfig()，改於 await renderer.init() 後同步呼叫 ktx2.detectSupport(renderer)，解碼器全走本機 /vendor/decoders/。',
+          '單趟同步微任務取幀：停用 setAnimationLoop，於 window.__AGENT_BRIDGE__.stepAndObserve() 內完成物理步進、renderer.render() 與 canvas.toDataURL() 避開黑屏。',
+          '雙端確定性驗證：G3 閘門於 Node.js 與 Playwright 分別步進 120 幀並比對狀態雜湊，要求 100% 吻合且 webglcontextlost == 0。'
+        ]
+      },
+      godot: {
+        title: 'Godot 4.7.2-stable — 原生節點後綴解析 + Iteration-Zero NavMesh 守衛',
+        summary: '與 glTF 同為右手系 +Y Up，無需手性翻轉；角色實例化於子視覺節點繞 Y 軸轉 180° 對齊 -Z 前向，並由 EditorScenePostImport 處理手動可見距離 LOD 與透明材質參數。',
+        cli: `# 無頭匯入與 GdUnit4 v6.2.3 單元測試
+godot --headless --path "$GODOT_PROJ" --import
+godot --headless --path "$GODOT_PROJ" -s res://addons/gdUnit4/bin/GdUnitCmdTool.gd -a res://tests
+
+# 視覺 QA 嚴禁純 --headless（避開 Vulkan #5790 死鎖），改用 Xvfb + AMD iGPU
+MESA_VK_DEVICE_SELECT=<iGPU_ID>! xvfb-run -a godot --path "$GODOT_PROJ" --rendering-driver vulkan`,
+        highlights: [
+          '命名防呆：確保 -colonly / -convcolonly 寫在 Object (Node) 名稱而非 Mesh Data 名稱（避開 godot#115869）。',
+          'NavMesh 同步守衛：呼叫 NavigationServer3D.map_get_path() 前輪詢等待 map_get_iteration_id(map) != 0，防止首幀未發布誤報空路徑。',
+          '位元確定性回歸：預設 Jolt 適合高性能執行，若 G3 需位元級回歸測試則切換至 Godot Rapier space_step()。'
+        ]
+      }
+    };
+
+    const gatesData = [
+      { id: 'G0', name: 'G0：編譯與語法', godot: 'godot --headless --import ＋ GdUnit4 語法檢核（防 Exit 105）', unity: '-batchmode -nographics -quit 解析 -logFile 之 error CS\\d+', threejs: 'tsc --noEmit ＋ Vite 離線打包 ＋ ESLint 檢查', pass: '編譯與語法錯誤數 = 0，無未解析模組路徑' },
+      { id: 'G1', name: 'G1：資產與中介檔', godot: '.uid 快取驗證、godot#115869 節點後綴 lint、拒收含 Draco .glb', unity: 'Python .meta 配對與 GUID 唯一掃描 ＋ MissingScriptCount == 0', threejs: '離線 /vendor/ 路徑、本地 draco/basis WASM 解碼器存在性斷言', pass: '零 Missing Script / Broken Prefab / 孤兒 .meta / 404' },
+      { id: 'G2', name: 'G2：單元與運作測試', godot: 'GdUnit4 v6.2.3 GdUnitCmdTool.gd 無頭執行（Exit 0）', unity: 'UTF EditMode ＋ PlayMode CLI（禁加 -quit）解析 NUnit XML', threejs: 'Vitest 純邏輯單元測試 ＋ Playwright E2E（pageerror == 0）', pass: '測試通過率 100%，無孤兒節點洩漏（Godot Exit 101）' },
+      { id: 'G3', name: 'G3：物理穩定與確定性', godot: '驗證座標 is_finite()；位元確定性回歸走 Godot Rapier space_step()', unity: 'SimulationMode.Script 固定 dt 步進檢測 NaN 與剛體穿透爆發', threejs: 'Rapier3D Deterministic 於 Node.js 與 Playwright 跑 120 步比對 Hash', pass: '零 NaN/Inf、零穿模；Three.js 雙端狀態 Hash 100% 一致' },
+      { id: 'G4', name: 'G4：無頭視覺非黑屏', godot: 'Xvfb / EGL Vulkan 截圖（嚴禁純 --headless 避開 #5790 死鎖）', unity: 'Xephyr :98 ＋ MESA_VK_DEVICE_SELECT ＋ AsyncGPUReadback（移去 -nographics）', threejs: 'Playwright channel: "chromium" Vulkan ANGLE JPEG ＋ webglcontextlost == 0', pass: '像素變異數大於黑屏閾值，無著色器粉紅破圖' },
+      { id: 'G5', name: 'G5：行為契約防簡化', godot: 'agent-gate（NOOP 上限、AST 常數 Diff、5 組同構擾動、StateProbe）', unity: '同左（C# AST 常數快照 ＋ AgentBridgeRuntime 驅動）', threejs: '同左（JS AST 常數快照 ＋ window.__AGENT_BRIDGE__ ＋ StateProbe）', pass: '簽發綁定 git_sha 的 SHA-256 憑證後方准交棒 RL-1/RL-2' }
+    ];
+
+    const mcpToolsData = [
+      {
+        name: 'export_validate_glb',
+        role: 'Blender 4.5 無頭雙軌匯出與 Tier-1 幾何 QC',
+        sig: `export_validate_glb(args: {
+  blend_or_raw_path: string;
+  profile: "hero" | "prop" | "env";
+  generate_web_derivative: boolean; // true 時離線產出 .web.glb
+  export_unity_humanoid_fbx?: boolean;
+}): Promise<{ passed: boolean; master_glb: string; web_glb?: string; qc_report: object }>`,
+        desc: '驗證負縮放、Apply Transforms、底部中心原點與 Object 碰撞後綴，同步產出未壓縮主檔與 Meshopt+KTX2 Web 衍生檔。'
+      },
+      {
+        name: 'solve_spatial_layout',
+        role: '兩階段混合空間約束求解（OR-Tools / Z3 + SLSQP）',
+        sig: `solve_spatial_layout(args: {
+  constraint_dsl_json: string;
+  asset_bounds_map: Record<string, [number, number, number]>;
+}): Promise<{
+  feasible: boolean;
+  unsat_core_ids?: string[];        // Z3 精確衝突約束編號
+  resolved_transforms_path?: string; // 零碰撞 3D Transform JSON
+  final_loss?: number;
+}>`,
+        desc: '將高階語意約束轉為零碰撞公制座標；若幾何無解，精確回傳 Z3 unsat_core 衝突編號供 Qwen3.8-27B 增量修補。'
+      },
+      {
+        name: 'validate_preflight_physics',
+        role: '確定性 Pre-Flight 幾何、運動學與 WASM Recast 驗證',
+        sig: `validate_preflight_physics(args: {
+  resolved_transforms_path: string;
+  character_kinematics: { radius_m: number; height_m: number; gravity: number;
+    jump_velocity: number; max_run_speed: number; coyote_time_s: number; };
+  spawn_pos: [number, number, number];
+  goal_positions: [number, number, number][];
+}): Promise<{ passed: boolean; collisions: any[]; floating_ids: string[];
+  unreachable_jumps: any[]; navmesh_reachable: boolean; occluded_cameras: number[] }>`,
+        desc: '在匯入引擎前執行 trimesh/python-fcl 穿透與 5 點著地 Raycast、跳躍拋物線公式、相機遮蔽與 Node.js recast-navigation-js 連通性測試。'
+      },
+      {
+        name: 'render_annotated_multiview',
+        role: '雙視角公制標註圖與 Ground-Truth 3D 框清單生成',
+        sig: `render_annotated_multiview(args: {
+  resolved_transforms_path: string;
+  violation_report?: object;
+  backend: "blender_igpu" | "target_engine";
+}): Promise<{ composite_jpeg_path: string; metric_boxes_json: string }>`,
+        desc: '於 AMD iGPU renderD129 離屏渲染頂視＋斜視標註圖，疊加公制網格與紅綠線框，併附精確 3D 包圍盒 JSON 帶來 +26.2 pp VLM 準率增益。'
+      },
+      {
+        name: 'import_engine_asset',
+        role: '跨引擎資產匯入與自動化後處理管線',
+        sig: `import_engine_asset(args: {
+  engine: "godot" | "unity" | "threejs";
+  project_path: string;
+  master_glb_path: string;
+  web_glb_path?: string;
+  resolved_transforms_path?: string;
+}): Promise<{ status: "ok" | "error"; generated_colliders: number; asset_ref: string; warnings: string[] }>`,
+        desc: '觸發各引擎專屬匯入器，自動建立碰撞體、LODGroup、Unity gltfast#63 切線修正與 .uid / .meta 完整性檢查。'
+      },
+      {
+        name: 'unity_cli_control',
+        role: 'Unity 6 專屬控制通道（優先走官方 Unity CLI）',
+        sig: `unity_cli_control(args: {
+  project_path: string;
+  action: "eval" | "command" | "test_editmode" | "test_playmode" | "audit_integrity";
+  expression_or_cmd?: string;
+  assembly_filter?: string;
+}): Promise<{ exit_code: number; cs_errors: string[]; missing_scripts: number; nunit_summary?: object }>`,
+        desc: '封裝官方 Unity CLI（unity eval 免 Domain Reload）與 batchmode UTF 執行器，內建 CS 編譯錯誤與 Missing Script 三重確定性解析。'
+      },
+      {
+        name: 'run_deterministic_gates',
+        role: '跨引擎統一零 LLM 成本確定性閘門執行器（G0–G4）',
+        sig: `run_deterministic_gates(args: {
+  engine: "godot" | "unity" | "threejs";
+  project_path: string;
+  gates: ("G0" | "G1" | "G2" | "G3" | "G4")[];
+  use_igpu_visual: boolean;
+}): Promise<{ all_passed: boolean; results: Record<string, { passed: boolean; details: string }> }>`,
+        desc: '一鍵執行編譯、資產完整性、單元測試、物理確定性與離屏非黑屏視覺驗證，任何閘門未過立即阻斷。'
+      },
+      {
+        name: 'agent_bridge_rpc',
+        role: '跨引擎統一 AgentBridge v1 鎖步控制 RPC',
+        sig: `agent_bridge_rpc(args: {
+  engine: "godot" | "unity" | "threejs";
+  endpoint: string; // 如 "tcp://127.0.0.1:8781" 或 Playwright Page 控點
+  method: "reset" | "step" | "observe" | "get_telemetry" | "set_clock_mode";
+  params: Record<string, unknown>;
+}): Promise<{ obs_structured: object; obs_vector?: number[]; frame_jpeg_b64?: string; telemetry: object }>`,
+        desc: '在 Godot、Unity 與 Three.js 間提供完全對等的 Mode A/B/C 時序與確定性觀測擷取，無縫對接 agent-gate G5 與 RL-1/RL-2。'
+      }
+    ];
+
+    const boundaryData = [
+      { domain: '3D 場景與關卡佈局', llm: '理解玩法需求、劃分功能區、輸出宣告式關係約束 DSL（on_top_of, flush_against, min_clearance, facing）', det: 'OR-Tools CP-SAT / Z3 可行性與 unsat_core ＋ scipy.optimize SLSQP 精確 (x, y, z, θ) 求解', guard: '杜絕 27B 直出浮點座標造成的穿模與懸空，可行區間內穩定收斂至 1.51e-12 誤差。' },
+      { domain: '物理可達性與導航', llm: '規劃「起點 → 跳躍平台群 → 寶箱 → 終點」的關卡節奏與玩法意圖', det: 'trimesh/python-fcl 網格穿透與 5 點著地檢查、拋物線 d_safe 算式、Linux Node.js recast-navigation-js 查詢', guard: 'LLM 無法心算拋物線與三維體素導航網格，且純 VLM 審查會誤放 45.6% 缺陷世界。' },
+      { domain: '跨引擎資產與材質轉換', llm: '指定道具分類、碰撞後綴語意與美術 PBR 材質風格描述', det: 'Blender 4.5.17 軸向歸一化、ORM 線性打包、雙軌 .glb/.web.glb 產出、Godot #115869 與 Unity #63 修正', guard: '跨引擎手性矩陣、切線外積符號與壓縮格式限制屬剛性數學規範，必須程式碼固化。' },
+      { domain: '引擎自動化與程式除錯', llm: '撰寫遊戲機制（C# / GDScript / JS）、依 NUnit / GdUnit4 / CSxxxx 與 StateProbe 日誌修補邏輯', det: '官方 Unity CLI (unity eval)、G0–G4 零成本閘門、.meta/.uid 守護與 agent-gate G5 簽章', guard: '防止模型依賴主觀臆測或遭靜默失敗工具誤導，以編譯器與狀態探針作為唯一裁決。' },
+      { domain: '視覺空間除錯與審美', llm: '閱讀「雙視角標註圖 ＋ 顯式公制 3D 框 JSON 清單」，在 1–2 輪內提出約束增量修補', det: 'AMD iGPU renderD129 離屏渲染、2D 投影公制網格繪製與指標退化自動回滾（Rollback）機制', guard: '併附 Ground-Truth 公制 3D 框帶來 +26.2 pp 準率增益，放大語意優勢而不暴露算術弱點。' }
+    ];
+
+    function wrapLabel(str, maxLen = 16) {
+      if (str.length <= maxLen) return str;
+      const words = str.split(/([\s/（(])/);
+      const lines = [];
+      let current = '';
+      for (const w of words) {
+        if ((current + w).length > maxLen && current.length > 0) {
+          lines.push(current.trim());
+          current = w;
+        } else {
+          current += w;
+        }
+      }
+      if (current.trim()) lines.push(current.trim());
+      return lines.length > 1 ? lines : [str.slice(0, maxLen), str.slice(maxLen)];
+    }
+
+    function renderTraps(filter = 'all') {
+      const grid = document.getElementById('traps-grid');
+      const items = filter === 'all' ? trapsData : trapsData.filter(t => t.engine === filter);
+      grid.innerHTML = items.map(t => `
+        <article class="p-4 rounded-xl bg-[#faf8f5] border border-[#e4dfd3] hover:border-teal-700/60 transition flex flex-col justify-between space-y-3">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <span class="mono-code text-xs font-bold px-2 py-0.5 rounded bg-rose-100 text-rose-900">${t.id} 陷阱</span>
+              <span class="text-[11px] font-semibold px-2 py-0.5 rounded bg-stone-200 text-stone-800">${t.badge}</span>
+            </div>
+            <h4 class="text-sm font-bold text-stone-900 leading-snug">${t.title}</h4>
+            <p class="text-xs text-stone-600 leading-relaxed"><strong class="text-rose-900">靜默風險：</strong>${t.symptom}</p>
+          </div>
+          <div class="pt-2.5 border-t border-[#e4dfd3] text-xs text-teal-950 leading-relaxed bg-teal-50/70 p-2.5 rounded-lg">
+            <strong>✓ 硬性處置：</strong>${t.fix}
+          </div>
+        </article>
+      `).join('');
+    }
+
+    document.querySelectorAll('.trap-filter-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.trap-filter-btn').forEach(b => {
+          b.classList.remove('active');
+          b.classList.add('bg-white', 'text-stone-700');
+        });
+        btn.classList.add('active');
+        btn.classList.remove('bg-white', 'text-stone-700');
+        renderTraps(btn.dataset.trapFilter);
+      });
+    });
+
+    function updateCoordinateConverter() {
+      const bx = parseFloat(document.getElementById('coord-x').value) || 0;
+      const by = parseFloat(document.getElementById('coord-y').value) || 0;
+      const bz = parseFloat(document.getElementById('coord-z').value) || 0;
+      const yawDeg = parseFloat(document.getElementById('coord-yaw').value) || 0;
+
+      const gx = bx;
+      const gy = bz;
+      const gz = -by;
+
+      const ux = -gx;
+      const uy = gy;
+      const uz = gz;
+
+      const rad = (yawDeg * Math.PI) / 180;
+      const half = rad / 2;
+      const qRh = [0, Math.sin(half), 0, Math.cos(half)];
+      const qLh = [qRh[0], -qRh[1], -qRh[2], qRh[3]];
+
+      const out = document.getElementById('coord-output');
+      out.innerHTML = `
+        <div class="p-3 rounded-xl bg-stone-50 border border-stone-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <span class="font-bold text-stone-900">1. glTF 2.0 (.glb) 基準（右手系 +Y Up, +Z Front）</span>
+            <div class="text-[11px] text-stone-500">公式：(xb, yb, zb) ↦ (xb, zb, -yb)</div>
+          </div>
+          <div class="mono-code text-xs bg-white px-2.5 py-1 rounded border border-stone-200 text-stone-800">
+            pos: (${gx.toFixed(2)}, ${gy.toFixed(2)}, ${gz.toFixed(2)}) | q: (${qRh.map(v => v.toFixed(3)).join(', ')})
+          </div>
+        </div>
+        <div class="p-3 rounded-xl bg-teal-50/70 border border-teal-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <span class="font-bold text-teal-950">2. Godot 4.7.2 & Three.js 0.187（右手系 +Y Up, -Z Front）</span>
+            <div class="text-[11px] text-teal-800">同手性免鏡像；角色視覺子節點繞 Y 軸轉 180° 對齊 -Z 前向</div>
+          </div>
+          <div class="mono-code text-xs bg-white px-2.5 py-1 rounded border border-teal-200 text-teal-950">
+            pos: (${gx.toFixed(2)}, ${gy.toFixed(2)}, ${gz.toFixed(2)}) | visualYaw: ${(yawDeg + 180) % 360}°
+          </div>
+        </div>
+        <div class="p-3 rounded-xl bg-indigo-50/70 border border-indigo-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <span class="font-bold text-indigo-950">3. Unity 6000.4.9f1（左手系 +Y Up, +Z Front, Sx 反射）</span>
+            <div class="text-[11px] text-indigo-800">共軛四元數映射：(+x, -y, -z, +w)，保持 det(R_LH) = +1</div>
+          </div>
+          <div class="mono-code text-xs bg-white px-2.5 py-1 rounded border border-indigo-200 text-indigo-950">
+            pos: (${ux.toFixed(2)}, ${uy.toFixed(2)}, ${uz.toFixed(2)}) | q_LH: (${qLh.map(v => v.toFixed(3)).join(', ')})
+          </div>
+        </div>
+      `;
+    }
+
+    ['coord-x', 'coord-y', 'coord-z', 'coord-yaw'].forEach(id => {
+      document.getElementById(id).addEventListener('input', updateCoordinateConverter);
+    });
+
+    function renderSuffixTable(query = '') {
+      const tbody = document.getElementById('suffix-table-body');
+      const q = query.trim().toLowerCase();
+      const filtered = suffixData.filter(r =>
+        r.suffix.toLowerCase().includes(q) ||
+        r.extras.toLowerCase().includes(q) ||
+        r.godot.toLowerCase().includes(q) ||
+        r.unity.toLowerCase().includes(q) ||
+        r.threejs.toLowerCase().includes(q)
+      );
+      tbody.innerHTML = filtered.map(r => `
+        <tr class="hover:bg-[#faf8f5]">
+          <td class="py-2.5 px-3 mono-code font-bold text-teal-900 whitespace-nowrap">${r.suffix}</td>
+          <td class="py-2.5 px-3 mono-code text-[11px] text-stone-700">${r.extras}</td>
+          <td class="py-2.5 px-3 text-stone-700">${r.godot}</td>
+          <td class="py-2.5 px-3 text-stone-700">${r.unity}</td>
+          <td class="py-2.5 px-3 text-stone-700">${r.threejs}</td>
+        </tr>
+      `).join('');
+    }
+
+    document.getElementById('suffix-search').addEventListener('input', e => {
+      renderSuffixTable(e.target.value);
+    });
+
+    function renderEngineSpec(key) {
+      const spec = engineSpecs[key];
+      const panel = document.getElementById('engine-spec-panel');
+      panel.innerHTML = `
+        <div class="p-3.5 rounded-xl bg-[#f6f3ec] border border-[#e4dfd3] space-y-1.5">
+          <h4 class="text-sm font-bold text-stone-900">${spec.title}</h4>
+          <p class="text-xs text-stone-600 leading-relaxed">${spec.summary}</p>
+        </div>
+        <pre class="mono-code text-[11px] leading-relaxed bg-stone-900 text-stone-100 p-3.5 rounded-xl overflow-x-auto">${spec.cli}</pre>
+        <ul class="space-y-1.5 text-xs text-stone-700">
+          ${spec.highlights.map(h => `<li class="flex items-start gap-2"><span class="text-teal-700 font-bold mt-0.5">▸</span><span>${h}</span></li>`).join('')}
+        </ul>
+      `;
+    }
+
+    document.querySelectorAll('.eng-tab-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.eng-tab-btn').forEach(b => {
+          b.classList.remove('active');
+          b.classList.add('bg-white', 'text-stone-700');
+        });
+        btn.classList.add('active');
+        btn.classList.remove('bg-white', 'text-stone-700');
+        renderEngineSpec(btn.dataset.engTab);
+      });
+    });
+
+    let activeGate = 'ALL';
+    function renderGates() {
+      const pills = document.getElementById('gate-pills');
+      const allPills = [{ id: 'ALL', label: '全部閘門' }, ...gatesData.map(g => ({ id: g.id, label: g.id }))];
+      pills.innerHTML = allPills.map(p => `
+        <button type="button" data-gate="${p.id}" class="gate-pill-btn text-xs font-semibold px-2.5 py-1 rounded-lg border transition ${activeGate === p.id ? 'bg-teal-800 text-white border-teal-800' : 'bg-white text-stone-700 border-stone-300 hover:bg-stone-100'}">${p.label}</button>
+      `).join('');
+
+      document.querySelectorAll('.gate-pill-btn').forEach(b => {
+        b.addEventListener('click', () => {
+          activeGate = b.dataset.gate;
+          renderGates();
+        });
+      });
+
+      const tbody = document.getElementById('gates-table-body');
+      const rows = activeGate === 'ALL' ? gatesData : gatesData.filter(g => g.id === activeGate);
+      tbody.innerHTML = rows.map(g => `
+        <tr class="hover:bg-[#faf8f5]">
+          <td class="py-2.5 px-3 font-bold text-stone-900 whitespace-nowrap">${g.name}</td>
+          <td class="py-2.5 px-3 text-stone-700">${g.godot}</td>
+          <td class="py-2.5 px-3 text-stone-700">${g.unity}</td>
+          <td class="py-2.5 px-3 text-stone-700">${g.threejs}</td>
+          <td class="py-2.5 px-3 font-medium text-teal-900 bg-teal-50/40">${g.pass}</td>
+        </tr>
+      `).join('');
+    }
+
+    function drawRoomSolver(mode) {
+      const canvas = document.getElementById('roomSolverCanvas');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const padL = 52, padT = 34, roomW_m = 6.0, roomD_m = 5.0;
+      const scale = Math.min((W - 104) / roomW_m, (H - 72) / roomD_m);
+      const rx = padL + ((W - 104) - roomW_m * scale) / 2;
+      const rz = padT;
+      const rw = roomW_m * scale;
+      const rd = roomD_m * scale;
+
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(rx, rz, rw, rd);
+
+      ctx.strokeStyle = '#ece7dc';
+      ctx.lineWidth = 1;
+      for (let x = 0; x <= roomW_m; x += 0.5) {
+        ctx.beginPath();
+        ctx.moveTo(rx + x * scale, rz);
+        ctx.lineTo(rx + x * scale, rz + rd);
+        ctx.stroke();
+      }
+      for (let z = 0; z <= roomD_m; z += 0.5) {
+        ctx.beginPath();
+        ctx.moveTo(rx, rz + z * scale);
+        ctx.lineTo(rx + rw, rz + z * scale);
+        ctx.stroke();
+      }
+
+      ctx.strokeStyle = '#292524';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(rx, rz, rw, rd);
+
+      ctx.fillStyle = '#57534e';
+      ctx.font = '600 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('北牆 North Wall (Z = 0.0 m)', rx + rw / 2, rz - 10);
+      ctx.fillText('南牆 South Wall (Z = 5.0 m)', rx + rw / 2, rz + rd + 18);
+
+      let items = [];
+      let statusBanner = '';
+      let telemetryHtml = '';
+
+      if (mode === 'initial') {
+        items = [
+          { id: 'desk_01', x: 2.50, z: 1.00, w: 1.60, d: 0.80, color: 'rgba(190, 18, 60, 0.25)', stroke: '#be123c', label: 'desk_01 (2.5, 1.0)' },
+          { id: 'chair_01', x: 2.50, z: 1.20, w: 0.60, d: 0.60, color: 'rgba(190, 18, 60, 0.35)', stroke: '#9f1239', label: 'chair_01 穿模!' },
+          { id: 'crate_01', x: 2.80, z: 1.50, w: 0.80, d: 0.80, color: 'rgba(217, 119, 6, 0.32)', stroke: '#b45309', label: 'crate_01 過近!' }
+        ];
+        statusBanner = '初始嚴重互穿狀態：desk 與 chair 重疊深度 0.50 m，crate 淨空不足 1.2 m';
+        telemetryHtml = `
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-950"><div class="font-bold">碰撞檢測 (trimesh)</div><div class="mt-0.5">FAIL：desk_01 ↔ chair_01 穿透 0.50 m</div></div>
+          <div class="p-3 rounded-xl bg-rose-50 border border-rose-200 text-rose-950"><div class="font-bold">貼牆與淨空約束</div><div class="mt-0.5">FAIL：北牆間隙 0.60 m（要求 0.00 m）</div></div>
+          <div class="p-3 rounded-xl bg-stone-100 border border-stone-200 text-stone-800"><div class="font-bold">SLSQP 求解狀態</div><div class="mt-0.5">尚未最佳化（等待 Stage 1 + Stage 2）</div></div>
+        `;
+      } else if (mode === 'solved') {
+        items = [
+          { id: 'desk_01', x: 3.000, z: 0.400, w: 1.60, d: 0.80, color: 'rgba(15, 118, 110, 0.22)', stroke: '#0f766e', label: 'desk_01 (3.00, 0.40)' },
+          { id: 'lamp_01', x: 3.000, z: 0.400, w: 0.25, d: 0.25, color: 'rgba(217, 119, 6, 0.55)', stroke: '#b45309', label: 'lamp (y=0.75m)' },
+          { id: 'chair_01', x: 3.000, z: 1.500, w: 0.60, d: 0.60, color: 'rgba(55, 48, 163, 0.22)', stroke: '#3730a3', label: 'chair_01 (3.00, 1.50)' },
+          { id: 'crate_01', x: 5.592, z: 3.169, w: 0.80, d: 0.80, color: 'rgba(21, 128, 61, 0.22)', stroke: '#15803d', label: 'crate_01 (5.59, 3.17)' }
+        ];
+        statusBanner = 'SLSQP 收斂成功：final_loss = 1.51e-12 · 零碰撞 · 全部硬性約束 100% 滿足';
+        telemetryHtml = `
+          <div class="p-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-950"><div class="font-bold">貼牆與桌椅間距</div><div class="mt-0.5">PASS：北牆間隙 0.0000 m · 桌椅間隙 0.4001 m</div></div>
+          <div class="p-3 rounded-xl bg-teal-50 border border-teal-200 text-teal-950"><div class="font-bold">最小淨空 (c5 ≥ 1.2 m)</div><div class="mt-0.5">PASS：crate 距桌 2.411 m · 距椅 2.126 m</div></div>
+          <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950"><div class="font-bold">支撐圖拓撲定高</div><div class="mt-0.5">PASS：lamp_01 鎖定 y = 0.75 m 零懸空</div></div>
+        `;
+      } else {
+        items = [
+          { id: 'oversized_desk', x: 3.00, z: 0.60, w: 4.20, d: 1.20, color: 'rgba(190, 18, 60, 0.20)', stroke: '#be123c', label: '違規長桌 4.2m × 1.2m' },
+          { id: 'crate_01', x: 5.20, z: 2.20, w: 1.40, d: 1.40, color: 'rgba(190, 18, 60, 0.25)', stroke: '#be123c', label: '巨型貨箱 1.4m (淨空衝突)' }
+        ];
+        statusBanner = 'Z3 不可滿足核心診斷：回傳 unsat_core = ["c2", "c5", "c6"] 供 Qwen3.8-27B 精準修改約束';
+        telemetryHtml = `
+          <div class="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-950"><div class="font-bold">Z3 assert_and_track</div><div class="mt-0.5">UNSAT：規則 c2 + c5 + c6 幾何互斥</div></div>
+          <div class="p-3 rounded-xl bg-stone-100 border border-stone-200 text-stone-800"><div class="font-bold">防瞎猜護欄</div><div class="mt-0.5">跳過無效 SLSQP 迭代，立即回饋衝突編號</div></div>
+          <div class="p-3 rounded-xl bg-indigo-50 border border-indigo-200 text-indigo-950"><div class="font-bold">27B 模型修補動作</div><div class="mt-0.5">縮減貨箱規格或放寬 c5 淨空閾值後重解</div></div>
+        `;
+      }
+
+      if (mode === 'solved') {
+        const cx = rx + 5.592 * scale;
+        const cz = rz + 3.169 * scale;
+        ctx.save();
+        ctx.setLineDash([4, 4]);
+        ctx.strokeStyle = '#15803d';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.arc(cx, cz, 1.2 * scale, 0, Math.PI * 2);
+        ctx.stroke();
+        ctx.restore();
+      }
+
+      items.forEach(it => {
+        const bx = rx + (it.x - it.w / 2) * scale;
+        const bz = rz + (it.z - it.d / 2) * scale;
+        const bw = it.w * scale;
+        const bd = it.d * scale;
+        ctx.fillStyle = it.color;
+        ctx.fillRect(bx, bz, bw, bd);
+        ctx.strokeStyle = it.stroke;
+        ctx.lineWidth = 2;
+        ctx.strokeRect(bx, bz, bw, bd);
+
+        ctx.fillStyle = '#1c1917';
+        ctx.font = 'bold 11px sans-serif';
+        ctx.textAlign = 'center';
+        ctx.fillText(it.label, bx + bw / 2, bz + bd / 2 + 4);
+      });
+
+      ctx.fillStyle = mode === 'solved' ? '#0f766e' : (mode === 'initial' ? '#be123c' : '#b45309');
+      ctx.font = 'bold 12px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(statusBanner, rx, rz + rd + 34);
+
+      document.getElementById('room-telemetry').innerHTML = telemetryHtml;
+    }
+
+    document.querySelectorAll('.room-mode-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        document.querySelectorAll('.room-mode-btn').forEach(b => {
+          b.classList.remove('active');
+          b.classList.add('bg-white', 'text-stone-700');
+        });
+        btn.classList.add('active');
+        btn.classList.remove('bg-white', 'text-stone-700');
+        drawRoomSolver(btn.dataset.roomMode);
+      });
+    });
+
+    function updateJumpSimulator() {
+      const dh = parseFloat(document.getElementById('sl-dh').value);
+      const gap = parseFloat(document.getElementById('sl-gap').value);
+      const vJump = parseFloat(document.getElementById('sl-vjump').value);
+      const vxMax = parseFloat(document.getElementById('sl-vxmax').value);
+      const g = 9.81;
+      const tc = 0.10;
+      const eta = 0.85;
+
+      document.getElementById('val-dh').textContent = `${dh >= 0 ? '+' : ''}${dh.toFixed(2)} m`;
+      document.getElementById('val-gap').textContent = `${gap.toFixed(2)} m`;
+      document.getElementById('val-vjump').textContent = `${vJump.toFixed(1)} m/s`;
+      document.getElementById('val-vxmax').textContent = `${vxMax.toFixed(1)} m/s`;
+
+      const hApex = (vJump * vJump) / (2 * g);
+      const disc = vJump * vJump - 2 * g * dh;
+      let tFlight = 0;
+      let dSafe = 0;
+      let dTheory = 0;
+      let reachable = false;
+      let reason = '';
+
+      if (disc < 0) {
+        reachable = false;
+        reason = `UNREACHABLE_JUMP：目標高度差 Δh (${dh.toFixed(2)} m) 超過角色最高跳躍頂點 h_apex (${hApex.toFixed(2)} m)，判別式 < 0。`;
+      } else {
+        tFlight = (vJump + Math.sqrt(disc)) / g;
+        dTheory = vxMax * (tFlight + tc);
+        dSafe = eta * dTheory;
+        if (gap > dSafe) {
+          reachable = false;
+          reason = `UNREACHABLE_JUMP：水平間距 d_gap (${gap.toFixed(2)} m) 超過安全跨距上限 d_safe (${dSafe.toFixed(2)} m，理論極限 ${dTheory.toFixed(2)} m)。`;
+        } else {
+          reachable = true;
+          reason = `PASS（可安全跨越）：滯空時間 ${tFlight.toFixed(2)} s · 安全跨距上限 ${dSafe.toFixed(2)} m（餘裕 ${(dSafe - gap).toFixed(2)} m）。`;
+        }
+      }
+
+      const statusBox = document.getElementById('jump-status-box');
+      if (reachable) {
+        statusBox.className = 'p-3 rounded-lg border border-teal-300 bg-teal-50 text-teal-950 text-xs leading-relaxed';
+        statusBox.innerHTML = `<strong>✓ 運動學檢核通過</strong><br/>${reason}`;
+      } else {
+        statusBox.className = 'p-3 rounded-lg border border-rose-300 bg-rose-50 text-rose-950 text-xs leading-relaxed';
+        statusBox.innerHTML = `<strong>✕ Pre-Flight 攔截</strong><br/>${reason}`;
+      }
+
+      const canvas = document.getElementById('jumpParabolaCanvas');
+      const ctx = canvas.getContext('2d');
+      const W = canvas.width;
+      const H = canvas.height;
+      ctx.clearRect(0, 0, W, H);
+
+      const scaleX = 62;
+      const scaleY = 58;
+      const originX = 110;
+      const baseY = 235;
+
+      ctx.strokeStyle = '#e7e2d6';
+      ctx.lineWidth = 1;
+      for (let gx = -1; gx <= 9; gx += 1) {
+        ctx.beginPath();
+        ctx.moveTo(originX + gx * scaleX, 20);
+        ctx.lineTo(originX + gx * scaleX, H - 25);
+        ctx.stroke();
+      }
+      for (let gy = -1; gy <= 3; gy += 0.5) {
+        ctx.beginPath();
+        ctx.moveTo(20, baseY - gy * scaleY);
+        ctx.lineTo(W - 20, baseY - gy * scaleY);
+        ctx.stroke();
+      }
+
+      ctx.fillStyle = '#44403c';
+      ctx.fillRect(originX - 85, baseY, 85, 70);
+      ctx.strokeStyle = '#1c1917';
+      ctx.lineWidth = 2;
+      ctx.strokeRect(originX - 85, baseY, 85, 70);
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 11px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('起跳平台 A', originX - 42, baseY + 24);
+
+      const platBX = originX + gap * scaleX;
+      const platBY = baseY - dh * scaleY;
+      ctx.fillStyle = reachable ? '#0f766e' : '#be123c';
+      ctx.fillRect(platBX, platBY, 110, Math.max(30, H - 25 - platBY));
+      ctx.strokeStyle = '#1c1917';
+      ctx.strokeRect(platBX, platBY, 110, Math.max(30, H - 25 - platBY));
+      ctx.fillStyle = '#ffffff';
+      ctx.fillText(`平台 B (Δh=${dh.toFixed(1)}m)`, platBX + 55, platBY + 22);
+
+      const apexY = baseY - hApex * scaleY;
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.strokeStyle = '#b45309';
+      ctx.beginPath();
+      ctx.moveTo(25, apexY);
+      ctx.lineTo(W - 25, apexY);
+      ctx.stroke();
+      ctx.restore();
+      ctx.fillStyle = '#b45309';
+      ctx.font = '600 11px sans-serif';
+      ctx.textAlign = 'left';
+      ctx.fillText(`最高頂點 h_apex = ${hApex.toFixed(2)} m`, 28, apexY - 6);
+
+      if (disc >= 0) {
+        const safeX = originX + dSafe * scaleX;
+        ctx.save();
+        ctx.setLineDash([5, 3]);
+        ctx.strokeStyle = '#0f766e';
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.moveTo(safeX, platBY - 35);
+        ctx.lineTo(safeX, platBY + 35);
+        ctx.stroke();
+        ctx.restore();
+        ctx.fillStyle = '#0f766e';
+        ctx.fillText(`安全跨距上限 d_safe = ${dSafe.toFixed(2)} m`, safeX + 6, platBY - 22);
+      }
+
+      const maxT = disc >= 0 ? Math.max(tFlight, gap / (eta * vxMax)) : (2 * vJump) / g;
+      ctx.strokeStyle = reachable ? '#3730a3' : '#be123c';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      const steps = 60;
+      for (let i = 0; i <= steps; i++) {
+        const t = (maxT * i) / steps;
+        const x_m = eta * vxMax * (t + Math.min(t, tc));
+        const y_m = vJump * t - 0.5 * g * t * t;
+        const px = originX + x_m * scaleX;
+        const py = baseY - y_m * scaleY;
+        if (i === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.stroke();
+
+      for (let s = 1; s <= 9; s++) {
+        const t = (maxT * s) / 10;
+        const x_m = eta * vxMax * (t + Math.min(t, tc));
+        const y_m = vJump * t - 0.5 * g * t * t;
+        const px = originX + x_m * scaleX;
+        const py = baseY - y_m * scaleY;
+        ctx.fillStyle = 'rgba(55, 48, 163, 0.16)';
+        ctx.strokeStyle = 'rgba(55, 48, 163, 0.55)';
+        ctx.lineWidth = 1;
+        ctx.fillRect(px - 6, py - 24, 12, 24);
+        ctx.strokeRect(px - 6, py - 24, 12, 24);
+      }
+    }
+
+    ['sl-dh', 'sl-gap', 'sl-vjump', 'sl-vxmax'].forEach(id => {
+      document.getElementById(id).addEventListener('input', updateJumpSimulator);
+    });
+
+    document.querySelectorAll('.jump-preset-btn').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const p = btn.dataset.jumpPreset;
+        document.getElementById('sl-vjump').value = 6.0;
+        document.getElementById('sl-vxmax').value = 5.0;
+        if (p === 'flat') {
+          document.getElementById('sl-dh').value = 0.0;
+          document.getElementById('sl-gap').value = 5.2;
+        } else if (p === 'step1') {
+          document.getElementById('sl-dh').value = 1.0;
+          document.getElementById('sl-gap').value = 4.5;
+        } else if (p === 'step15') {
+          document.getElementById('sl-dh').value = 1.5;
+          document.getElementById('sl-gap').value = 4.3;
+        } else if (p === 'unreach') {
+          document.getElementById('sl-dh').value = 2.0;
+          document.getElementById('sl-gap').value = 3.5;
+        }
+        updateJumpSimulator();
+      });
+    });
+
+    let activeToolIdx = 0;
+    function renderMcpTools() {
+      const list = document.getElementById('mcp-tool-list');
+      list.innerHTML = mcpToolsData.map((t, idx) => `
+        <button type="button" data-tool-idx="${idx}" class="mcp-tool-btn w-full text-left px-3.5 py-2.5 rounded-xl border transition flex items-center justify-between gap-2 ${idx === activeToolIdx ? 'bg-teal-800 text-white border-teal-800 shadow-sm' : 'bg-[#faf8f5] text-stone-800 border-[#e4dfd3] hover:border-teal-700'}">
+          <div>
+            <div class="mono-code text-xs font-bold">${idx + 1}. ${t.name}</div>
+            <div class="text-[11px] ${idx === activeToolIdx ? 'text-teal-100' : 'text-stone-500'} mt-0.5">${t.role}</div>
+          </div>
+          <span class="text-xs font-bold">→</span>
+        </button>
+      `).join('');
+
+      document.querySelectorAll('.mcp-tool-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          activeToolIdx = parseInt(btn.dataset.toolIdx, 10);
+          renderMcpTools();
+        });
+      });
+
+      const current = mcpToolsData[activeToolIdx];
+      document.getElementById('mcp-tool-detail').innerHTML = `
+        <div class="space-y-1">
+          <span class="text-xs font-semibold px-2 py-0.5 rounded bg-teal-100 text-teal-900">FastMCP :8770 /mcp/game</span>
+          <h4 class="mono-code text-lg font-bold text-stone-900 pt-1">${current.name}</h4>
+          <p class="text-xs sm:text-sm text-stone-600 leading-relaxed">${current.desc}</p>
+        </div>
+        <pre class="mono-code text-xs leading-relaxed bg-stone-900 text-emerald-200 p-4 rounded-xl overflow-x-auto">${current.sig}</pre>
+      `;
+    }
+
+    function renderBoundaryTable() {
+      const tbody = document.getElementById('boundary-table-body');
+      tbody.innerHTML = boundaryData.map(r => `
+        <tr class="hover:bg-[#faf8f5]">
+          <td class="py-3 px-3 font-bold text-stone-900">${r.domain}</td>
+          <td class="py-3 px-3 text-indigo-950 bg-indigo-50/30">${r.llm}</td>
+          <td class="py-3 px-3 text-teal-950 bg-teal-50/30">${r.det}</td>
+          <td class="py-3 px-3 text-stone-700">${r.guard}</td>
+        </tr>
+      `).join('');
+    }
+
+    function initCharts() {
+      const gltfCtx = document.getElementById('gltfSupportChart').getContext('2d');
+      const gltfRawLabels = [
+        '基礎 PBR 與 ORM 貼圖',
+        '進階 PBR (透射/清漆/IOR)',
+        'KTX2 紋理壓縮 (BasisU)',
+        '幾何壓縮 (Draco/Meshopt)',
+        '原生碰撞與 LOD 命名解析',
+        '鎖步確定性 AgentBridge'
+      ];
+      new Chart(gltfCtx, {
+        type: 'bar',
+        data: {
+          labels: gltfRawLabels.map(l => wrapLabel(l, 16)),
+          datasets: [
+            { label: 'Godot 4.7.2-stable', data: [95, 25, 95, 0, 95, 100], backgroundColor: '#0f766e', borderRadius: 4 },
+            { label: 'Unity 6000.4 (glTFast)', data: [95, 65, 90, 90, 85, 100], backgroundColor: '#3730a3', borderRadius: 4 },
+            { label: 'Three.js 0.187.0', data: [100, 100, 95, 100, 85, 100], backgroundColor: '#d97706', borderRadius: 4 }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, max: 110, ticks: { font: { size: 11 } }, title: { display: true, text: '工程相容指數 (0–100)', font: { size: 11 } } },
+            x: { ticks: { font: { size: 10 } } }
+          },
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                title: (items) => gltfRawLabels[items[0].dataIndex]
+              }
+            }
+          }
+        }
+      });
+
+      const physCtx = document.getElementById('physicsBenchChart').getContext('2d');
+      const physLabels = [
+        '@dimforge/rapier3d-deterministic-compat',
+        'jolt-physics WASM (手動 RAII 風險)',
+        'cannon-es (純 JS 無確定性)'
+      ];
+      new Chart(physCtx, {
+        type: 'bar',
+        data: {
+          labels: physLabels.map(l => wrapLabel(l, 16)),
+          datasets: [
+            { label: '桌面 Chrome 1,000 動態方塊參考 FPS', data: [25, 50, 8], backgroundColor: ['#0f766e', '#d97706', '#be123c'], borderRadius: 6 },
+            { label: '27B LLM 自動化安全與確定性評分', data: [98, 55, 20], backgroundColor: ['rgba(15,118,110,0.28)', 'rgba(217,119,6,0.28)', 'rgba(190,18,60,0.28)'], borderColor: ['#0f766e', '#d97706', '#be123c'], borderWidth: 1.5, borderRadius: 6 }
+          ]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            x: { beginAtZero: true, max: 110, ticks: { font: { size: 11 } } },
+            y: { ticks: { font: { size: 11 } } }
+          },
+          plugins: {
+            legend: { position: 'top', labels: { boxWidth: 12, font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                title: (items) => physLabels[items[0].dataIndex]
+              }
+            }
+          }
+        }
+      });
+
+      const sotaCtx = document.getElementById('sotaBenchChart').getContext('2d');
+      const sotaLabels = [
+        'WorldCoder GPT-5.4 V-Cov',
+        'WorldCoder Qwen3.6-Plus V-Cov',
+        'VLM 審查誤放缺陷世界率',
+        'Holodeck 2.0 求解器人工偏好',
+        'VSI-Bench 僅影像準確率',
+        'VSI-Bench 併附公制 3D 框準率'
+      ];
+      new Chart(sotaCtx, {
+        type: 'bar',
+        data: {
+          labels: sotaLabels.map(l => wrapLabel(l, 16)),
+          datasets: [{
+            label: '百分比 (%)',
+            data: [27.8, 25.3, 45.6, 67.93, 68.6, 94.8],
+            backgroundColor: ['#78716c', '#78716c', '#be123c', '#3730a3', '#d97706', '#0f766e'],
+            borderRadius: 6
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          scales: {
+            y: { beginAtZero: true, max: 105, ticks: { font: { size: 11 } }, title: { display: true, text: '實測百分比 (%)', font: { size: 11 } } },
+            x: { ticks: { font: { size: 10 } } }
+          },
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                title: (items) => sotaLabels[items[0].dataIndex],
+                label: (item) => `${item.raw}%`
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function setupScrollSpy() {
+      const sections = ['sec-overview', 'sec-assets', 'sec-engines', 'sec-spatial', 'sec-mcp'];
+      const pills = document.querySelectorAll('.nav-pill');
+      window.addEventListener('scroll', () => {
+        let current = sections[0];
+        for (const id of sections) {
+          const el = document.getElementById(id);
+          if (el && el.getBoundingClientRect().top <= 140) current = id;
+        }
+        pills.forEach(p => {
+          if (p.dataset.nav === current) p.classList.add('active');
+          else p.classList.remove('active');
+        });
+      }, { passive: true });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      renderTraps('all');
+      updateCoordinateConverter();
+      renderSuffixTable('');
+      renderEngineSpec('unity');
+      renderGates();
+      drawRoomSolver('solved');
+      updateJumpSimulator();
+      renderMcpTools();
+      renderBoundaryTable();
+      initCharts();
+      setupScrollSpy();
+    });
+  </script>
+</body>
+</html>

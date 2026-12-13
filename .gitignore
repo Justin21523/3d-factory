@@ -5,7 +5,8 @@ venv/
 __pycache__/
 *.pyc
 
-# Large 3D assets, renders & witness media (mirror to /mnt/backup6tb/)
+# Large 3D assets, renders, numpy arrays & witness media (mirror to /mnt/backup6tb/)
+artifacts/
 *.blend
 *.blend1
 *.fbx
@@ -16,6 +17,7 @@ __pycache__/
 *.usd
 *.usdc
 *.usdz
+*.png
 *.exr
 *.hdr
 *.mp4
@@ -27,6 +29,8 @@ __pycache__/
 *.onnx
 *.db
 *.sqlite
+*.npz
+*.npy
 
 # Engine caches
 .godot/
