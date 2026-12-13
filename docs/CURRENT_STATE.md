@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-13（Wave 1 + Wave 2 DR-B2 Phase 1 + P2-1 QC 雙層閘門結案）  
-- **目前階段**：**Wave 1（本地 Coding Agent `llm-local` 全能化）＋ Wave 2 DR-B2 Phase 1 核心落地完成（待檢閱後統一提交）**  
+- **最後更新**：2026-12-13（P2-3 ADR-001、DAG 調度器與 FastMCP `/mcp/create`・`/mcp/game` 整合層結案）  
+- **目前階段**：**P2-1 ＋ P2-2 ＋ P2-3 完成（全專案 58 項測試：57 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -18,7 +18,15 @@
     - `P1-3`：`src/asset_factory/blender_exporter.py`（`-colonly` Object 命名強制 + 無壓縮 `asset_master.glb` 過 QC Gate）、`src/bridges/unity/{CrossEngineGlbImporter.cs,AgentBridgeRuntime.cs}`（Unity 6000.4.9f1 `-batchmode` 零錯誤編譯）、`src/bridges/threejs/{SimCore.js,agent_bridge_3d.js}`（120 步同種子 SHA-256 雜湊 100% 一致）  
 - **總驗收報告**：見 `docs/OVERNIGHT_RUN_REPORT_20261213.md`。  
 - **P2-1（2026-12-13，QC 雙層閘門升級）**：Tier-1 擴充為 **9 道硬門禁**（流形／法線體積／退化幾何／微碎片／分級 LOD `hero 35k(硬上限 50k)｜prop 10k｜modular 4k`／UV 越界＋利用率／骨骼權重 `1≤k≤4`＋`|Σw−1|<1e-4`／接地與公制尺度／glTF 擴充契約＋Khronos validator `numErrors==0`）；新增 **Tier-2** `blender_qc_sheet.py`＋`qc_sheet_cli.py`（AMD iGPU `renderD129` 零 X11 離屏、1536×1024 六視角拼圖、實測 2.07 s、RTX 5080 全程 0%）與 `vlm_qc_audit.py`（`llm-local/iq3s` 合取式 5 布林＋最小回退 `retry_action`＋3 次重試 `QUARANTINE`；真實端點實測 pass 23.8 s／fail 28.9 s 並精確點出破洞與 1.5 m 懸浮）。全專案測試 **47/47 通過**，詳見 `docs/P2-1_Tier-1 九道硬門禁與 Tier-2 VLM 合取式審查.md`。
-- **下一步**：檢閱報告與 `git status` 後統一本地提交，並進入 DR-B2 Phase 2（FastMCP `/mcp/game` 與 `skills/` 落地）。
+- **P2-2（2026-12-13，重拓撲／UV／OptiX PBR 烘焙與蒙皮硬化＋扁平備份修正）**：新增 `src/asset_factory/retopo_bake.py`、`src/asset_factory/retopo_bake_cli.py`（`hero` Voxel Remesh＋QuadriFlow／`prop`、`modular` 禁 Voxel 保邊簡化＋>35° Sharp＋WeightedNormal、自動 UV 展開與 `[0,1]^2` 保護＋Texel Density、Cycles `OPTIX→CUDA` 探測與 `--cpu-fallback`、`use_denoising=False`、EMIT 通道隔離烘焙＋ORM 打包、GPU 強制走 `gpu-lease`、雙軌匯出 `asset_master.glb` 與選配 `.web.glb`）與 `src/asset_factory/skinning_harden.py`（關閉 `use_deform_preserve_volume`、肩胯群組平滑、clean `0.01`／limit `4`／normalize_all）。同步修正 `ai-backup-edits` 與 `AGENTS.md` 為預設**扁平備份至 `~/Downloads/` 根目錄**（不建子資料夾）。`tests/test_retopo_bake_and_skinning.py`（4/4 通過，含 FBX 綁骨硬化與 P2-1 九道門禁／G7），全專案 **51/51 通過**。
+- **P2-3（2026-12-13，ADR-001＋DAG 調度器＋FastMCP 整合層＋精簡技能包）**：
+  - 策略決策紀錄：`docs/ADR_001_本地Agent實戰診斷與策略調整.md`（歸檔 P2-1 101 輪四大病灶並定案暫停「本地 Coding Agent 優先」原則）。
+  - `src/asset_factory/manifest.py`：`asset_manifest.json` Schema v2.0.0 建置／驗證器，`commercial_clean` 預設嚴格攔截 `CC-BY-NC`、`Hunyuan 2.1`、`sonata`、`RMBG-2.0` 等非商用標記。
+  - `src/asset_factory/dag_orchestrator.py`：`QUEUED → RUNNING → PUBLISHED / QUARANTINE / FAILED` 狀態機、`artifacts/staging → published / quarantine` 生命週期、`MAX_CONCURRENT_HEAVY_STAGES = 2`（`threading.Semaphore(2)` 硬護欄）、串接 `retopo_bake_cli`／`skinning_harden`／`qc_cli`／`vlm_qc_audit`（支援 `--mock-vlm` 並補最小有效 JPEG 佔位圖）與 `retry_asset_stage`（最多 3 次重試，超限自動移入 `quarantine/`）。
+  - `src/mcp_servers/create_server.py`（5 工具）與 `src/mcp_servers/game_server.py`（6 工具）：純函式 `TOOL_REGISTRY`＋延遲匯入重量級依賴，`build_fastmcp_server()` 已於 `/mnt/c/ai_tools/mcp-gateway/venv/bin/python`（FastMCP 4.2.7）實測建置通過；未改動運行中的 `:8770` systemd 服務。
+  - 精簡技能檔：`skills/asset-factory/SKILL.md` 與 `skills/cross-engine-3d-game/SKILL.md`（皆 ≤ 200 行）。
+  - `tests/test_dag_and_mcp_servers.py`（7/7 通過），全專案 58 項測試（57 ok / 1 skipped `VLM_QC_LIVE=1`）。
+- **下一步**：檢閱 `git status` 與交付檔案後統一本地提交，並依接線說明評估將 `/mcp/create`、`/mcp/game` 掛載至 `:8770`。
 
 ## Unity 驗收（2026-12-13）
 

@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""FastMCP /mcp/create Server Module (DR-B1 5 tools).
+
+Exposes pure callable Python tool functions + TOOL_REGISTRY for unit testing,
+and a `build_fastmcp_server()` factory compatible with FastMCP 4.2.7 stdio mode
+(executed under `/mnt/c/ai_tools/mcp-gateway/venv/bin/python`).
+
+Tools:
+  1. submit_asset_job
+  2. get_asset_job_status
+  3. run_asset_qc
+  4. retry_asset_stage
+  5. export_engine_variants
+"""
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from typing import Any
+
+# Ensure repo root is importable when launched directly via stdio transport
+_REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
+if _REPO_ROOT not in sys.path:
+    sys.path.insert(0, _REPO_ROOT)
+
+from src.asset_factory.blender_exporter import export_master_glb
+from src.asset_factory.qc_cli import run_qc
+
+DEFAULT_ARTIFACTS_ROOT = os.path.realpath(os.path.join(_REPO_ROOT, "artifacts"))
+
+
+def submit_asset_job(
+    input_path: str,
+    asset_id: str,
+    category: str = "prop",
+    profile: str = "commercial_clean",
+    prompt: str = "",
+    components: list[str] | None = None,
+    licenses: list[str] | None = None,
+    target_tris: int = 0,
+    tex_size: int = 512,
+    cpu_fallback: bool = True,
+    rigged: bool = False,
+    mock_vlm: bool = True,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+    auto_run: bool = True,
+) -> dict[str, Any]:
+    """Submit a 3D asset generation/retopo/bake/QC job to the DAG orchestrator."""
+    from src.asset_factory.dag_orchestrator import submit_asset_job as _submit_asset_job
+
+    return _submit_asset_job(
+        input_path=input_path,
+        asset_id=asset_id,
+        category=category,
+        profile=profile,
+        prompt=prompt,
+        components=components,
+        licenses=licenses,
+        target_tris=target_tris,
+        tex_size=tex_size,
+        cpu_fallback=cpu_fallback,
+        rigged=rigged,
+        mock_vlm=mock_vlm,
+        artifacts_root=artifacts_root,
+        auto_run=auto_run,
+    )
+
+
+def get_asset_job_status(
+    job_id: str,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Query status, stage history, and output paths for an asset job."""
+    from src.asset_factory.dag_orchestrator import get_asset_job_status as _get_asset_job_status
+
+    return _get_asset_job_status(job_id=job_id, artifacts_root=artifacts_root)
+
+
+def run_asset_qc(
+    input_path: str,
+    out_path: str,
+    profile: str = "prop",
+    asset_class: str = "master",
+    config_path: str | None = None,
+) -> dict[str, Any]:
+    """Run headless Blender 4.5 Tier-1 deterministic 3D geometry QC (9 hard gates)."""
+    rc, report, stdout, stderr = run_qc(
+        input_path=input_path,
+        out_path=out_path,
+        profile=profile,
+        config_path=config_path,
+        asset_class=asset_class,
+    )
+    return {
+        "exit_code": rc,
+        "passed": bool(rc == 0 and report and report.get("passed")),
+        "report_path": os.path.abspath(out_path),
+        "report": report,
+        "stderr": stderr.strip()[-500:] if stderr else "",
+    }
+
+
+def retry_asset_stage(
+    job_id: str,
+    stage: str = "tier2_vlm",
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+    force_fail: bool = False,
+) -> dict[str, Any]:
+    """Perform a bounded surgical retry on a job stage (max 3 attempts -> quarantine/)."""
+    from src.asset_factory.dag_orchestrator import retry_asset_stage as _retry_asset_stage
+
+    return _retry_asset_stage(
+        job_id=job_id,
+        stage=stage,
+        artifacts_root=artifacts_root,
+        force_fail=force_fail,
+    )
+
+
+def export_engine_variants(
+    input_path: str,
+    out_dir: str,
+    collider_objects: dict[str, str] | None = None,
+) -> dict[str, Any]:
+    """Export uncompressed master GLB (Godot/Unity safe) and report optional .web.glb capability."""
+    os.makedirs(out_dir, exist_ok=True)
+    master_glb = os.path.join(os.path.abspath(out_dir), "asset_master.glb")
+    export_res = export_master_glb(
+        input_path=input_path,
+        out_glb=master_glb,
+        collider_objects=collider_objects,
+    )
+    gltf_transform = shutil.which("gltf-transform")
+    return {
+        "master_glb": export_res.get("out_glb", master_glb),
+        "web_glb": None,
+        "gltf_transform_available": bool(gltf_transform),
+        "note": (
+            "gltf-transform detected; web variant can be compressed separately."
+            if gltf_transform
+            else "gltf-transform CLI not installed; exported uncompressed asset_master.glb only."
+        ),
+        "export": export_res,
+    }
+
+
+TOOL_REGISTRY: dict[str, Any] = {
+    "submit_asset_job": submit_asset_job,
+    "get_asset_job_status": get_asset_job_status,
+    "run_asset_qc": run_asset_qc,
+    "retry_asset_stage": retry_asset_stage,
+    "export_engine_variants": export_engine_variants,
+}
+
+
+def build_fastmcp_server(name: str = "3d-factory-create") -> Any:
+    """Build a FastMCP 4.x server instance with all 5 /mcp/create tools registered."""
+    from fastmcp import FastMCP  # type: ignore
+
+    mcp = FastMCP(name)
+    for fn in TOOL_REGISTRY.values():
+        mcp.tool()(fn)
+    return mcp
+
+
+def main() -> None:
+    mcp = build_fastmcp_server()
+    mcp.run()
+
+
+if __name__ == "__main__":
+    main()
