@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-13（P2-6A 跨引擎真實 3D 遊戲實戰 `treasure_ruins_3d` 驗收結案）  
-- **目前階段**：**P2-1 ～ P2-6A 完成（全專案 93 項測試：92 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-13（P2-6B Spoke B v1.0 壓軸結案：`agent-gate` 四道閘門＋RL-2 PPO＋6TB 歸檔）  
+- **目前階段**：**Spoke B v1.0 正式結案（Phase 0 ～ P2-6B 完成；全專案 97 項測試：96 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -99,7 +99,14 @@
   - **引擎 B — Three.js `0.187.0` 離線版**：`games/treasure_ruins_3d/threejs/{TreasureSim.js,index.html,game.js}`（零外部 CDN，複用 `agent_bridge_3d.js`）；Node.js 120 步雙次同種子 SHA-256 狀態雜湊 **100% 一致**；Playwright 離線驗證 **0 外部請求、0 `console.error`、0 `pageerror`、0 `webglcontextlost`、截圖變異數 > 1.0 且 `MOVE_NZ` 後畫面與座標真實位移**。
   - **引擎 C — Unity `6000.4.9f1`**：`games/treasure_ruins_3d/unity_verify/verify_unity.py` 暫存專案無頭匯入 3 份真實 `.glb`＋`level_layout.json`＋雙橋接 C# 腳本，**`ok: true`, `returncode: 0`, `cs_errors: []`, `meta_missing: []`, `guid_count: 6`, `unique_guids: true`**（測後自動清理暫存目錄）。
   - **總測試**：新增 `tests/test_cross_engine_3d_game.py`（5/5 通過，25.3s），全專案 **93 項測試（92 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
-- **下一步**：進入 P2-6B（RL / `agent-gate` Gate 1+3 完整驗收與 Spoke B 結案）。
+- **P2-6B（2026-12-13，Spoke B v1.0 壓軸結案）**：
+  - **四道確定性反作弊閘門**（`games/treasure_ruins_3d/audit_p26b.py` → `artifacts/reports/p26b_gate_certificate.json`，SHA-256 `c89f4b0399dc2ec1752134c6d28bf5f7d970e434287a25ddb5db160f17b3378d`）：Gate 1（10 NOOP + 10 Random）PASS、Gate 2（Godot 4.7.2 + Three.js `TreasureSim` 參考路徑雙端 100% 通關）PASS、Gate 3（10 項常數三端 AST Diff 一致＋負向偷降攔截實測通過）PASS、Gate 4（5 組 `±0.4m` 同構擾動 5/5 通關）PASS。
+  - **RL-2（RTX 5080 PyTorch PPO，`gpu-lease` lease `#20` `BATCH`）**：`games/treasure_ruins_3d/rl_playtest.py`（4,480 env steps、`3.02s`、峰值 VRAM `17.75 MiB`）；Random 基線（10 局）`mean_return=0.6223`、`mean_chests=0.1` → PPO 訓練後（10 局）`mean_return=1.6559`（**+166%**）、`mean_chests=1.0`（**10×**）。
+  - **RL-1 技能蒸餾**：`skills/treasure-ruins-playtest/SKILL.md`。
+  - **6TB 實歸檔與校驗**：`scripts/archive_to_6tb.sh` 已將 `artifacts/published/`（6 組資產、77 檔）與 `artifacts/reports/`（2 檔）鏡像至 `/mnt/backup6tb/3d_factory_archive/`（**79 檔、147 MB、`SHA256SUMS.txt` 全數 `OK`**）。
+  - **總結案報告**：[docs/SPOKE_B_V1_CLOSURE_REPORT.md](SPOKE_B_V1_CLOSURE_REPORT.md)。
+  - **總測試**：新增 `tests/test_rl_and_agent_gate_p26b.py`（4/4 通過），全專案 **97 項測試（96 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **下一步**：Spoke B v1.0 結案，可銜接下一順位共用底座 **`M18｜agent-autonomy-lab`**。
 
 ## Unity 驗收（2026-12-13）
 
