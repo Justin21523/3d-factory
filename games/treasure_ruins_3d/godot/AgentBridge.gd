@@ -1,0 +1,1 @@
+../../../src/bridges/godot/AgentBridge.gd

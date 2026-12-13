@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Treasure Ruins 3D (Three.js 0.187.0 Offline)</title>
+  <style>
+    html, body { margin: 0; padding: 0; overflow: hidden; background: #18202c; color: #eee; font-family: sans-serif; }
+    #hud { position: fixed; top: 8px; left: 10px; font-size: 12px; background: rgba(0,0,0,0.55); padding: 6px 10px; border-radius: 6px; z-index: 10; }
+    canvas { display: block; }
+  </style>
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/three/build/three.module.js",
+      "three/addons/": "/vendor/three/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <div id="hud">Loading Treasure Ruins 3D...</div>
+  <script src="/game/TreasureSim.js"></script>
+  <script src="/bridge/agent_bridge_3d.js"></script>
+  <script type="module" src="/game/game.js"></script>
+</body>
+</html>

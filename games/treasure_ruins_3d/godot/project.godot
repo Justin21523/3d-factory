@@ -1,0 +1,16 @@
+; Engine configuration file — Treasure Ruins 3D (Spoke B P2-6A). Godot 4.7.2.
+config_version=5
+
+[application]
+config/name="TreasureRuins3D"
+run/main_scene="res://main.tscn"
+config/features=PackedStringArray("4.7")
+
+[autoload]
+AgentBridge="*res://AgentBridge.gd"
+
+[physics]
+common/physics_ticks_per_second=60
+
+[rendering]
+renderer/rendering_method="gl_compatibility"

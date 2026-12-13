@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-13（P2-5G Spellcast3D 實機安裝＋雙劍合璧接力＋全參數手動控制＋`motion_retarget` 非流形修復結案）  
-- **目前階段**：**P2-1 ～ P2-5G 完成（全專案 88 項測試：87 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-13（P2-6A 跨引擎真實 3D 遊戲實戰 `treasure_ruins_3d` 驗收結案）  
+- **目前階段**：**P2-1 ～ P2-6A 完成（全專案 93 項測試：92 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -92,7 +92,14 @@
   - **Web App ＋ Discord Bot 全參數手動控制升級**：Web App 左側表單補齊 `Target Tris`、`Texture Size`（`512`/`1024`/`2048`）、`Seed`、`Concept Engine`（`flux`/`qwen`），`Import from Spellcast3D` 補上 `Category`、`Run Retopo & Bake`、`Auto Rigging`，`Add Motion` 完成後自動刷新資產與動畫選單；Discord Bot `/gen3d` 補齊 `mesh_engine`、`target_tris`、`tex_size`、`seed` 並新增 `/spellcast` 指令，`.venv-bot/bin/python` 實測 `BOT_BUILD_OK Client`（零 `TypeError`/`NameError`）。
   - **`motion_retarget.py` 4 條非流形邊修復**：診斷為 glTF float32 量化微縫（2 組重複邊界邊），新增 `_repair_mesh_micro_seams()`（`remove_doubles(1e-5)`＋`fill_holes(sides=8)`，完整保留權重與 UV）；重跑 `hero_m12d_upgraded` 後保留全部 **5 軌 NLA 動畫**、`min_foot_z_after_m >= 0.047m`，且 **Tier-1 九道硬門禁全 PASS（`G1–G5/G7–G9 PASS`、`G6 WARN`、`rc=0`）**。
   - **工具面與全專案回歸**：`scripts/verify_tool_call_surfaces.py` → **`all_ok: true`**（FastMCP 11 工具＋`hermes_bridge` 7 筆資產）；全專案 **`88 tests`（`87 ok` / `1 skipped` / `0 failures`）**。
-- **下一步**：檢閱 `git status` 與各品類已發佈資產後統一本地提交；另可於空閒時以無 `--no-install` 啟動一次 Spellcast3D 完成其背景重型子工具安裝，並視需要重載 `:8770` `mcp-gateway`。
+- **P2-6A（2026-12-13，跨引擎真實 3D 遊戲實戰 `games/treasure_ruins_3d/`）**：
+  - **100% 真實 `.glb` 資產（零假立方體，symlink 不進 Git）**：玩家 `hero_m12d_upgraded/asset_master.glb`（5 軌 NLA 動畫、Tier-1 九道全 PASS）、場景 `stone_wall_arch/asset_master.glb`（×4）、寶箱 `iron_chest_smoke/asset_master.glb`（×3），由 `setup_game.py` 自動連結。
+  - **空間求解與 NavMesh（`level_builder.py`）**：16m × 16m 遺跡關卡透過 `src/spatial_solver/{solver,preflight}.py` 求解並輸出共用 `level_layout.json`（`solver_final_loss = 1.69e-11`、`grounding_min_y = 0.0`、`corridor_min_width_m = 3.78m`、`camera_occlusion_passed = true`、`recast_navigation_wasm` 全連通）。
+  - **引擎 A — Godot `4.7.2`**：`games/treasure_ruins_3d/godot/` 動態載入真實 `.glb`、掛載 `AgentBridge.gd` Autoload；無頭端到端試玩 **81 chunk steps 完整通關**（`arch_loaded: 4`, `chest_loaded: 3`, `hero_animations: 5`, `chests_remaining: 0`, `won: True`, `errors: 0`, `warnings: []`）。
+  - **引擎 B — Three.js `0.187.0` 離線版**：`games/treasure_ruins_3d/threejs/{TreasureSim.js,index.html,game.js}`（零外部 CDN，複用 `agent_bridge_3d.js`）；Node.js 120 步雙次同種子 SHA-256 狀態雜湊 **100% 一致**；Playwright 離線驗證 **0 外部請求、0 `console.error`、0 `pageerror`、0 `webglcontextlost`、截圖變異數 > 1.0 且 `MOVE_NZ` 後畫面與座標真實位移**。
+  - **引擎 C — Unity `6000.4.9f1`**：`games/treasure_ruins_3d/unity_verify/verify_unity.py` 暫存專案無頭匯入 3 份真實 `.glb`＋`level_layout.json`＋雙橋接 C# 腳本，**`ok: true`, `returncode: 0`, `cs_errors: []`, `meta_missing: []`, `guid_count: 6`, `unique_guids: true`**（測後自動清理暫存目錄）。
+  - **總測試**：新增 `tests/test_cross_engine_3d_game.py`（5/5 通過，25.3s），全專案 **93 項測試（92 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **下一步**：進入 P2-6B（RL / `agent-gate` Gate 1+3 完整驗收與 Spoke B 結案）。
 
 ## Unity 驗收（2026-12-13）
 

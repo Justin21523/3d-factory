@@ -1,0 +1,417 @@
+{
+  "schema": "treasure_ruins_3d/level_layout/v1",
+  "room_bounds_m": {
+    "min": [
+      -8.0,
+      0.0,
+      -8.0
+    ],
+    "max": [
+      8.0,
+      4.0,
+      8.0
+    ]
+  },
+  "assets": {
+    "hero": "assets/hero.glb",
+    "arch": "assets/stone_wall_arch.glb",
+    "chest": "assets/iron_chest_smoke.glb"
+  },
+  "asset_sources": {
+    "hero": "artifacts/published/hero/hero_m12d_upgraded/asset_master.glb",
+    "arch": "artifacts/published/modular/stone_wall_arch/asset_master.glb",
+    "chest": "artifacts/published/prop/iron_chest_smoke/asset_master.glb"
+  },
+  "asset_raw_bounds_m": {
+    "hero": {
+      "min": [
+        -0.41403,
+        -0.0,
+        -0.09278
+      ],
+      "max": [
+        0.41403,
+        1.12375,
+        0.09278
+      ]
+    },
+    "arch": {
+      "min": [
+        -0.14419,
+        0,
+        -0.46628
+      ],
+      "max": [
+        0.14453,
+        0.98845,
+        0.46613
+      ]
+    },
+    "chest": {
+      "min": [
+        -0.50043,
+        0,
+        -0.39036
+      ],
+      "max": [
+        0.50204,
+        0.74312,
+        0.38962
+      ]
+    }
+  },
+  "asset_scale": {
+    "hero": 1.0,
+    "arch": 2.0,
+    "chest": 0.8
+  },
+  "player": {
+    "radius_m": 0.3,
+    "height_m": 1.1237,
+    "animations": {
+      "idle": "idle",
+      "walk": "walk"
+    },
+    "available_animations": [
+      "idle",
+      "idle_breathing",
+      "walk",
+      "walk_forward",
+      "wave_hand"
+    ]
+  },
+  "spawn": {
+    "position_m": [
+      0.0,
+      0.0,
+      6.6
+    ]
+  },
+  "arches": [
+    {
+      "id": "arch_1",
+      "position_m": [
+        -3.0,
+        0.0,
+        -3.6
+      ],
+      "yaw_rad": 1.5708,
+      "size_m": [
+        0.5774,
+        1.9769,
+        1.8648
+      ],
+      "aabb_min": [
+        -3.9324,
+        0.0,
+        -3.8887
+      ],
+      "aabb_max": [
+        -2.0676,
+        1.9769,
+        -3.3113
+      ]
+    },
+    {
+      "id": "arch_2",
+      "position_m": [
+        4.0,
+        0.0,
+        -3.0
+      ],
+      "yaw_rad": 0.0,
+      "size_m": [
+        0.5774,
+        1.9769,
+        1.8648
+      ],
+      "aabb_min": [
+        3.7113,
+        0.0,
+        -3.9324
+      ],
+      "aabb_max": [
+        4.2887,
+        1.9769,
+        -2.0676
+      ]
+    },
+    {
+      "id": "arch_3",
+      "position_m": [
+        -3.5,
+        0.0,
+        3.0
+      ],
+      "yaw_rad": 1.5708,
+      "size_m": [
+        0.5774,
+        1.9769,
+        1.8648
+      ],
+      "aabb_min": [
+        -4.4324,
+        0.0,
+        2.7113
+      ],
+      "aabb_max": [
+        -2.5676,
+        1.9769,
+        3.2887
+      ]
+    },
+    {
+      "id": "arch_4",
+      "position_m": [
+        3.0,
+        0.0,
+        1.1
+      ],
+      "yaw_rad": 1.5708,
+      "size_m": [
+        0.5774,
+        1.9769,
+        1.8648
+      ],
+      "aabb_min": [
+        2.0676,
+        0.0,
+        0.8113
+      ],
+      "aabb_max": [
+        3.9324,
+        1.9769,
+        1.3887
+      ]
+    }
+  ],
+  "chests": [
+    {
+      "id": "chest_1",
+      "position_m": [
+        -6.0,
+        0.0,
+        -5.5
+      ],
+      "yaw_rad": 0.0,
+      "size_m": [
+        0.802,
+        0.5945,
+        0.624
+      ],
+      "aabb_min": [
+        -6.401,
+        0.0,
+        -5.812
+      ],
+      "aabb_max": [
+        -5.599,
+        0.5945,
+        -5.188
+      ]
+    },
+    {
+      "id": "chest_2",
+      "position_m": [
+        6.0,
+        0.0,
+        0.5
+      ],
+      "yaw_rad": 0.0,
+      "size_m": [
+        0.802,
+        0.5945,
+        0.624
+      ],
+      "aabb_min": [
+        5.599,
+        0.0,
+        0.188
+      ],
+      "aabb_max": [
+        6.401,
+        0.5945,
+        0.812
+      ]
+    },
+    {
+      "id": "chest_3",
+      "position_m": [
+        0.0,
+        0.0,
+        1.0
+      ],
+      "yaw_rad": 0.0,
+      "size_m": [
+        0.802,
+        0.5945,
+        0.624
+      ],
+      "aabb_min": [
+        -0.401,
+        0.0,
+        0.688
+      ],
+      "aabb_max": [
+        0.401,
+        0.5945,
+        1.312
+      ]
+    }
+  ],
+  "portal": {
+    "id": "portal",
+    "position_m": [
+      0.0,
+      0.0,
+      -7.35
+    ],
+    "yaw_rad": 0.0,
+    "size_m": [
+      2.0,
+      2.6,
+      0.5
+    ],
+    "aabb_min": [
+      -1.0,
+      0.0,
+      -7.6
+    ],
+    "aabb_max": [
+      1.0,
+      2.6,
+      -7.1
+    ]
+  },
+  "rules": {
+    "TIME_LIMIT_S": 90.0,
+    "CHEST_COUNT": 3,
+    "PLAYER_SPEED": 3.2,
+    "JUMP_VELOCITY": 5.5,
+    "GRAVITY": 15.0,
+    "PLAYER_RADIUS": 0.3,
+    "PICKUP_RADIUS": 1.0,
+    "PORTAL_RADIUS": 1.2,
+    "FALL_Y": -4.0,
+    "FLOOR_HALF": 8.0
+  },
+  "reference_route": [
+    {
+      "target": "chest_3",
+      "approach_xz": [
+        0.0,
+        1.8
+      ],
+      "waypoints": [
+        [
+          0.0,
+          6.6
+        ],
+        [
+          0.0,
+          1.8
+        ]
+      ]
+    },
+    {
+      "target": "chest_2",
+      "approach_xz": [
+        5.2028,
+        0.5664
+      ],
+      "waypoints": [
+        [
+          0.0,
+          1.8
+        ],
+        [
+          1.8,
+          0.2
+        ],
+        [
+          5.0,
+          0.4
+        ],
+        [
+          5.2028,
+          0.5664
+        ]
+      ]
+    },
+    {
+      "target": "chest_1",
+      "approach_xz": [
+        -5.2845,
+        -5.1422
+      ],
+      "waypoints": [
+        [
+          5.2028,
+          0.5664
+        ],
+        [
+          -1.8,
+          -4.4
+        ],
+        [
+          -5.2845,
+          -5.1422
+        ]
+      ]
+    },
+    {
+      "target": "portal",
+      "approach_xz": [
+        -0.9556,
+        -7.0554
+      ],
+      "waypoints": [
+        [
+          -5.2845,
+          -5.1422
+        ],
+        [
+          -0.9556,
+          -7.0554
+        ]
+      ]
+    }
+  ],
+  "preflight": {
+    "passed": true,
+    "fail_reasons": [],
+    "solver_final_loss": 8.95778182421179e-13,
+    "collision_passed": true,
+    "grounding_min_y": 0.0,
+    "corridor_min_width_m": 2.8789,
+    "corridor_required_m": [
+      1.2,
+      1.95
+    ],
+    "camera_occlusion_passed": true,
+    "navmesh_backend": "recast_navigation_wasm",
+    "navmesh_all_reachable": true,
+    "navmesh_queries": [
+      {
+        "target": "chest_3",
+        "reachable": true,
+        "waypoints": 2
+      },
+      {
+        "target": "chest_2",
+        "reachable": true,
+        "waypoints": 5
+      },
+      {
+        "target": "chest_1",
+        "reachable": true,
+        "waypoints": 3
+      },
+      {
+        "target": "portal",
+        "reachable": true,
+        "waypoints": 2
+      }
+    ]
+  }
+}
