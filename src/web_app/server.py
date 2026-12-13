@@ -1,0 +1,545 @@
+#!/usr/bin/env python3
+"""3D Factory Local Web App (P2-5A-v3).
+
+Security & Stability Contracts:
+  - Strictly binds 127.0.0.1 (default port 8790). NEVER binds 0.0.0.0.
+  - Serves Three.js 0.187.0 read-only from /mnt/c/ai_tools/app-adapters/vendor at /vendor/.
+  - Zero external CDN dependencies.
+  - /api/assets/{path} enforces strict realpath containment inside artifacts/.
+  - Million-poly WebGL protection: sorts low-poly asset_master.glb assets first for auto-load
+    and generates/caches preview_lod.glb (<= 50,000 tris) via headless Blender 4.5 for >100k
+    face models (downloads/exports always serve the original file).
+  - Supports profiles: personal_unrestricted (default), commercial_clean, research.
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import threading
+import uuid
+from typing import Any
+
+from fastapi import FastAPI, File, Form, HTTPException, UploadFile
+from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+from src.asset_factory.dag_orchestrator import (
+    DEFAULT_ARTIFACTS_ROOT,
+    MAX_CONCURRENT_HEAVY_STAGES,
+    retry_asset_stage,
+    run_asset_dag,
+    submit_asset_job,
+)
+from src.asset_factory.generators.dispatcher import (
+    ALL_SUPPORTED_ENGINES,
+    COMMERCIAL_MESH_ENGINES,
+    GeneratorLicenseError,
+    VALID_PROFILES,
+)
+from src.asset_factory.manifest import LicenseComplianceError
+from src.mcp_servers.game_server import import_engine_asset
+
+STATIC_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "static")
+VENDOR_DIR = os.environ.get("THREE_VENDOR_DIR", "/mnt/c/ai_tools/app-adapters/vendor")
+GPU_LEASE_BIN = os.environ.get("GPU_LEASE_BIN", "/home/justin/.local/bin/gpu-lease")
+DEFAULT_BLENDER = os.environ.get("BLENDER_BIN", "/mnt/c/ai_tools/blender/current/blender")
+
+ARTIFACTS_ROOT = os.path.realpath(os.environ.get("FACTORY_ARTIFACTS_ROOT", DEFAULT_ARTIFACTS_ROOT))
+UPLOADS_DIR = os.path.join(ARTIFACTS_ROOT, "uploads")
+EXPORTS_DIR = os.path.join(ARTIFACTS_ROOT, "exports")
+
+HIGH_POLY_THRESHOLD = 100_000
+PREVIEW_LOD_MAX_TRIS = 50_000
+_LOD_LOCK = threading.Lock()
+
+
+def _safe_slug(value: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9_-]+", "_", value.strip()).strip("_")
+    return clean[:48] or f"asset_{uuid.uuid4().hex[:6]}"
+
+
+def _to_asset_url(abs_path: str | None) -> str | None:
+    if not abs_path:
+        return None
+    real = os.path.realpath(abs_path)
+    root = os.path.realpath(ARTIFACTS_ROOT)
+    if real.startswith(root + os.sep) and os.path.isfile(real):
+        rel = os.path.relpath(real, root).replace(os.sep, "/")
+        return f"/api/assets/{rel}"
+    return None
+
+
+def _read_json_if_exists(path: str) -> dict[str, Any] | None:
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _generate_preview_lod_glb(src_glb: str, dst_glb: str, max_tris: int = PREVIEW_LOD_MAX_TRIS) -> bool:
+    """Create a cached <= max_tris preview GLB via headless Blender 4.5 (never modifies src_glb)."""
+    if not os.path.isfile(DEFAULT_BLENDER) or not os.path.isfile(src_glb):
+        return False
+    with _LOD_LOCK:
+        if os.path.isfile(dst_glb) and os.path.getmtime(dst_glb) >= os.path.getmtime(src_glb):
+            return True
+        script = f"""
+import bpy
+bpy.ops.wm.read_factory_settings(use_empty=True)
+bpy.ops.import_scene.gltf(filepath={src_glb!r})
+meshes = [o for o in bpy.data.objects if o.type == "MESH"]
+total = sum(len(o.data.polygons) for o in meshes)
+if total > {int(max_tris)}:
+    ratio = max(0.01, min(1.0, float({int(max_tris)}) / float(total)))
+    for o in meshes:
+        if len(o.data.polygons) > 100:
+            mod = o.modifiers.new(name="PreviewDecimate", type="DECIMATE")
+            mod.decimate_type = "COLLAPSE"
+            mod.ratio = ratio
+            bpy.context.view_layer.objects.active = o
+            bpy.ops.object.modifier_apply(modifier=mod.name)
+bpy.ops.export_scene.gltf(
+    filepath={dst_glb!r},
+    export_format="GLB",
+    export_apply=True,
+    export_draco_mesh_compression_enable=False,
+)
+"""
+        proc = subprocess.run(
+            [DEFAULT_BLENDER, "--background", "--factory-startup", "--python-exit-code", "1", "--python-expr", script],
+            capture_output=True,
+            text=True,
+            timeout=180,
+        )
+        return proc.returncode == 0 and os.path.isfile(dst_glb)
+
+
+def _summarize_tier1(rep: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not rep:
+        return None
+    metrics = rep.get("metrics") or {}
+    return {
+        "passed": bool(rep.get("passed")),
+        "total_tris": metrics.get("total_tris"),
+        "disconnected_shells": metrics.get("disconnected_shells"),
+        "min_z": metrics.get("min_z"),
+        "dimensions_m": metrics.get("dimensions_m"),
+        "fail_reasons": rep.get("fail_reasons") or [],
+        "warnings": rep.get("warnings") or [],
+        "gates": [
+            {"id": g.get("id"), "status": g.get("status"), "name": g.get("name")}
+            for g in (rep.get("gates") or [])
+        ],
+    }
+
+
+def _summarize_tier2(rep: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not rep:
+        return None
+    return {
+        "overall_pass": bool(rep.get("overall_pass")),
+        "model": rep.get("model"),
+        "verdict": rep.get("verdict") or {},
+        "enforcement": rep.get("enforcement") or {},
+        "retry_action": rep.get("retry_action"),
+    }
+
+
+def _enrich_record(state: dict[str, Any], base_dir: str) -> dict[str, Any]:
+    out = dict(state)
+    master_glb = os.path.join(base_dir, "asset_master.glb")
+    preview_lod_glb = os.path.join(base_dir, "preview_lod.glb")
+    parts_glb = os.path.join(base_dir, "parts_scene.glb")
+    raw_glb = os.path.join(base_dir, "generated_raw.glb")
+    parts_raw_glb = os.path.join(base_dir, "asset_parts_raw.glb")
+    sheet_jpg = os.path.join(base_dir, "qc_sheet.jpg")
+
+    t1 = _summarize_tier1(_read_json_if_exists(os.path.join(base_dir, "tier1_qc_report.json")))
+    t2 = _summarize_tier2(_read_json_if_exists(os.path.join(base_dir, "tier2_vlm_audit.json")))
+    out["tier1_summary"] = t1
+    out["tier2_summary"] = t2
+
+    est_tris = (t1 or {}).get("total_tris") or (out.get("engine_stats") or {}).get("shape_faces") or 0
+    has_master = os.path.isfile(master_glb)
+    orig_file = next(
+        (p for p in (master_glb, parts_glb, parts_raw_glb, raw_glb) if os.path.isfile(p)),
+        None,
+    )
+    is_high_poly = (not has_master) and (int(est_tris) > HIGH_POLY_THRESHOLD)
+
+    preview_is_lod = False
+    preview_note = ""
+    if has_master:
+        preview_url = _to_asset_url(master_glb)
+        preview_name = os.path.basename(master_glb)
+    elif is_high_poly and orig_file:
+        preview_is_lod = True
+        preview_note = "預覽模式（已降面至 50k，下載仍為原檔）"
+        if os.path.isfile(preview_lod_glb):
+            preview_url = _to_asset_url(preview_lod_glb)
+        else:
+            preview_url = f"/api/jobs/{out.get('job_id')}/preview_glb"
+        preview_name = "preview_lod.glb"
+    elif orig_file:
+        preview_url = _to_asset_url(orig_file)
+        preview_name = os.path.basename(orig_file)
+    else:
+        preview_url = None
+        preview_name = None
+
+    out["has_master_glb"] = has_master
+    out["estimated_tris"] = int(est_tris)
+    out["is_high_poly"] = is_high_poly
+    out["preview_is_lod"] = preview_is_lod
+    out["preview_note"] = preview_note
+    out["preview_glb_url"] = preview_url
+    out["preview_glb_name"] = preview_name
+    out["original_glb_name"] = os.path.basename(orig_file) if orig_file else None
+    out["download_glb_url"] = _to_asset_url(orig_file)
+    out["qc_sheet_url"] = _to_asset_url(sheet_jpg)
+
+    variants: list[dict[str, str]] = []
+    for p in (master_glb, preview_lod_glb, parts_glb, parts_raw_glb, raw_glb):
+        url = _to_asset_url(p)
+        if url:
+            variants.append({"name": os.path.basename(p), "url": url})
+    out["glb_variants"] = variants
+    return out
+
+
+def _collect_all_jobs() -> list[dict[str, Any]]:
+    records: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    published_asset_ids: set[str] = set()
+
+    # 1. Published assets
+    pub_root = os.path.join(ARTIFACTS_ROOT, "published")
+    if os.path.isdir(pub_root):
+        for cat in sorted(os.listdir(pub_root)):
+            cat_dir = os.path.join(pub_root, cat)
+            if not os.path.isdir(cat_dir):
+                continue
+            for asset_id in sorted(os.listdir(cat_dir)):
+                adir = os.path.join(cat_dir, asset_id)
+                if not os.path.isdir(adir):
+                    continue
+                st = _read_json_if_exists(os.path.join(adir, "job_state.json"))
+                if st:
+                    jid = st.get("job_id") or asset_id
+                    aid = st.get("asset_id") or asset_id
+                    # Assets physically inside artifacts/published/ are definitively PUBLISHED
+                    # (handles jobs written before _move_to_published synced pub_dir/job_state.json).
+                    st["status"] = "PUBLISHED"
+                    st["published_dir"] = adir
+                    seen_ids.add(jid)
+                    published_asset_ids.add(aid)
+                    records.append(_enrich_record(st, adir))
+                else:
+                    pc_stats = _read_json_if_exists(os.path.join(adir, "engine_stats_pc.json"))
+                    synth = {
+                        "job_id": asset_id,
+                        "asset_id": asset_id,
+                        "category": cat,
+                        "profile": "personal_unrestricted",
+                        "status": "PUBLISHED",
+                        "current_stage": "PUBLISHED",
+                        "published_dir": adir,
+                        "retry_count": 0,
+                        "max_retries": 3,
+                        "updated_at": "",
+                        "engine_stats": pc_stats,
+                    }
+                    seen_ids.add(asset_id)
+                    published_asset_ids.add(asset_id)
+                    records.append(_enrich_record(synth, adir))
+
+    # 2. Staged / running / failed / queued jobs (skip stale duplicates of already-published assets)
+    stg_root = os.path.join(ARTIFACTS_ROOT, "staging")
+    if os.path.isdir(stg_root):
+        for jid in sorted(os.listdir(stg_root), reverse=True):
+            if jid in seen_ids:
+                continue
+            sdir = os.path.join(stg_root, jid)
+            st = _read_json_if_exists(os.path.join(sdir, "job_state.json"))
+            if not st:
+                continue
+            aid = st.get("asset_id")
+            if aid and aid in published_asset_ids and st.get("status") in ("RUNNING", "QUEUED", "PUBLISHED"):
+                continue
+            seen_ids.add(jid)
+            records.append(_enrich_record(st, sdir))
+
+    # 3. Quarantine entries
+    q_root = os.path.join(ARTIFACTS_ROOT, "quarantine")
+    if os.path.isdir(q_root):
+        for asset_id in sorted(os.listdir(q_root)):
+            qdir = os.path.join(q_root, asset_id)
+            if not os.path.isdir(qdir):
+                continue
+            st = _read_json_if_exists(os.path.join(qdir, "job_state.json"))
+            if st and st.get("job_id") not in seen_ids:
+                seen_ids.add(st["job_id"])
+                records.append(_enrich_record(st, qdir))
+
+    # Sort: PUBLISHED with low-poly asset_master.glb FIRST (never auto-load >100k raw mesh!)
+    def _rank(r: dict[str, Any]) -> tuple[int, int, str]:
+        s = r.get("status")
+        if s == "PUBLISHED":
+            return (0, 0 if r.get("has_master_glb") else 1, r.get("asset_id") or "")
+        if s in ("RUNNING", "QUEUED"):
+            return (1, 0, r.get("updated_at") or "")
+        return (2, 0, r.get("updated_at") or "")
+
+    records.sort(key=_rank)
+    return records
+
+
+def _gpu_lease_summary() -> dict[str, Any]:
+    if not os.path.isfile(GPU_LEASE_BIN):
+        return {"available": False, "summary": "gpu-lease binary not found"}
+    try:
+        proc = subprocess.run([GPU_LEASE_BIN, "status"], capture_output=True, text=True, timeout=5)
+        return {
+            "available": proc.returncode == 0,
+            "summary": (proc.stdout or proc.stderr).strip()[:1000],
+        }
+    except Exception as exc:
+        return {"available": False, "summary": f"error: {exc}"}
+
+
+class ExportRequest(BaseModel):
+    engine: str = "godot"
+    variant: str | None = None
+
+
+def create_app() -> FastAPI:
+    app = FastAPI(title="3D Factory Local Studio", version="1.2.1")
+
+    @app.middleware("http")
+    async def no_cache_static(request: Any, call_next: Any) -> Any:
+        response = await call_next(request)
+        if request.url.path == "/" or request.url.path.startswith("/static/"):
+            response.headers["Cache-Control"] = "no-store"
+        return response
+
+    if os.path.isdir(VENDOR_DIR):
+        app.mount("/vendor", StaticFiles(directory=VENDOR_DIR), name="vendor")
+    if os.path.isdir(STATIC_DIR):
+        app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+
+    @app.get("/")
+    def index() -> FileResponse:
+        return FileResponse(os.path.join(STATIC_DIR, "index.html"))
+
+    @app.get("/api/health")
+    def health() -> dict[str, Any]:
+        return {
+            "status": "ok",
+            "bind": "127.0.0.1",
+            "max_concurrent_heavy_stages": MAX_CONCURRENT_HEAVY_STAGES,
+            "vendor_mounted": os.path.isdir(VENDOR_DIR),
+            "profiles": list(VALID_PROFILES),
+            "default_profile": "personal_unrestricted",
+            "commercial_engines": sorted(COMMERCIAL_MESH_ENGINES),
+            "engines": sorted(ALL_SUPPORTED_ENGINES) + ["skintokens"],
+            "high_poly_threshold": HIGH_POLY_THRESHOLD,
+            "preview_lod_max_tris": PREVIEW_LOD_MAX_TRIS,
+            "gpu_lease": _gpu_lease_summary(),
+        }
+
+    @app.get("/api/jobs")
+    def list_jobs() -> dict[str, Any]:
+        jobs = _collect_all_jobs()
+        return {"count": len(jobs), "jobs": jobs}
+
+    @app.get("/api/jobs/{job_id}")
+    def get_job(job_id: str) -> dict[str, Any]:
+        for rec in _collect_all_jobs():
+            if rec.get("job_id") == job_id or rec.get("asset_id") == job_id:
+                return rec
+        raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+
+    @app.get("/api/jobs/{job_id}/preview_glb")
+    def get_preview_glb(job_id: str) -> FileResponse:
+        rec = None
+        for item in _collect_all_jobs():
+            if item.get("job_id") == job_id or item.get("asset_id") == job_id:
+                rec = item
+                break
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+        base_dir = rec.get("published_dir") or rec.get("staging_dir")
+        if not base_dir or not os.path.isdir(base_dir):
+            raise HTTPException(status_code=404, detail="Artifact directory missing")
+
+        master_glb = os.path.join(base_dir, "asset_master.glb")
+        if os.path.isfile(master_glb):
+            return FileResponse(master_glb, media_type="model/gltf-binary")
+
+        orig_name = rec.get("original_glb_name")
+        if not orig_name:
+            raise HTTPException(status_code=404, detail="No GLB available for preview")
+        src_glb = os.path.join(base_dir, orig_name)
+        if not os.path.isfile(src_glb):
+            raise HTTPException(status_code=404, detail=f"Source GLB missing: {orig_name}")
+
+        if rec.get("is_high_poly"):
+            lod_glb = os.path.join(base_dir, "preview_lod.glb")
+            if os.path.isfile(lod_glb) or _generate_preview_lod_glb(src_glb, lod_glb, PREVIEW_LOD_MAX_TRIS):
+                return FileResponse(lod_glb, media_type="model/gltf-binary")
+            raise HTTPException(status_code=500, detail="Failed to build preview_lod.glb cache")
+
+        return FileResponse(src_glb, media_type="model/gltf-binary")
+
+    @app.post("/api/jobs", status_code=202)
+    async def create_job(
+        asset_id: str = Form(""),
+        prompt: str = Form(""),
+        category: str = Form("prop"),
+        profile: str = Form("personal_unrestricted"),
+        mesh_engine: str = Form(""),
+        part_split: bool = Form(False),
+        enable_rigging: bool = Form(False),
+        mock_vlm: bool = Form(False),
+        dry_run_gen: bool = Form(False),
+        target_tris: int = Form(4000),
+        tex_size: int = Form(512),
+        reference_images: list[UploadFile] = File(default=[]),
+    ) -> JSONResponse:
+        if category not in ("prop", "hero", "modular"):
+            raise HTTPException(status_code=400, detail=f"Invalid category: {category}")
+
+        slug = _safe_slug(asset_id or prompt[:24] or "asset")
+        saved_refs: list[str] = []
+        if reference_images:
+            upload_sub = os.path.join(UPLOADS_DIR, f"{slug}_{uuid.uuid4().hex[:6]}")
+            os.makedirs(upload_sub, exist_ok=True)
+            for idx, uf in enumerate(reference_images):
+                if not uf.filename:
+                    continue
+                ext = os.path.splitext(uf.filename)[1].lower() or ".png"
+                if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+                    raise HTTPException(status_code=400, detail=f"Unsupported image extension: {ext}")
+                dst = os.path.join(upload_sub, f"ref_{idx}{ext}")
+                content = await uf.read()
+                if content:
+                    with open(dst, "wb") as f:
+                        f.write(content)
+                    saved_refs.append(dst)
+
+        try:
+            state = submit_asset_job(
+                asset_id=slug,
+                category=category,
+                profile=profile,
+                prompt=prompt.strip(),
+                reference_images=saved_refs or None,
+                mesh_engine=mesh_engine.strip() or None,
+                part_split=bool(part_split),
+                enable_rigging=bool(enable_rigging),
+                target_tris=int(target_tris),
+                tex_size=int(tex_size),
+                cpu_fallback=True,
+                mock_vlm=bool(mock_vlm),
+                dry_run_gen=bool(dry_run_gen),
+                artifacts_root=ARTIFACTS_ROOT,
+                auto_run=False,
+            )
+        except (GeneratorLicenseError, LicenseComplianceError, ValueError) as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+
+        job_id = state["job_id"]
+        if dry_run_gen:
+            state = run_asset_dag(job_id, artifacts_root=ARTIFACTS_ROOT)
+        else:
+            t = threading.Thread(
+                target=run_asset_dag,
+                kwargs={"job_id": job_id, "artifacts_root": ARTIFACTS_ROOT},
+                daemon=True,
+            )
+            t.start()
+
+        return JSONResponse(status_code=202, content=state)
+
+    @app.post("/api/jobs/{job_id}/retry")
+    def retry_job(job_id: str, stage: str = "tier2_vlm", force_fail: bool = False) -> dict[str, Any]:
+        try:
+            state = retry_asset_stage(
+                job_id,
+                stage=stage,
+                artifacts_root=ARTIFACTS_ROOT,
+                force_fail=bool(force_fail),
+            )
+        except FileNotFoundError as exc:
+            raise HTTPException(status_code=404, detail=str(exc))
+        return state
+
+    @app.post("/api/jobs/{job_id}/export")
+    def export_job(job_id: str, req: ExportRequest) -> dict[str, Any]:
+        rec = None
+        for item in _collect_all_jobs():
+            if item.get("job_id") == job_id or item.get("asset_id") == job_id:
+                rec = item
+                break
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+
+        base_dir = rec.get("published_dir") or rec.get("staging_dir")
+        if not base_dir or not os.path.isdir(base_dir):
+            raise HTTPException(status_code=400, detail="Job has no artifact directory")
+
+        chosen_name = req.variant or rec.get("original_glb_name") or rec.get("preview_glb_name")
+        if not chosen_name or os.sep in chosen_name or ".." in chosen_name:
+            raise HTTPException(status_code=400, detail="No exportable GLB variant found")
+        src_glb = os.path.join(base_dir, chosen_name)
+        if not os.path.isfile(src_glb):
+            raise HTTPException(status_code=404, detail=f"Variant not found: {chosen_name}")
+
+        dest_dir = os.path.join(EXPORTS_DIR, req.engine.lower().strip(), _safe_slug(rec.get("asset_id") or job_id))
+        try:
+            result = import_engine_asset(asset_path=src_glb, engine=req.engine, dest_dir=dest_dir)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc))
+        return result
+
+    @app.get("/api/assets/{asset_path:path}")
+    def serve_asset(asset_path: str) -> FileResponse:
+        if "\x00" in asset_path or asset_path.startswith("/") or ".." in asset_path.split("/"):
+            raise HTTPException(status_code=403, detail="Path traversal forbidden")
+        root = os.path.realpath(ARTIFACTS_ROOT)
+        candidate = os.path.realpath(os.path.join(root, asset_path))
+        if not candidate.startswith(root + os.sep):
+            raise HTTPException(status_code=403, detail="Access outside artifacts root forbidden")
+        if not os.path.isfile(candidate):
+            raise HTTPException(status_code=404, detail="Asset not found")
+        return FileResponse(candidate)
+
+    return app
+
+
+app = create_app()
+
+
+def main() -> None:
+    import uvicorn
+
+    ap = argparse.ArgumentParser(description="3D Factory Local Web App (strictly 127.0.0.1)")
+    ap.add_argument("--port", type=int, default=8790, help="Localhost port (default: 8790)")
+    args = ap.parse_args()
+    uvicorn.run(app, host="127.0.0.1", port=int(args.port), log_level="info")
+
+
+if __name__ == "__main__":
+    main()

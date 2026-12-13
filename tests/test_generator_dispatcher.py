@@ -63,6 +63,20 @@ class TestGeneratorDispatcher(unittest.TestCase):
         with self.assertRaises(GeneratorLicenseError):
             resolve_route(input_mode="image_to_3d", mesh_engine="trellis32", bg_remover="RMBG-2.0", profile="commercial_clean")
 
+    def test_personal_unrestricted_allows_all_engines_and_partcrafter_paint(self) -> None:
+        r_hy = resolve_route(input_mode="image_to_3d", mesh_engine="hunyuan21", profile="personal_unrestricted")
+        self.assertEqual(r_hy["mesh_engine"], "hunyuan21")
+
+        spec_pc = build_generation_command(
+            asset_id="pc_unrestricted",
+            out_glb=os.path.join(self.tmp_root, "pc_u.glb"),
+            work_dir=os.path.join(self.tmp_root, "pc_u_work"),
+            reference_images=[self.ref1],
+            mesh_engine="partcrafter",
+            profile="personal_unrestricted",
+        )
+        self.assertNotIn("--no-paint", spec_pc["command"])
+
     def test_gpu_lease_command_wrapping(self) -> None:
         # ComfyUI-backed job defaults to HIGH so gpu-lease doesn't self-preempt on comfy_queue_nonempty
         spec = build_generation_command(

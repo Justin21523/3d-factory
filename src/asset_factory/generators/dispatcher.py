@@ -32,9 +32,22 @@ ASSET3D_PATH = os.environ.get("ASSET3D_BIN", "/mnt/c/ai_tools/media/asset3d/asse
 G3_ROOT = os.environ.get("THREEDGEN_ROOT", "/mnt/c/ai_tools/3dgen")
 
 VALID_INPUT_MODES = ("text_to_3d", "image_to_3d", "multiview_to_3d")
-VALID_PROFILES = ("commercial_clean", "research")
+VALID_PROFILES = ("commercial_clean", "research", "personal_unrestricted")
 
 COMMERCIAL_MESH_ENGINES = frozenset({"trellis32", "pixal3d", "pixal3d_mv", "partcrafter"})
+ALL_SUPPORTED_ENGINES = frozenset(
+    {
+        "trellis32",
+        "pixal3d",
+        "pixal3d_mv",
+        "partcrafter",
+        "holopart",
+        "hunyuan21",
+        "hunyuan2mv",
+        "partpacker",
+        "direct3d_s2",
+    }
+)
 FORBIDDEN_COMMERCIAL_TOKENS = frozenset(
     {
         "sonata",

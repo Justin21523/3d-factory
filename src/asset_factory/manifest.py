@@ -12,7 +12,7 @@ import jsonschema
 
 SCHEMA_VERSION = "2.0.0"
 VALID_CATEGORIES = ("hero", "prop", "modular")
-VALID_PROFILES = ("commercial_clean", "research")
+VALID_PROFILES = ("commercial_clean", "research", "personal_unrestricted")
 
 # Forbidden license / model substrings under profile == "commercial_clean"
 FORBIDDEN_COMMERCIAL_MARKERS: tuple[str, ...] = (

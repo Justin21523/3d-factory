@@ -149,6 +149,8 @@ def _move_to_published(artifacts_root: str, state: dict[str, Any], master_glb: s
     state["status"] = "PUBLISHED"
     state["published_dir"] = pub_dir
     _write_job_state(artifacts_root, state)
+    with open(os.path.join(pub_dir, "job_state.json"), "w", encoding="utf-8") as f:
+        json.dump(state, f, indent=2, ensure_ascii=False)
     return pub_dir
 
 

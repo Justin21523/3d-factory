@@ -1,0 +1,124 @@
+#!/usr/bin/env python3
+"""Standard CLI / JSON Delegation Interface for Hub Hermes Main Brain (P2-5B).
+
+Usage:
+  python3 -m src.discord_bot.hermes_bridge list
+  python3 -m src.discord_bot.hermes_bridge status [--job-id <id>]
+  python3 -m src.discord_bot.hermes_bridge qc --asset-id <id>
+  python3 -m src.discord_bot.hermes_bridge submit --json '{"prompt":"...","category":"prop"}' [--dry-run]
+  python3 -m src.discord_bot.hermes_bridge export --asset-id <id> --engine godot
+"""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import sys
+from typing import Any
+
+REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", ".."))
+if REPO_ROOT not in sys.path:
+    sys.path.insert(0, REPO_ROOT)
+
+from src.asset_factory.dag_orchestrator import DEFAULT_ARTIFACTS_ROOT
+from src.discord_bot.handlers import (
+    handle_export,
+    handle_gen3d,
+    handle_qc,
+    handle_status,
+)
+
+# Internal trusted caller ID used only by local CLI bridge (never exposed to Discord)
+_LOCAL_HERMES_UID = 1
+_LOCAL_HERMES_WL = frozenset({_LOCAL_HERMES_UID})
+
+
+def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
+    ap = argparse.ArgumentParser(description="Hub Hermes -> Spoke B (3d-factory) JSON delegation CLI")
+    ap.add_argument("--artifacts-root", default=os.environ.get("FACTORY_ARTIFACTS_ROOT", DEFAULT_ARTIFACTS_ROOT))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    sub.add_parser("list", help="List recent jobs and published assets as JSON")
+
+    p_st = sub.add_parser("status", help="Show job status and gpu-lease summary")
+    p_st.add_argument("--job-id", default=None)
+    p_st.add_argument("--limit", type=int, default=10)
+
+    p_qc = sub.add_parser("qc", help="Return Tier-1/Tier-2 QC report, sheet path & manifest path")
+    p_qc.add_argument("--asset-id", required=True)
+
+    p_sub = sub.add_parser("submit", help="Submit a 3D generation job from JSON spec")
+    p_sub.add_argument("--json", required=True, help="JSON payload with prompt/reference_images/category/profile")
+    p_sub.add_argument("--dry-run", action="store_true", help="Do not invoke GPU generation (returns queued spec)")
+
+    p_exp = sub.add_parser("export", help="Export a published asset to godot / unity / threejs")
+    p_exp.add_argument("--asset-id", required=True)
+    p_exp.add_argument("--engine", required=True, choices=["godot", "unity", "threejs"])
+    p_exp.add_argument("--dest-root", default=None)
+
+    args = ap.parse_args(argv)
+    root = args.artifacts_root
+
+    if args.cmd == "list":
+        res = handle_status(user_id=_LOCAL_HERMES_UID, allowed_ids=_LOCAL_HERMES_WL, artifacts_root=root, limit=50)
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "status":
+        res = handle_status(
+            user_id=_LOCAL_HERMES_UID,
+            allowed_ids=_LOCAL_HERMES_WL,
+            job_id=args.job_id,
+            artifacts_root=root,
+            limit=args.limit,
+        )
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "qc":
+        res = handle_qc(user_id=_LOCAL_HERMES_UID, allowed_ids=_LOCAL_HERMES_WL, asset_id=args.asset_id, artifacts_root=root)
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "submit":
+        try:
+            payload = json.loads(args.json)
+        except json.JSONDecodeError as exc:
+            return 2, {"ok": False, "error": f"invalid JSON: {exc}"}
+        dry_run = bool(args.dry_run or payload.get("dry_run_gen", False))
+        res = handle_gen3d(
+            user_id=_LOCAL_HERMES_UID,
+            allowed_ids=_LOCAL_HERMES_WL,
+            asset_id=str(payload.get("asset_id", "")),
+            prompt=str(payload.get("prompt", "")),
+            reference_images=payload.get("reference_images"),
+            category=str(payload.get("category", "prop")),
+            profile=str(payload.get("profile", "personal_unrestricted")),
+            part_split=bool(payload.get("part_split", False)),
+            enable_rigging=bool(payload.get("enable_rigging", False)),
+            mock_vlm=bool(payload.get("mock_vlm", dry_run)),
+            dry_run_gen=dry_run,
+            artifacts_root=root,
+            auto_run=bool(payload.get("auto_run", dry_run)),
+        )
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "export":
+        res = handle_export(
+            user_id=_LOCAL_HERMES_UID,
+            allowed_ids=_LOCAL_HERMES_WL,
+            asset_id=args.asset_id,
+            engine=args.engine,
+            artifacts_root=root,
+            dest_root=args.dest_root,
+        )
+        return (0 if res.get("ok") else 1), res
+
+    return 2, {"ok": False, "error": f"unknown command: {args.cmd}"}
+
+
+def main(argv: list[str] | None = None) -> int:
+    rc, res = run_cli(argv)
+    print(json.dumps(res, ensure_ascii=False, indent=2))
+    return rc
+
+
+if __name__ == "__main__":
+    sys.exit(main())

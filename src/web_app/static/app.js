@@ -1,0 +1,998 @@
+import * as THREE from "three";
+import { OrbitControls } from "three/addons/controls/OrbitControls.js";
+import { TransformControls } from "three/addons/controls/TransformControls.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
+
+const viewportEl = document.getElementById("viewport3d");
+const healthBar = document.getElementById("healthBar");
+const jobListEl = document.getElementById("jobList");
+const activeAssetLabel = document.getElementById("activeAssetLabel");
+const viewerHint = document.getElementById("viewerHint");
+const variantBar = document.getElementById("variantBar");
+const qcSheetWrap = document.getElementById("qcSheetWrap");
+const tier1Details = document.getElementById("tier1Details");
+const tier2Details = document.getElementById("tier2Details");
+const formStatus = document.getElementById("formStatus");
+const jobForm = document.getElementById("jobForm");
+const refInput = document.getElementById("refInput");
+const dropzone = document.getElementById("dropzone");
+const thumbsEl = document.getElementById("thumbs");
+const orientCanvas = document.getElementById("orientationCube");
+const orientCtx = orientCanvas.getContext("2d");
+const bboxLabel = document.getElementById("bboxLabel");
+
+const tfInputs = {
+  posX: document.getElementById("posX"),
+  posY: document.getElementById("posY"),
+  posZ: document.getElementById("posZ"),
+  rotX: document.getElementById("rotX"),
+  rotY: document.getElementById("rotY"),
+  rotZ: document.getElementById("rotZ"),
+  scaleX: document.getElementById("scaleX"),
+  scaleY: document.getElementById("scaleY"),
+  scaleZ: document.getElementById("scaleZ"),
+};
+
+// Global error guard: never fail silently
+window.addEventListener("error", (e) => {
+  if (viewerHint) viewerHint.textContent = `前端錯誤：${e.message || e.error || "unknown"}`;
+});
+window.addEventListener("unhandledrejection", (e) => {
+  if (viewerHint) viewerHint.textContent = `非同步錯誤：${e.reason?.message || e.reason || "unknown"}`;
+});
+
+let selectedJobId = null;
+let loadedUrl = null;
+let jobsCache = [];
+let jobFilter = "published";
+let currentTool = "orbit";
+let isOrtho = false;
+let isWireframe = false;
+let isSnap = false;
+let isLocal = false;
+let showBounds = false;
+let boxHelper = null;
+let undoStack = [];
+let axisHitTargets = [];
+let userGizmoScale = 1.45;
+let autoGizmoBase = 1.0;
+let renderPending = false;
+let renderCount = 0;
+let flyRafId = null;
+let webglReady = false;
+let webglErrorMsg = "";
+
+// Right-click Fly Mode state
+let rightMouseDown = false;
+let lastMouseX = 0;
+let lastMouseY = 0;
+const flyKeys = new Set();
+
+// Nullable WebGL handles (initialized safely inside try/catch below)
+let scene = null;
+let perspCam = null;
+let orthoCam = null;
+let activeCamera = null;
+let renderer = null;
+let orbit = null;
+let transformControls = null;
+let gizmoHelper = null;
+let gridHelper = null;
+let axesHelper = null;
+let modelRoot = null;
+let loader = null;
+
+function isInputFocused() {
+  const el = document.activeElement;
+  if (!el) return false;
+  const tag = el.tagName.toLowerCase();
+  return tag === "input" || tag === "textarea" || tag === "select";
+}
+
+function showWebglFallback(err) {
+  webglReady = false;
+  webglErrorMsg = err?.message || String(err);
+  viewportEl.innerHTML = `
+    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;height:100%;padding:24px;text-align:center;color:#e6eaf2;">
+      <div style="font-size:15px;font-weight:700;color:#ffab00;margin-bottom:8px;">3D WebGL 視口暫時無法初始化</div>
+      <div style="font-size:12px;color:#9aa4b8;max-width:520px;line-height:1.5;margin-bottom:10px;">
+        偵測到瀏覽器或 GPU 繪圖環境異常（${webglErrorMsg}）。<br/>
+        頁面其他功能（健康狀態、資產清單、下載／匯出與 6-View QC Sheet）仍可正常使用。<br/>
+        請嘗試重啟瀏覽器或切換至上方「6-View QC Sheet」分頁檢視。
+      </div>
+    </div>
+  `;
+  if (viewerHint) viewerHint.textContent = `WebGL 不可用：${webglErrorMsg}（可改看 6-View QC Sheet）`;
+}
+
+function enforceGizmoAlwaysOnTop() {
+  if (!gizmoHelper) return;
+  gizmoHelper.renderOrder = 999;
+  gizmoHelper.traverse((obj) => {
+    obj.renderOrder = 999;
+    if (obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        m.depthTest = false;
+        m.depthWrite = false;
+        m.transparent = true;
+        m.needsUpdate = true;
+      }
+    }
+  });
+}
+
+function applyGizmoSize() {
+  if (!transformControls) return;
+  const effective = Math.max(0.4, Math.min(4.0, autoGizmoBase * userGizmoScale));
+  transformControls.setSize(effective);
+  const lbl = document.getElementById("gizmoSizeLabel");
+  if (lbl) lbl.textContent = `${userGizmoScale.toFixed(2)}×`;
+  requestRender();
+}
+
+function adjustGizmoScale(delta) {
+  userGizmoScale = Math.max(0.5, Math.min(3.5, +(userGizmoScale + delta).toFixed(2)));
+  applyGizmoSize();
+  viewerHint.textContent = `Gizmo 大小已調整為 ${userGizmoScale.toFixed(2)}×。`;
+}
+
+let dragSnapshot = null;
+
+function renderOnce() {
+  renderPending = false;
+  if (!webglReady || !renderer || !scene || !activeCamera) return;
+  orbit.update();
+  renderer.render(scene, activeCamera);
+  drawOrientationGizmo();
+  renderCount += 1;
+}
+
+function requestRender() {
+  if (!webglReady || renderPending) return;
+  renderPending = true;
+  requestAnimationFrame(renderOnce);
+}
+
+function initWebGL() {
+  try {
+    scene = new THREE.Scene();
+    scene.background = new THREE.Color(0x10131a);
+
+    perspCam = new THREE.PerspectiveCamera(45, 16 / 10, 0.05, 150);
+    perspCam.position.set(2.0, 1.5, 2.2);
+    orthoCam = new THREE.OrthographicCamera(-2, 2, 1.5, -1.5, 0.05, 150);
+    orthoCam.position.copy(perspCam.position);
+    activeCamera = perspCam;
+
+    renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.outputColorSpace = THREE.SRGBColorSpace;
+    viewportEl.appendChild(renderer.domElement);
+
+    renderer.domElement.addEventListener("webglcontextlost", (e) => {
+      e.preventDefault();
+      viewerHint.textContent = "WebGL 繪圖內容已中斷 (context lost)，等待 GPU 恢復或請切換 6-View QC Sheet。";
+      console.warn("WebGL context lost");
+    });
+    renderer.domElement.addEventListener("webglcontextrestored", () => {
+      viewerHint.textContent = "WebGL 繪圖內容已恢復，重新繪製中。";
+      requestRender();
+    });
+
+    renderer.domElement.addEventListener("contextmenu", (e) => e.preventDefault());
+    renderer.domElement.addEventListener("mousedown", (e) => {
+      if (e.button === 2) {
+        rightMouseDown = true;
+        lastMouseX = e.clientX;
+        lastMouseY = e.clientY;
+      }
+    });
+
+    orbit = new OrbitControls(activeCamera, renderer.domElement);
+    orbit.enableDamping = true;
+    orbit.dampingFactor = 0.08;
+    orbit.target.set(0, 0.45, 0);
+    orbit.mouseButtons = {
+      LEFT: THREE.MOUSE.ROTATE,
+      MIDDLE: THREE.MOUSE.PAN,
+      RIGHT: null,
+    };
+    orbit.addEventListener("change", requestRender);
+
+    transformControls = new TransformControls(activeCamera, renderer.domElement);
+    gizmoHelper = transformControls.getHelper();
+    transformControls.visible = false;
+    transformControls.enabled = false;
+    enforceGizmoAlwaysOnTop();
+    applyGizmoSize();
+    scene.add(gizmoHelper);
+
+    transformControls.addEventListener("dragging-changed", (event) => {
+      orbit.enabled = !event.value;
+      if (event.value) {
+        dragSnapshot = captureTransform();
+      } else if (dragSnapshot) {
+        pushUndo(dragSnapshot);
+        dragSnapshot = null;
+        syncInspectorFromModel();
+        updateBoundsHelper();
+      }
+      requestRender();
+    });
+    transformControls.addEventListener("objectChange", () => {
+      syncInspectorFromModel();
+      updateBoundsHelper();
+      requestRender();
+    });
+    transformControls.addEventListener("change", requestRender);
+
+    scene.add(new THREE.HemisphereLight(0xffffff, 0x3b4252, 1.45));
+    const keyLight = new THREE.DirectionalLight(0xffffff, 1.65);
+    keyLight.position.set(3, 5, 4);
+    scene.add(keyLight);
+    const fillLight = new THREE.DirectionalLight(0x88b4ff, 0.85);
+    fillLight.position.set(-4, 2, -3);
+    scene.add(fillLight);
+
+    gridHelper = new THREE.GridHelper(8, 16, 0x3f4a63, 0x222836);
+    scene.add(gridHelper);
+    axesHelper = new THREE.AxesHelper(1.5);
+    scene.add(axesHelper);
+
+    modelRoot = new THREE.Group();
+    modelRoot.name = "ModelRoot";
+    scene.add(modelRoot);
+
+    loader = new GLTFLoader();
+    webglReady = true;
+    resizeViewer();
+    requestRender();
+  } catch (err) {
+    showWebglFallback(err);
+  }
+}
+
+window.__STUDIO_DEBUG__ = {
+  isWebGLReady: () => webglReady,
+  getWebGLError: () => webglErrorMsg,
+  getRenderCount: () => renderCount,
+  getGizmoScale: () => userGizmoScale,
+  getActiveTool: () => currentTool,
+  isGizmoDepthTestDisabled: () => {
+    if (!gizmoHelper) return false;
+    let checked = 0;
+    let allDisabled = true;
+    gizmoHelper.traverse((obj) => {
+      if (obj.material) {
+        const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+        for (const m of mats) {
+          checked += 1;
+          if (m.depthTest !== false) allDisabled = false;
+        }
+      }
+    });
+    return checked > 0 && allDisabled;
+  },
+};
+
+function captureTransform() {
+  return {
+    pos: modelRoot.position.clone(),
+    rot: modelRoot.rotation.clone(),
+    scale: modelRoot.scale.clone(),
+  };
+}
+
+function pushUndo(snap) {
+  undoStack.push(snap);
+  if (undoStack.length > 30) undoStack.shift();
+}
+
+function applyTransformSnap(snap) {
+  modelRoot.position.copy(snap.pos);
+  modelRoot.rotation.copy(snap.rot);
+  modelRoot.scale.copy(snap.scale);
+  syncInspectorFromModel();
+  updateBoundsHelper();
+}
+
+function undoTransform() {
+  if (!undoStack.length) return;
+  applyTransformSnap(undoStack.pop());
+  viewerHint.textContent = "已還原上一步變換 (Undo)。";
+}
+
+function syncInspectorFromModel() {
+  const r2d = 180 / Math.PI;
+  tfInputs.posX.value = modelRoot.position.x.toFixed(3);
+  tfInputs.posY.value = modelRoot.position.y.toFixed(3);
+  tfInputs.posZ.value = modelRoot.position.z.toFixed(3);
+  tfInputs.rotX.value = (modelRoot.rotation.x * r2d).toFixed(1);
+  tfInputs.rotY.value = (modelRoot.rotation.y * r2d).toFixed(1);
+  tfInputs.rotZ.value = (modelRoot.rotation.z * r2d).toFixed(1);
+  tfInputs.scaleX.value = modelRoot.scale.x.toFixed(3);
+  tfInputs.scaleY.value = modelRoot.scale.y.toFixed(3);
+  tfInputs.scaleZ.value = modelRoot.scale.z.toFixed(3);
+}
+
+for (const input of Object.values(tfInputs)) {
+  input.addEventListener("change", () => {
+    pushUndo(captureTransform());
+    const d2r = Math.PI / 180;
+    modelRoot.position.set(
+      parseFloat(tfInputs.posX.value) || 0,
+      parseFloat(tfInputs.posY.value) || 0,
+      parseFloat(tfInputs.posZ.value) || 0
+    );
+    modelRoot.rotation.set(
+      (parseFloat(tfInputs.rotX.value) || 0) * d2r,
+      (parseFloat(tfInputs.rotY.value) || 0) * d2r,
+      (parseFloat(tfInputs.rotZ.value) || 0) * d2r
+    );
+    modelRoot.scale.set(
+      Math.max(0.01, parseFloat(tfInputs.scaleX.value) || 1),
+      Math.max(0.01, parseFloat(tfInputs.scaleY.value) || 1),
+      Math.max(0.01, parseFloat(tfInputs.scaleZ.value) || 1)
+    );
+    updateBoundsHelper();
+  });
+}
+
+function updateBoundsHelper() {
+  if (boxHelper) {
+    scene.remove(boxHelper);
+    boxHelper.geometry?.dispose?.();
+    boxHelper = null;
+  }
+  if (!modelRoot.children.length) {
+    bboxLabel.textContent = "";
+    return;
+  }
+  const box = new THREE.Box3().setFromObject(modelRoot);
+  if (box.isEmpty()) return;
+  const size = new THREE.Vector3();
+  box.getSize(size);
+  bboxLabel.textContent = `${size.x.toFixed(2)}×${size.y.toFixed(2)}×${size.z.toFixed(2)}m`;
+  if (showBounds) {
+    boxHelper = new THREE.Box3Helper(box, 0x4c9aff);
+    scene.add(boxHelper);
+  }
+  requestRender();
+}
+
+function applyWireframe() {
+  if (!webglReady || !modelRoot) return;
+  modelRoot.traverse((obj) => {
+    if (obj.isMesh && obj.material) {
+      const mats = Array.isArray(obj.material) ? obj.material : [obj.material];
+      for (const m of mats) {
+        if ("wireframe" in m) m.wireframe = isWireframe;
+      }
+    }
+  });
+  document.getElementById("wireframeBtn").classList.toggle("active", isWireframe);
+  requestRender();
+}
+
+function setTool(tool) {
+  currentTool = tool;
+  for (const b of document.querySelectorAll("[data-tool]")) {
+    b.classList.toggle("active", b.dataset.tool === tool);
+  }
+  if (!webglReady || !transformControls || !modelRoot) return;
+  if (tool === "orbit" || !modelRoot.children.length) {
+    transformControls.detach();
+    transformControls.enabled = false;
+    transformControls.visible = false;
+  } else {
+    transformControls.setMode(tool);
+    transformControls.attach(modelRoot);
+    transformControls.enabled = true;
+    transformControls.visible = true;
+    enforceGizmoAlwaysOnTop();
+    applyGizmoSize();
+  }
+  viewportEl.dataset.activeTool = tool;
+  requestRender();
+}
+
+function toggleSpace() {
+  if (!webglReady || !transformControls) return;
+  isLocal = !isLocal;
+  transformControls.setSpace(isLocal ? "local" : "world");
+  const btn = document.getElementById("spaceBtn");
+  btn.textContent = isLocal ? "Local" : "World";
+  btn.classList.toggle("active", isLocal);
+}
+
+function toggleSnap() {
+  if (!webglReady || !transformControls) return;
+  isSnap = !isSnap;
+  transformControls.setTranslationSnap(isSnap ? 0.25 : null);
+  transformControls.setRotationSnap(isSnap ? THREE.MathUtils.degToRad(15) : null);
+  transformControls.setScaleSnap(isSnap ? 0.1 : null);
+  document.getElementById("snapBtn").classList.toggle("active", isSnap);
+}
+
+function resetTransform() {
+  pushUndo(captureTransform());
+  modelRoot.position.set(0, 0, 0);
+  modelRoot.rotation.set(0, 0, 0);
+  modelRoot.scale.set(1, 1, 1);
+  syncInspectorFromModel();
+  updateBoundsHelper();
+  viewerHint.textContent = "已重設物件變換 (Reset Transform)。";
+}
+
+function groundToZero() {
+  if (!modelRoot.children.length) return;
+  pushUndo(captureTransform());
+  const box = new THREE.Box3().setFromObject(modelRoot);
+  if (!box.isEmpty()) {
+    modelRoot.position.y -= box.min.y;
+    syncInspectorFromModel();
+    updateBoundsHelper();
+    viewerHint.textContent = "已將物件著地對齊 Y = 0。";
+  }
+}
+
+function focusModel() {
+  if (!webglReady || !modelRoot || !modelRoot.children.length) return;
+  const box = new THREE.Box3().setFromObject(modelRoot);
+  if (box.isEmpty()) return;
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+  const maxDim = Math.max(size.x, size.y, size.z, 0.35);
+  orbit.target.copy(center);
+  const dir = new THREE.Vector3().subVectors(activeCamera.position, orbit.target);
+  if (dir.lengthSq() < 1e-4) dir.set(1.4, 1.0, 1.6);
+  dir.normalize();
+  activeCamera.position.copy(center).addScaledVector(dir, maxDim * 2.1);
+  if (isOrtho) updateOrthoFrustum(maxDim * 1.4);
+  orbit.update();
+  requestRender();
+}
+
+function updateOrthoFrustum(halfHeight) {
+  const w = Math.max(viewportEl.clientWidth, 200);
+  const h = Math.max(viewportEl.clientHeight, 200);
+  const aspect = w / h;
+  orthoCam.left = -halfHeight * aspect;
+  orthoCam.right = halfHeight * aspect;
+  orthoCam.top = halfHeight;
+  orthoCam.bottom = -halfHeight;
+  orthoCam.updateProjectionMatrix();
+}
+
+function setCameraView(viewName) {
+  if (!webglReady || !modelRoot || !orbit || !activeCamera) return;
+  const box = modelRoot.children.length ? new THREE.Box3().setFromObject(modelRoot) : new THREE.Box3(new THREE.Vector3(-0.5, 0, -0.5), new THREE.Vector3(0.5, 1, 0.5));
+  const size = new THREE.Vector3();
+  const center = new THREE.Vector3();
+  box.getSize(size);
+  box.getCenter(center);
+  const dist = Math.max(size.x, size.y, size.z, 0.5) * 2.3;
+  const dirs = {
+    front: new THREE.Vector3(0, 0, 1),
+    back: new THREE.Vector3(0, 0, -1),
+    right: new THREE.Vector3(1, 0, 0),
+    left: new THREE.Vector3(-1, 0, 0),
+    top: new THREE.Vector3(0, 1, 0.001),
+    bottom: new THREE.Vector3(0, -1, 0.001),
+  };
+  const d = (dirs[viewName] || dirs.front).clone().normalize();
+  orbit.target.copy(center);
+  activeCamera.position.copy(center).addScaledVector(d, dist);
+  if (isOrtho) updateOrthoFrustum(dist * 0.55);
+  orbit.update();
+  viewerHint.textContent = `視角已切換至 ${viewName.toUpperCase()}。`;
+  requestRender();
+}
+
+function toggleCameraProjection() {
+  if (!webglReady || !activeCamera || !orbit || !transformControls) return;
+  const pos = activeCamera.position.clone();
+  const tgt = orbit.target.clone();
+  isOrtho = !isOrtho;
+  activeCamera = isOrtho ? orthoCam : perspCam;
+  activeCamera.position.copy(pos);
+  if (isOrtho) {
+    const dist = pos.distanceTo(tgt);
+    updateOrthoFrustum(Math.max(dist * 0.45, 0.5));
+  }
+  orbit.object = activeCamera;
+  orbit.target.copy(tgt);
+  orbit.update();
+  transformControls.camera = activeCamera;
+  const btn = document.getElementById("camModeBtn");
+  btn.textContent = isOrtho ? "Ortho" : "Persp";
+  btn.classList.toggle("active", isOrtho);
+  viewportEl.dataset.camMode = isOrtho ? "ortho" : "persp";
+  requestRender();
+}
+
+// --- Interactive XYZ Orientation Gizmo (2D Canvas synced to camera) ---
+function drawOrientationGizmo() {
+  const ctx = orientCtx;
+  const w = orientCanvas.width;
+  const h = orientCanvas.height;
+  const cx = w / 2;
+  const cy = h / 2;
+  const r = 36;
+  ctx.clearRect(0, 0, w, h);
+
+  const invQ = activeCamera.quaternion.clone().invert();
+  const axes = [
+    { name: "right", label: "+X", color: "#ff5c5c", vec: new THREE.Vector3(1, 0, 0) },
+    { name: "left", label: "-X", color: "#6b2a2a", vec: new THREE.Vector3(-1, 0, 0) },
+    { name: "top", label: "+Y", color: "#52d17a", vec: new THREE.Vector3(0, 1, 0) },
+    { name: "bottom", label: "-Y", color: "#275e38", vec: new THREE.Vector3(0, -1, 0) },
+    { name: "front", label: "+Z", color: "#4c9aff", vec: new THREE.Vector3(0, 0, 1) },
+    { name: "back", label: "-Z", color: "#244775", vec: new THREE.Vector3(0, 0, -1) },
+  ].map((a) => {
+    const p = a.vec.clone().applyQuaternion(invQ);
+    return { ...a, x: cx + p.x * r, y: cy - p.y * r, z: p.z };
+  });
+
+  axes.sort((a, b) => a.z - b.z);
+  axisHitTargets = axes;
+
+  for (const a of axes) {
+    ctx.beginPath();
+    ctx.moveTo(cx, cy);
+    ctx.lineTo(a.x, a.y);
+    ctx.strokeStyle = a.color;
+    ctx.lineWidth = a.label.startsWith("+") ? 2.5 : 1.5;
+    ctx.stroke();
+
+    ctx.beginPath();
+    const radius = a.label.startsWith("+") ? 10 : 7;
+    ctx.arc(a.x, a.y, radius, 0, Math.PI * 2);
+    ctx.fillStyle = a.color;
+    ctx.fill();
+
+    if (a.label.startsWith("+")) {
+      ctx.fillStyle = "#0b0f17";
+      ctx.font = "bold 9px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+      ctx.fillText(a.label[1], a.x, a.y + 0.5);
+    }
+  }
+}
+
+orientCanvas.addEventListener("click", (e) => {
+  const rect = orientCanvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  let best = null;
+  let bestD = 15;
+  for (const a of axisHitTargets) {
+    const d = Math.hypot(mx - a.x, my - a.y);
+    if (d < bestD) {
+      bestD = d;
+      best = a;
+    }
+  }
+  if (best) setCameraView(best.name);
+});
+
+// --- Right-Click Fly Mode (Unity Style) ---
+window.addEventListener("mouseup", (e) => {
+  if (e.button === 2) rightMouseDown = false;
+});
+window.addEventListener("mousemove", (e) => {
+  if (!rightMouseDown || !webglReady || !orbit || !activeCamera) return;
+  const dx = e.clientX - lastMouseX;
+  const dy = e.clientY - lastMouseY;
+  lastMouseX = e.clientX;
+  lastMouseY = e.clientY;
+  const yaw = -dx * 0.004;
+  const pitch = -dy * 0.004;
+  const offset = new THREE.Vector3().subVectors(orbit.target, activeCamera.position);
+  offset.applyAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+  const right = new THREE.Vector3().crossVectors(offset, new THREE.Vector3(0, 1, 0)).normalize();
+  offset.applyAxisAngle(right, pitch);
+  orbit.target.copy(activeCamera.position).add(offset);
+  requestRender();
+});
+
+function ensureFlyLoop() {
+  if (flyRafId !== null) return;
+  let lastFly = performance.now();
+  const tick = (now) => {
+    if (!rightMouseDown || flyKeys.size === 0) {
+      flyRafId = null;
+      return;
+    }
+    const dt = Math.min((now - lastFly) / 1000, 0.1);
+    lastFly = now;
+    const speed = 2.6 * dt;
+    const fwd = new THREE.Vector3().subVectors(orbit.target, activeCamera.position).normalize();
+    const right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+    const up = new THREE.Vector3(0, 1, 0);
+    const move = new THREE.Vector3();
+    if (flyKeys.has("w")) move.addScaledVector(fwd, speed);
+    if (flyKeys.has("s")) move.addScaledVector(fwd, -speed);
+    if (flyKeys.has("d")) move.addScaledVector(right, speed);
+    if (flyKeys.has("a")) move.addScaledVector(right, -speed);
+    if (flyKeys.has("e")) move.addScaledVector(up, speed);
+    if (flyKeys.has("q")) move.addScaledVector(up, -speed);
+    activeCamera.position.add(move);
+    orbit.target.add(move);
+    renderOnce();
+    flyRafId = requestAnimationFrame(tick);
+  };
+  flyRafId = requestAnimationFrame(tick);
+}
+
+// --- Toolbar Events ---
+for (const b of document.querySelectorAll("[data-tool]")) {
+  b.addEventListener("click", () => setTool(b.dataset.tool));
+}
+document.getElementById("spaceBtn").addEventListener("click", toggleSpace);
+document.getElementById("snapBtn").addEventListener("click", toggleSnap);
+document.getElementById("wireframeBtn").addEventListener("click", () => { isWireframe = !isWireframe; applyWireframe(); });
+document.getElementById("gridBtn").addEventListener("click", (e) => {
+  if (!webglReady || !gridHelper) return;
+  gridHelper.visible = !gridHelper.visible;
+  e.currentTarget.classList.toggle("active", gridHelper.visible);
+  requestRender();
+});
+document.getElementById("axesBtn").addEventListener("click", (e) => {
+  if (!webglReady || !axesHelper) return;
+  axesHelper.visible = !axesHelper.visible;
+  e.currentTarget.classList.toggle("active", axesHelper.visible);
+  requestRender();
+});
+document.getElementById("boundsBtn").addEventListener("click", (e) => {
+  showBounds = !showBounds;
+  e.currentTarget.classList.toggle("active", showBounds);
+  updateBoundsHelper();
+});
+document.getElementById("camModeBtn").addEventListener("click", toggleCameraProjection);
+document.getElementById("focusBtn").addEventListener("click", focusModel);
+document.getElementById("resetTfBtn").addEventListener("click", resetTransform);
+document.getElementById("groundBtn").addEventListener("click", groundToZero);
+document.getElementById("gizmoMinusBtn").addEventListener("click", () => adjustGizmoScale(-0.2));
+document.getElementById("gizmoPlusBtn").addEventListener("click", () => adjustGizmoScale(0.2));
+
+// --- Keyboard Shortcuts (disabled when typing in form fields) ---
+window.addEventListener("keydown", (e) => {
+  if (isInputFocused()) return;
+  const k = e.key.toLowerCase();
+  if (rightMouseDown && ["w", "a", "s", "d", "q", "e"].includes(k)) {
+    flyKeys.add(k);
+    ensureFlyLoop();
+    return;
+  }
+  if ((e.ctrlKey || e.metaKey) && k === "z") {
+    e.preventDefault();
+    undoTransform();
+    return;
+  }
+  if (e.ctrlKey && e.key === "1") {
+    e.preventDefault();
+    setCameraView("back");
+    return;
+  }
+  if (k === "q") setTool("orbit");
+  else if (k === "w" || k === "g") setTool("translate");
+  else if (k === "e") setTool("rotate");
+  else if (k === "r" || k === "s") setTool("scale");
+  else if (k === "x") toggleSpace();
+  else if (k === "z") { isWireframe = !isWireframe; applyWireframe(); }
+  else if (k === "f") focusModel();
+  else if (e.key === "-") adjustGizmoScale(-0.2);
+  else if (e.key === "=" || e.key === "+") adjustGizmoScale(0.2);
+  else if (e.key === "1") setCameraView("front");
+  else if (e.key === "3") setCameraView("right");
+  else if (e.key === "7") setCameraView("top");
+  else if (e.key === "5") toggleCameraProjection();
+});
+window.addEventListener("keyup", (e) => flyKeys.delete(e.key.toLowerCase()));
+
+// --- Resize (On-Demand Rendering: no idle 60fps loop!) ---
+function resizeViewer() {
+  if (!webglReady || !renderer || !perspCam) return;
+  const w = Math.max(viewportEl.clientWidth, 200);
+  const h = Math.max(viewportEl.clientHeight, 200);
+  perspCam.aspect = w / h;
+  perspCam.updateProjectionMatrix();
+  if (isOrtho) updateOrthoFrustum(orbit.target.distanceTo(activeCamera.position) * 0.45);
+  renderer.setSize(w, h, false);
+  requestRender();
+}
+window.addEventListener("resize", resizeViewer);
+
+// --- GLB Loading ---
+function loadGlb(url, label, previewNote = "") {
+  if (!webglReady || !loader || !modelRoot) return;
+  if (!url || url === loadedUrl) return;
+  loadedUrl = url;
+  viewerHint.textContent = previewNote ? `載入中：${label}（${previewNote}）…` : `載入中：${label} …`;
+  loader.load(
+    url,
+    (gltf) => {
+      transformControls.detach();
+      while (modelRoot.children.length > 0) {
+        modelRoot.remove(modelRoot.children[0]);
+      }
+      modelRoot.position.set(0, 0, 0);
+      modelRoot.rotation.set(0, 0, 0);
+      modelRoot.scale.set(1, 1, 1);
+
+      const root = gltf.scene;
+      const box = new THREE.Box3().setFromObject(root);
+      const size = new THREE.Vector3();
+      const center = new THREE.Vector3();
+      box.getSize(size);
+      box.getCenter(center);
+
+      // Center XZ and ground Y=0 inside modelRoot
+      root.position.x -= center.x;
+      root.position.z -= center.z;
+      root.position.y -= box.min.y;
+      modelRoot.add(root);
+
+      const diag = size.length() || 1.0;
+      autoGizmoBase = Math.max(0.85, Math.min(1.6, diag * 0.55));
+      enforceGizmoAlwaysOnTop();
+      applyGizmoSize();
+
+      undoStack = [];
+      applyWireframe();
+      syncInspectorFromModel();
+      updateBoundsHelper();
+      focusModel();
+      if (currentTool !== "orbit") {
+        transformControls.setMode(currentTool);
+        transformControls.attach(modelRoot);
+        transformControls.enabled = true;
+        transformControls.visible = true;
+        enforceGizmoAlwaysOnTop();
+      }
+      const noteSuffix = previewNote ? ` ｜ ${previewNote}` : "";
+      viewerHint.textContent = `已載入 ${label}（${size.x.toFixed(2)} × ${size.y.toFixed(2)} × ${size.z.toFixed(2)} m）${noteSuffix}`;
+      requestRender();
+    },
+    undefined,
+    (err) => {
+      viewerHint.textContent = `GLB 載入失敗：${err?.message || err}`;
+      console.error("GLTFLoader error:", err);
+    }
+  );
+}
+
+// --- Tabs & Filters ---
+for (const btn of document.querySelectorAll(".tab")) {
+  btn.addEventListener("click", () => {
+    for (const b of document.querySelectorAll(".tab")) b.classList.remove("active");
+    for (const c of document.querySelectorAll(".tab-content")) c.classList.remove("active");
+    btn.classList.add("active");
+    document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
+    if (btn.dataset.tab === "preview") resizeViewer();
+  });
+}
+
+for (const fb of document.querySelectorAll(".filter-btn")) {
+  fb.addEventListener("click", () => {
+    jobFilter = fb.dataset.filter;
+    for (const b of document.querySelectorAll(".filter-btn")) b.classList.toggle("active", b === fb);
+    renderJobList();
+  });
+}
+
+// --- Health Check ---
+async function refreshHealth() {
+  try {
+    const res = await fetch("/api/health");
+    const data = await res.json();
+    const leaseOk = data.gpu_lease?.available ? "gpu-lease 連線正常" : "gpu-lease 不可用";
+    healthBar.textContent = `Engine: ${data.engines.length} ｜ 並發上限: ${data.max_concurrent_heavy_stages} ｜ ${leaseOk}`;
+  } catch {
+    healthBar.textContent = "健康檢查失敗";
+  }
+}
+
+// --- Details Panel ---
+function renderDetails(job) {
+  activeAssetLabel.textContent = `${job.asset_id} (${job.status})`;
+  variantBar.innerHTML = "";
+  for (const v of job.glb_variants || []) {
+    const b = document.createElement("button");
+    b.className = "btn small";
+    b.textContent = v.name;
+    b.addEventListener("click", () => loadGlb(v.url, `${job.asset_id}/${v.name}`));
+    variantBar.appendChild(b);
+  }
+
+  if (job.qc_sheet_url) {
+    qcSheetWrap.innerHTML = `<img src="${job.qc_sheet_url}" alt="6-View QC Sheet" />`;
+  } else {
+    qcSheetWrap.innerHTML = `<p class="hint">此資產尚無 Tier-2 六視角診斷拼圖。</p>`;
+  }
+
+  const t1 = job.tier1_summary;
+  if (t1) {
+    const rows = (t1.gates || [])
+      .map((g) => `<div class="gate-row"><span>${g.id}</span><span class="badge ${g.status}">${g.status}</span></div>`)
+      .join("");
+    tier1Details.innerHTML = `
+      <div>結果：<strong>${t1.passed ? "PASS" : "FAIL"}</strong> ｜ 三角面：${t1.total_tris ?? "-"} ｜ 殼體：${t1.disconnected_shells ?? "-"} ｜ min_z：${t1.min_z ?? "-"}</div>
+      <div style="margin-top:6px">${rows}</div>
+    `;
+  } else {
+    tier1Details.textContent = "尚無 Tier-1 報告";
+  }
+
+  const t2 = job.tier2_summary;
+  if (t2) {
+    const v = t2.verdict || {};
+    const rows = Object.entries(v)
+      .filter(([, val]) => typeof val === "boolean")
+      .map(([k, val]) => `<div class="gate-row"><span>${k}</span><span class="badge ${val ? "PASS" : "FAIL"}">${val ? "TRUE" : "FALSE"}</span></div>`)
+      .join("");
+    tier2Details.innerHTML = `
+      <div>結果：<strong>${t2.overall_pass ? "PASS" : "FAIL"}</strong> ｜ 模型：${t2.model || "-"} ｜ 信心：${v.confidence ?? "-"}</div>
+      <div style="margin-top:6px">${rows}</div>
+    `;
+  } else {
+    tier2Details.textContent = "尚無 Tier-2 VLM 報告";
+  }
+}
+
+function selectJob(job) {
+  selectedJobId = job.job_id;
+  renderDetails(job);
+  if (job.preview_glb_url) loadGlb(job.preview_glb_url, `${job.asset_id}/${job.preview_glb_name}`, job.preview_note || "");
+  for (const el of jobListEl.querySelectorAll(".job-card")) {
+    el.classList.toggle("selected", el.dataset.jobId === selectedJobId);
+  }
+}
+
+function renderJobList() {
+  jobListEl.innerHTML = "";
+  const list = jobFilter === "published" ? jobsCache.filter((j) => j.status === "PUBLISHED") : jobsCache;
+  for (const job of list) {
+    const card = document.createElement("div");
+    card.className = "job-card" + (job.job_id === selectedJobId ? " selected" : "");
+    card.dataset.jobId = job.job_id;
+
+    const tris = job.tier1_summary?.total_tris ?? job.engine_stats?.shape_faces ?? "-";
+    const parts = job.engine_stats?.parts ? ` ｜ 分件: ${job.engine_stats.parts}` : "";
+    card.innerHTML = `
+      <div class="job-top">
+        <span class="job-title">${job.asset_id}</span>
+        <span class="badge ${job.status}">${job.status}</span>
+      </div>
+      <div class="job-meta">${job.category} ｜ ${job.profile || "commercial_clean"} ｜ 面數: ${tris}${parts}</div>
+      <div class="job-actions"></div>
+    `;
+
+    const actions = card.querySelector(".job-actions");
+    if (job.download_glb_url) {
+      const dl = document.createElement("a");
+      dl.className = "btn small";
+      dl.href = job.download_glb_url;
+      dl.download = `${job.asset_id}.glb`;
+      dl.textContent = "Download GLB";
+      dl.addEventListener("click", (e) => e.stopPropagation());
+      actions.appendChild(dl);
+    }
+
+    if (job.status === "FAILED" || job.status === "QUARANTINE") {
+      const retryBtn = document.createElement("button");
+      retryBtn.className = "btn small";
+      retryBtn.textContent = "Retry";
+      retryBtn.addEventListener("click", async (e) => {
+        e.stopPropagation();
+        await fetch(`/api/jobs/${encodeURIComponent(job.job_id)}/retry`, { method: "POST" });
+        refreshJobs();
+      });
+      actions.appendChild(retryBtn);
+    }
+
+    if (job.preview_glb_name) {
+      for (const eng of ["godot", "unity", "threejs"]) {
+        const expBtn = document.createElement("button");
+        expBtn.className = "btn small";
+        expBtn.textContent = `Export ${eng}`;
+        expBtn.addEventListener("click", async (e) => {
+          e.stopPropagation();
+          const r = await fetch(`/api/jobs/${encodeURIComponent(job.job_id)}/export`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ engine: eng }),
+          });
+          const j = await r.json();
+          viewerHint.textContent = r.ok ? `已匯出至 ${j.destination_path}` : `匯出失敗：${j.detail || r.status}`;
+        });
+        actions.appendChild(expBtn);
+      }
+    }
+
+    card.addEventListener("click", () => selectJob(job));
+    jobListEl.appendChild(card);
+  }
+}
+
+async function refreshJobs() {
+  try {
+    const res = await fetch("/api/jobs");
+    const data = await res.json();
+    jobsCache = data.jobs || [];
+    renderJobList();
+
+    if (!selectedJobId) {
+      const firstGlb = jobsCache.find((j) => j.status === "PUBLISHED" && j.preview_glb_url) || jobsCache.find((j) => j.preview_glb_url);
+      if (firstGlb) selectJob(firstGlb);
+    } else {
+      const cur = jobsCache.find((j) => j.job_id === selectedJobId);
+      if (cur) renderDetails(cur);
+    }
+  } catch (e) {
+    console.error("Failed to refresh jobs:", e);
+  }
+}
+
+document.getElementById("refreshBtn").addEventListener("click", refreshJobs);
+
+// --- File Upload Thumbnails ---
+function renderThumbs(files) {
+  thumbsEl.innerHTML = "";
+  for (const f of files) {
+    const img = document.createElement("img");
+    img.src = URL.createObjectURL(f);
+    img.title = f.name;
+    thumbsEl.appendChild(img);
+  }
+}
+refInput.addEventListener("change", () => renderThumbs(refInput.files));
+dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
+dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
+dropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  dropzone.classList.remove("dragover");
+  if (e.dataTransfer?.files?.length) {
+    refInput.files = e.dataTransfer.files;
+    renderThumbs(refInput.files);
+  }
+});
+
+// --- Submit Job ---
+jobForm.addEventListener("submit", async (e) => {
+  e.preventDefault();
+  formStatus.className = "status-msg";
+  formStatus.textContent = "送出任務中…";
+  const fd = new FormData(jobForm);
+  for (const name of ["part_split", "enable_rigging", "mock_vlm", "dry_run_gen"]) {
+    fd.set(name, jobForm.elements[name].checked ? "true" : "false");
+  }
+  try {
+    const res = await fetch("/api/jobs", { method: "POST", body: fd });
+    const data = await res.json();
+    if (!res.ok) {
+      formStatus.className = "status-msg err";
+      formStatus.textContent = `錯誤：${data.detail || res.status}`;
+      return;
+    }
+    formStatus.className = "status-msg ok";
+    formStatus.textContent = `已建立任務：${data.job_id}（${data.status}）`;
+    selectedJobId = data.job_id;
+    refreshJobs();
+  } catch (err) {
+    formStatus.className = "status-msg err";
+    formStatus.textContent = `送出失敗：${err}`;
+  }
+});
+
+// Init: API & UI FIRST (never blocked by WebGL errors!)
+refreshHealth();
+refreshJobs();
+setInterval(refreshJobs, 5000);
+initWebGL();
+if (webglReady) setTool("orbit");

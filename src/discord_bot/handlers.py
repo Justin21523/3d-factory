@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""Pure-Python Discord Bot command handlers & strict whitelist guard (P2-5B).
+
+All handlers are unit-testable without discord.py or network access.
+Security contracts:
+  - Bot accounts are ALWAYS silently ignored.
+  - Only Discord User IDs listed in DISCORD_ALLOWED_USER_IDS are allowed.
+  - All RTX 5080 generation delegates through dag_orchestrator.py (gpu-lease enforced).
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import subprocess
+import uuid
+from typing import Any
+
+from src.asset_factory.dag_orchestrator import (
+    DEFAULT_ARTIFACTS_ROOT,
+    run_asset_dag,
+    submit_asset_job,
+)
+from src.mcp_servers.game_server import import_engine_asset
+
+GPU_LEASE_BIN = os.environ.get("GPU_LEASE_BIN", "/home/justin/.local/bin/gpu-lease")
+
+
+def _safe_slug(value: str) -> str:
+    clean = re.sub(r"[^A-Za-z0-9_-]+", "_", value.strip()).strip("_")
+    return clean[:48] or f"asset_{uuid.uuid4().hex[:6]}"
+
+
+def parse_allowed_user_ids(raw: str | None = None) -> frozenset[int]:
+    """Parse comma-separated numeric Discord User IDs from arg or DISCORD_ALLOWED_USER_IDS."""
+    src = raw if raw is not None else os.environ.get("DISCORD_ALLOWED_USER_IDS", "")
+    ids: set[int] = set()
+    for part in str(src).split(","):
+        tok = part.strip()
+        if tok.isdigit():
+            ids.add(int(tok))
+    return frozenset(ids)
+
+
+def is_authorized(
+    user_id: int | str,
+    *,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+) -> bool:
+    """Return True only if caller is a human user inside the configured whitelist."""
+    if is_bot:
+        return False
+    wl = allowed_ids if allowed_ids is not None else parse_allowed_user_ids()
+    if not wl:
+        return False
+    try:
+        uid = int(user_id)
+    except (TypeError, ValueError):
+        return False
+    return uid in wl
+
+
+def _read_json(path: str) -> dict[str, Any] | None:
+    if not os.path.isfile(path):
+        return None
+    try:
+        with open(path, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return None
+
+
+def _scan_jobs(artifacts_root: str) -> list[dict[str, Any]]:
+    root = os.path.abspath(artifacts_root)
+    records: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
+    pub_assets: set[str] = set()
+
+    pub_root = os.path.join(root, "published")
+    if os.path.isdir(pub_root):
+        for cat in sorted(os.listdir(pub_root)):
+            cdir = os.path.join(pub_root, cat)
+            if not os.path.isdir(cdir):
+                continue
+            for aid in sorted(os.listdir(cdir)):
+                adir = os.path.join(cdir, aid)
+                if not os.path.isdir(adir):
+                    continue
+                st = _read_json(os.path.join(adir, "job_state.json")) or {
+                    "job_id": aid,
+                    "asset_id": aid,
+                    "category": cat,
+                    "profile": "personal_unrestricted",
+                    "updated_at": "",
+                }
+                st["status"] = "PUBLISHED"
+                st["published_dir"] = adir
+                st["base_dir"] = adir
+                seen_ids.add(str(st.get("job_id") or aid))
+                pub_assets.add(str(st.get("asset_id") or aid))
+                records.append(st)
+
+    stg_root = os.path.join(root, "staging")
+    if os.path.isdir(stg_root):
+        for jid in sorted(os.listdir(stg_root), reverse=True):
+            if jid in seen_ids:
+                continue
+            sdir = os.path.join(stg_root, jid)
+            st = _read_json(os.path.join(sdir, "job_state.json"))
+            if not st:
+                continue
+            if st.get("asset_id") in pub_assets and st.get("status") in ("RUNNING", "QUEUED", "PUBLISHED"):
+                continue
+            st["base_dir"] = sdir
+            seen_ids.add(jid)
+            records.append(st)
+
+    return records
+
+
+def _gpu_lease_brief() -> str:
+    if not os.path.isfile(GPU_LEASE_BIN):
+        return "gpu-lease unavailable"
+    try:
+        proc = subprocess.run([GPU_LEASE_BIN, "status"], capture_output=True, text=True, timeout=5)
+        lines = [ln.strip() for ln in (proc.stdout or proc.stderr).splitlines() if ln.strip()]
+        return " | ".join(lines[:3])[:400]
+    except Exception as exc:
+        return f"gpu-lease error: {exc}"
+
+
+def _deny_response() -> dict[str, Any]:
+    return {"ok": False, "authorized": False, "ignored": True, "error": "unauthorized"}
+
+
+def handle_gen3d(
+    *,
+    user_id: int | str,
+    prompt: str,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    asset_id: str = "",
+    reference_images: list[str] | None = None,
+    category: str = "prop",
+    profile: str = "personal_unrestricted",
+    part_split: bool = False,
+    enable_rigging: bool = False,
+    mock_vlm: bool = False,
+    dry_run_gen: bool = False,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+    auto_run: bool = False,
+) -> dict[str, Any]:
+    """Queue a multimodal 3D generation job through dag_orchestrator."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    if not (prompt and prompt.strip()) and not reference_images:
+        return {"ok": False, "authorized": True, "error": "prompt or reference_images is required"}
+
+    slug = _safe_slug(asset_id or prompt[:24] or "discord_asset")
+    state = submit_asset_job(
+        asset_id=slug,
+        category=category,
+        profile=profile,
+        prompt=prompt.strip(),
+        reference_images=reference_images or None,
+        part_split=bool(part_split),
+        enable_rigging=bool(enable_rigging),
+        mock_vlm=bool(mock_vlm),
+        dry_run_gen=bool(dry_run_gen),
+        artifacts_root=artifacts_root,
+        auto_run=False,
+    )
+    if auto_run:
+        state = run_asset_dag(state["job_id"], artifacts_root=artifacts_root)
+    return {
+        "ok": True,
+        "authorized": True,
+        "job_id": state["job_id"],
+        "asset_id": state["asset_id"],
+        "status": state["status"],
+        "profile": state["profile"],
+        "category": state["category"],
+        "state": state,
+    }
+
+
+def handle_status(
+    *,
+    user_id: int | str,
+    job_id: str | None = None,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+    limit: int = 5,
+) -> dict[str, Any]:
+    """Return latest N jobs + gpu-lease brief, or detailed state for a specific job_id."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    jobs = _scan_jobs(artifacts_root)
+    if job_id:
+        for rec in jobs:
+            if rec.get("job_id") == job_id or rec.get("asset_id") == job_id:
+                bdir = rec.get("base_dir", "")
+                t1 = _read_json(os.path.join(bdir, "tier1_qc_report.json"))
+                t2 = _read_json(os.path.join(bdir, "tier2_vlm_audit.json"))
+                return {
+                    "ok": True,
+                    "authorized": True,
+                    "job": rec,
+                    "tier1_passed": t1.get("passed") if t1 else None,
+                    "tier1_tris": (t1.get("metrics") or {}).get("total_tris") if t1 else None,
+                    "tier2_passed": t2.get("overall_pass") if t2 else None,
+                }
+        return {"ok": False, "authorized": True, "error": f"job not found: {job_id}"}
+
+    return {
+        "ok": True,
+        "authorized": True,
+        "count": len(jobs),
+        "jobs": [
+            {
+                "job_id": j.get("job_id"),
+                "asset_id": j.get("asset_id"),
+                "category": j.get("category"),
+                "status": j.get("status"),
+                "profile": j.get("profile"),
+            }
+            for j in jobs[: max(1, int(limit))]
+        ],
+        "gpu_lease": _gpu_lease_brief(),
+    }
+
+
+def handle_qc(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Return Tier-1 9-gate summary, Tier-2 VLM verdict, and 6-view sheet path for an asset."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    for rec in _scan_jobs(artifacts_root):
+        if rec.get("asset_id") == asset_id or rec.get("job_id") == asset_id:
+            bdir = rec.get("base_dir", "")
+            t1 = _read_json(os.path.join(bdir, "tier1_qc_report.json"))
+            t2 = _read_json(os.path.join(bdir, "tier2_vlm_audit.json"))
+            sheet = os.path.join(bdir, "qc_sheet.jpg")
+            manifest = os.path.join(bdir, "asset_manifest.json")
+            return {
+                "ok": True,
+                "authorized": True,
+                "asset_id": rec.get("asset_id"),
+                "status": rec.get("status"),
+                "base_dir": bdir,
+                "qc_sheet_path": sheet if os.path.isfile(sheet) else None,
+                "manifest_path": manifest if os.path.isfile(manifest) else None,
+                "tier1": (
+                    {
+                        "passed": bool(t1.get("passed")),
+                        "total_tris": (t1.get("metrics") or {}).get("total_tris"),
+                        "gates": [{"id": g.get("id"), "status": g.get("status")} for g in (t1.get("gates") or [])],
+                    }
+                    if t1
+                    else None
+                ),
+                "tier2": (
+                    {
+                        "overall_pass": bool(t2.get("overall_pass")),
+                        "model": t2.get("model"),
+                        "verdict": t2.get("verdict"),
+                    }
+                    if t2
+                    else None
+                ),
+            }
+    return {"ok": False, "authorized": True, "error": f"asset not found: {asset_id}"}
+
+
+def handle_export(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    engine: str,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+    dest_root: str | None = None,
+) -> dict[str, Any]:
+    """Export a published asset GLB to godot / unity / threejs using game_server.import_engine_asset."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    rec = None
+    for item in _scan_jobs(artifacts_root):
+        if item.get("asset_id") == asset_id or item.get("job_id") == asset_id:
+            rec = item
+            break
+    if rec is None:
+        return {"ok": False, "authorized": True, "error": f"asset not found: {asset_id}"}
+
+    bdir = rec.get("base_dir", "")
+    src_glb = next(
+        (
+            os.path.join(bdir, name)
+            for name in ("asset_master.glb", "parts_scene.glb", "asset_parts_raw.glb", "generated_raw.glb")
+            if os.path.isfile(os.path.join(bdir, name))
+        ),
+        None,
+    )
+    if not src_glb:
+        return {"ok": False, "authorized": True, "error": f"no GLB found for asset: {asset_id}"}
+
+    out_root = dest_root or os.path.join(os.path.abspath(artifacts_root), "exports")
+    dest_dir = os.path.join(out_root, engine.lower().strip(), _safe_slug(rec.get("asset_id") or asset_id))
+    try:
+        res = import_engine_asset(asset_path=src_glb, engine=engine, dest_dir=dest_dir)
+    except Exception as exc:
+        return {"ok": False, "authorized": True, "error": str(exc)}
+    return {"ok": True, "authorized": True, **res}

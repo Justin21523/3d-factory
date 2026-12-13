@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-13（P2-4B SkinTokens 綁骨接線、跨引擎動作重定向與 PartCrafter 真實分件實測結案）  
-- **目前階段**：**P2-1 ～ P2-4B 完成（全專案 66 項測試：65 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-13（P2-5A-fix WebGL 解耦防快取＋P2-5B Discord Bot 與 Hermes 委派介面結案）  
+- **目前階段**：**P2-1 ～ P2-5B 完成（全專案 77 項測試：76 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -39,7 +39,27 @@
   - 已接線進 `dag_orchestrator.py`（`enable_rigging`）與 `src/mcp_servers/create_server.py`（`submit_asset_job` 支援 `prompt`／`reference_images`／`enable_rigging`／`part_split`）。
   - 真實 RTX 5080 `partcrafter` 分件實測（`artifacts/published/prop/iron_chest_partcrafter/`）：`--class BATCH --no-paint`（tag `3d-factory:iron_chest_pc:gen`），耗時 `105.81s`、峰值 VRAM **`5,493 MiB`**、產出 **8/8 獨立子網格**（`parts_scene.glb`，總計 **1,089,678 面**，無騰訊貼圖污染）。
   - 新增 `tests/test_rigging_and_retarget.py`（4/4 通過，含 Blender 4.5 無頭重定向並通過 Tier-1 `G7_skin_weight_integrity: PASS`），全專案 **66 項測試（65 ok / 1 skipped `VLM_QC_LIVE=1`）**。
-- **下一步**：檢閱 `git status` 與已發佈資產後統一本地提交，並進入 P2-5 App / Discord Bot 整合。
+- **P2-5A（2026-12-13，3D Factory 本機 Web App 互動工作台）**：
+  - 後端：`src/web_app/server.py`＋啟動腳本 `scripts/run_3d_factory_app.sh`（嚴格綁定 `127.0.0.1:8790`、非同步背景執行緒呼叫 `dag_orchestrator`、`/vendor/` 唯讀掛載本機 Three.js `0.187.0` 離線套件、`/api/assets/{path}` 嚴格防 Path Traversal、`POST /api/jobs/{id}/export` 串接 `game_server.import_engine_asset`）。
+  - 前端：`src/web_app/static/{index.html,styles.css,app.js}`（三欄工作室介面、多圖拖曳上傳縮圖、離線 Three.js `GLTFLoader` + `OrbitControls` 旋轉檢視、6 視角 QC 拼圖與 Tier-1/Tier-2 審查分頁、英文按鈕標籤＋繁中說明提示、零外部 CDN）。
+  - `tests/test_web_app.py`（5/5 通過，含 FastAPI API、授權攔截、路徑穿越防護與 Playwright 無頭瀏覽器煙霧測試：零外部請求、零 `console.error`、零 `pageerror`、成功載入 `iron_chest_smoke/asset_master.glb`），全專案 **71 項測試（70 ok / 1 skipped `VLM_QC_LIVE=1`）**。
+- **P2-5A-v2（2026-12-13，Blender／Unity 級 3D 視口操控與清單去重升級）**：
+  - 視口升級：掛載離線 Three.js `0.187.0` `TransformControls`（`getHelper()`、`Q/W/E/R` 工具、拖曳自動暫停 `OrbitControls`、`World/Local`、`Snap 0.25m/15°/0.1`）、右上角互動式 XYZ 方向球（點擊軸端點切換 `Front/Back/Right/Left/Top/Bottom`）、`5` 切換 `Persp/Ortho`、`Z` 線框、`F` 對焦、Unity 風格右鍵 + `WASD/QE` 漫遊、左下角可編輯 `Pos/Rot/Scale` 數值檢視器與包圍盒尺寸、`Ctrl+Z` 還原、`Reset Transform` 與 `Ground to Y=0`。
+  - 清單去重修正：`server.py` 排除已發佈 `asset_id` 對應之舊 `staging/` `RUNNING`/`QUEUED` 重複紀錄；右側新增 `Published` / `All Jobs` 篩選分頁。
+  - Playwright 測試（`tests/test_web_app.py` 5/5 通過，全專案 **71 項測試：70 ok / 1 skipped `VLM_QC_LIVE=1`**）：零外部請求、零 `console.error`、零 `pageerror`，並通過 `W/E/R/Z/5/1/F` 快捷鍵、`Ground to Y=0` 與 `Reset Transform` 實測。
+- **P2-5A-v3（2026-12-13，根治百萬面 WebGL Graphics Reset＋置頂 Gizmo＋`personal_unrestricted` 模式）**：
+  - **真正根因**：`dag_orchestrator._move_to_published()` 先複製舊 `job_state.json`（仍標記 `RUNNING`）才寫入 `PUBLISHED` 到 `staging/`，導致 `Published` 篩選過濾掉低面數 `iron_chest_smoke`，只剩 1,089,678 面的 `iron_chest_partcrafter` 被自動載入 60fps 渲染而觸發 KDE graphics reset。已雙重修復 `dag_orchestrator.py` 與 `server.py`，並保證低面數 `asset_master.glb` 永遠優先排序。
+  - **WebGL 防護**：新增 `GET /api/jobs/{id}/preview_glb` 無頭 Blender 4.5 降面快取（`preview_lod.glb ≤ 50k` 面，原檔下載／匯出不變）；前端改為**按需渲染（On-Demand Rendering）**、`pixelRatio <= 1.5` 與 `webglcontextlost`/`webglcontextrestored` 狀態處理。
+  - **等比置頂 Gizmo**：遍歷 `transformControls.getHelper()` 強制 `depthTest=false`、`depthWrite=false`、`renderOrder=999`，預設比例放大至 `1.45×`，並新增 `Gizmo -` / `Gizmo +`（快捷鍵 `-` / `=`）。
+  - **`personal_unrestricted` 模式**：於 `manifest.py`、`dispatcher.py`、`server.py`、`index.html` 新增並設為 Web App 預設（放行全模型與 `partcrafter` 貼圖，仍如實記錄授權；`commercial_clean` 依舊嚴格阻擋非商用元件）。
+  - 驗證：`test_web_app.py` **5/5 通過（1.631s，含 Gizmo `depthTest===false`、`-`/`=` 縮放、`Published` 完整列出兩筆資產且 `iron_chest_smoke` 排第一）**，`test_generator_dispatcher.py` 5/5 通過，全專案 **72 項測試（71 ok / 1 skipped `VLM_QC_LIVE=1`）**。
+- **P2-5A-fix（2026-12-13，防快取與 WebGL 解耦）**：`server.py` 對 `/` 與 `/static/*` 加上 `Cache-Control: no-store`、`index.html` 加 `?v=20261213v3`；`app.js` 改為先綁定事件與呼叫 `refreshHealth()`／`refreshJobs()`，最後才以 `try/catch` 初始化 WebGL，並補全域 `error`／`unhandledrejection` 監聽。Playwright `--disable-webgl` 降級測試通過（全專案 **73 項**）。
+- **P2-5B（2026-12-13，3D Factory Discord Bot ＋ Hub Hermes 標準委派介面）**：
+  - `.gitignore` 補強排除 `*.env`、`.env`、`config/discord_bot.env`（保留 `*.env.example`）。
+  - `src/discord_bot/handlers.py`（純 Python 可測，強制 `DISCORD_ALLOWED_USER_IDS` 白名單＋靜默忽略 Bot 帳號）＋ `src/discord_bot/bot.py`（`/gen3d`、`/status`、`/qc`、`/export` Slash Commands，未在全域安裝 `discord.py`，提供 `.venv-bot` 隔離安裝指示）＋ `config/discord_bot.env.example` ＋ `scripts/run_3d_factory_bot.sh`。
+  - `src/discord_bot/hermes_bridge.py`：Hub Hermes 標準 CLI/JSON 委派入口（`list`、`status`、`qc`、`submit --json '...' [--dry-run]`、`export`）＋精簡技能檔 `skills/3d-factory-hermes-delegate/SKILL.md`。
+  - `tests/test_discord_bot_and_hermes.py`（4/4 通過），全專案 **77 項測試（76 ok / 1 skipped `VLM_QC_LIVE=1`）**。
+- **下一步**：檢閱 `git status` 後統一本地提交；若要啟用 Discord Bot，複製 `config/discord_bot.env.example` 為 `config/discord_bot.env` 填入 Token/User ID 並建立 `.venv-bot`。
 
 ## Unity 驗收（2026-12-13）
 

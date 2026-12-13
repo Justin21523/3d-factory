@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>3D Factory Local Studio</title>
+  <link rel="stylesheet" href="/static/styles.css?v=20261213v3" />
+  <script type="importmap">
+  {
+    "imports": {
+      "three": "/vendor/node_modules/three/build/three.module.js",
+      "three/addons/": "/vendor/node_modules/three/examples/jsm/"
+    }
+  }
+  </script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="dot"></span>
+      <strong>3D Factory Local Studio</strong>
+      <span class="subtitle">本機離線 3D 資產工作台（僅限 127.0.0.1）</span>
+    </div>
+    <div class="health-bar" id="healthBar">檢查本機引擎與 gpu-lease 狀態中…</div>
+  </header>
+
+  <main class="layout">
+    <!-- Left: Multimodal Order Panel -->
+    <section class="panel left-panel">
+      <h2>Create Asset</h2>
+      <p class="hint">輸入文字 Prompt 或上傳單張／多張參考圖，送交本機 DAG 產線排程處理。</p>
+      <form id="jobForm">
+        <label>Asset ID
+          <input type="text" name="asset_id" placeholder="e.g. wooden_barrel" />
+        </label>
+
+        <label>Prompt
+          <textarea name="prompt" rows="3" placeholder="e.g. stylized medieval wooden treasure chest with dark iron bands"></textarea>
+        </label>
+
+        <label>Reference Images
+          <div class="dropzone" id="dropzone">
+            <span class="hint">拖曳圖片至此，或點擊選擇（支援 PNG / JPG / WebP）</span>
+            <input type="file" id="refInput" name="reference_images" accept=".png,.jpg,.jpeg,.webp" multiple />
+          </div>
+          <div class="thumbs" id="thumbs"></div>
+        </label>
+
+        <div class="row2">
+          <label>Category
+            <select name="category">
+              <option value="prop">prop</option>
+              <option value="hero">hero</option>
+              <option value="modular">modular</option>
+            </select>
+          </label>
+          <label>Profile
+            <select name="profile">
+              <option value="personal_unrestricted" selected>personal_unrestricted</option>
+              <option value="commercial_clean">commercial_clean</option>
+              <option value="research">research</option>
+            </select>
+          </label>
+        </div>
+
+        <label>Mesh Engine
+          <select name="mesh_engine">
+            <option value="">Auto (Default)</option>
+            <option value="trellis32">trellis32 (MIT)</option>
+            <option value="pixal3d">pixal3d (MIT)</option>
+            <option value="pixal3d_mv">pixal3d_mv (MIT)</option>
+            <option value="partcrafter">partcrafter (MIT / paint if unrestricted)</option>
+            <option value="holopart">holopart (MIT)</option>
+            <option value="hunyuan21">hunyuan21 (Tencent)</option>
+            <option value="hunyuan2mv">hunyuan2mv (Tencent)</option>
+            <option value="partpacker">partpacker (NVIDIA NC)</option>
+            <option value="direct3d_s2">direct3d_s2 (MIT)</option>
+          </select>
+        </label>
+
+        <div class="checks">
+          <label class="inline"><input type="checkbox" name="part_split" /> Part Split</label>
+          <label class="inline"><input type="checkbox" name="enable_rigging" /> Auto Rigging</label>
+          <label class="inline"><input type="checkbox" name="mock_vlm" /> Mock VLM</label>
+          <label class="inline"><input type="checkbox" name="dry_run_gen" /> Dry Run Gen</label>
+        </div>
+
+        <button type="submit" class="btn primary" id="submitBtn">Submit Job</button>
+        <div class="status-msg" id="formStatus"></div>
+      </form>
+    </section>
+
+    <!-- Center: Dual Viewer -->
+    <section class="panel center-panel">
+      <div class="tabs">
+        <button class="tab active" data-tab="preview">3D Preview</button>
+        <button class="tab" data-tab="qc">6-View QC Sheet</button>
+        <span class="active-asset" id="activeAssetLabel">尚未選擇資產</span>
+      </div>
+
+      <div id="tab-preview" class="tab-content active">
+        <div class="viewport-wrap">
+          <div id="viewport3d"></div>
+
+          <!-- Top Floating Viewport HUD Toolbar -->
+          <div class="vp-toolbar" id="vpToolbar">
+            <button class="hud-btn active" data-tool="orbit" title="Select / Orbit (Q)">Q Orbit</button>
+            <button class="hud-btn" data-tool="translate" title="Move / Translate (W / G)">W Move</button>
+            <button class="hud-btn" data-tool="rotate" title="Rotate (E)">E Rotate</button>
+            <button class="hud-btn" data-tool="scale" title="Scale (R / S)">R Scale</button>
+            <span class="sep"></span>
+            <button class="hud-btn" id="spaceBtn" title="Toggle World/Local Space (X)">World</button>
+            <button class="hud-btn" id="snapBtn" title="Toggle Grid Snap (0.25m / 15° / 0.1)">Snap</button>
+            <button class="hud-btn" id="wireframeBtn" title="Toggle Wireframe (Z)">Wireframe</button>
+            <button class="hud-btn active" id="gridBtn" title="Toggle Ground Grid">Grid</button>
+            <button class="hud-btn active" id="axesBtn" title="Toggle World Axes">Axes</button>
+            <button class="hud-btn" id="boundsBtn" title="Toggle Bounding Box">Bounds</button>
+            <span class="sep"></span>
+            <button class="hud-btn" id="camModeBtn" title="Toggle Perspective / Orthographic (5)">Persp</button>
+            <button class="hud-btn" id="focusBtn" title="Focus Model (F)">Focus</button>
+            <button class="hud-btn" id="resetTfBtn" title="Reset Transform">Reset Transform</button>
+            <button class="hud-btn" id="groundBtn" title="Ground to Y=0">Ground to Y=0</button>
+            <span class="sep"></span>
+            <button class="hud-btn" id="gizmoMinusBtn" title="Shrink Gizmo (-)">Gizmo -</button>
+            <span class="hud-btn" id="gizmoSizeLabel" style="cursor:default;color:var(--muted)">1.45×</span>
+            <button class="hud-btn" id="gizmoPlusBtn" title="Enlarge Gizmo (=)">Gizmo +</button>
+          </div>
+
+          <!-- Top-Right Interactive XYZ Orientation Gizmo -->
+          <canvas id="orientationCube" width="108" height="108" title="點擊軸端點切換視角：Front (1)、Right (3)、Top (7)、Back (Ctrl+1)"></canvas>
+
+          <!-- Bottom-Left Transform Inspector HUD -->
+          <div class="tf-hud" id="tfHud">
+            <div class="tf-title">Transform Inspector <span id="bboxLabel" class="bbox-label"></span></div>
+            <div class="tf-row">
+              <span class="tf-key">Pos</span>
+              <input type="number" step="0.05" id="posX" aria-label="Pos X" />
+              <input type="number" step="0.05" id="posY" aria-label="Pos Y" />
+              <input type="number" step="0.05" id="posZ" aria-label="Pos Z" />
+            </div>
+            <div class="tf-row">
+              <span class="tf-key">Rot°</span>
+              <input type="number" step="5" id="rotX" aria-label="Rot X" />
+              <input type="number" step="5" id="rotY" aria-label="Rot Y" />
+              <input type="number" step="5" id="rotZ" aria-label="Rot Z" />
+            </div>
+            <div class="tf-row">
+              <span class="tf-key">Scale</span>
+              <input type="number" step="0.05" min="0.01" id="scaleX" aria-label="Scale X" />
+              <input type="number" step="0.05" min="0.01" id="scaleY" aria-label="Scale Y" />
+              <input type="number" step="0.05" min="0.01" id="scaleZ" aria-label="Scale Z" />
+            </div>
+            <div class="tf-help">
+              Q/W/E/R 工具｜X 座標系｜Z 線框｜1/3/7/5 視角｜F 對焦｜-/= Gizmo 大小｜Ctrl+Z 還原｜右鍵+WASD/QE 漫遊
+            </div>
+          </div>
+        </div>
+
+        <div class="viewer-footer">
+          <span id="viewerHint">使用滑鼠左鍵旋轉、中鍵／Shift+左鍵平移、滾輪縮放（離線 Three.js 0.187.0）。</span>
+          <div id="variantBar"></div>
+        </div>
+      </div>
+
+      <div id="tab-qc" class="tab-content">
+        <div class="qc-scroll">
+          <div class="qc-image-wrap" id="qcSheetWrap">
+            <p class="hint">此資產尚無 Tier-2 六視角診斷拼圖。</p>
+          </div>
+          <div class="qc-grid">
+            <div class="qc-card">
+              <h3>Tier-1 Deterministic Gates (9)</h3>
+              <div id="tier1Details" class="hint">尚無資料</div>
+            </div>
+            <div class="qc-card">
+              <h3>Tier-2 VLM Audit</h3>
+              <div id="tier2Details" class="hint">尚無資料</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right: Jobs & Asset Library -->
+    <section class="panel right-panel">
+      <div class="panel-head">
+        <h2>Jobs &amp; Assets</h2>
+        <button class="btn small" id="refreshBtn">Refresh</button>
+      </div>
+      <div class="filter-tabs" id="jobFilterTabs">
+        <button class="filter-btn active" data-filter="published">Published</button>
+        <button class="filter-btn" data-filter="all">All Jobs</button>
+      </div>
+      <p class="hint">點擊任一資產即可載入 3D 預覽、自動對焦並綁定 Gizmo。</p>
+      <div class="job-list" id="jobList"></div>
+    </section>
+  </main>
+
+  <script type="module" src="/static/app.js?v=20261213v3"></script>
+</body>
+</html>

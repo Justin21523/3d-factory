@@ -2,6 +2,10 @@
 .sync/
 .venv/
 venv/
+*.env
+.env
+config/discord_bot.env
+!*.env.example
 __pycache__/
 *.pyc
 
