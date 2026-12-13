@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""CLI wrapper for Blender 4.5 LTS headless Tier-1 deterministic 3D QC Gate.
+"""CLI wrapper for Blender 4.5 LTS headless Tier-1 deterministic 3D QC Gate (9 hard gates).
 
 Usage:
   python3 src/asset_factory/qc_cli.py --input model.glb --profile prop --out report.json [--config cfg.json]
@@ -22,6 +22,9 @@ DEFAULT_BLENDER = os.environ.get("BLENDER_BIN", "/mnt/c/ai_tools/blender/current
 GATE_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "blender_qc_gate.py")
 
 
+PROFILES = ("hero", "prop", "modular", "env")
+
+
 def run_qc(
     input_path: str,
     out_path: str,
@@ -29,6 +32,7 @@ def run_qc(
     config_path: str | None = None,
     blender_bin: str = DEFAULT_BLENDER,
     timeout: int = 300,
+    asset_class: str = "master",
 ) -> tuple[int, dict[str, Any] | None, str, str]:
     """Run headless Blender QC gate and return (exit_code, report_dict, stdout, stderr)."""
     if not os.path.isfile(blender_bin):
@@ -61,6 +65,8 @@ def run_qc(
         profile,
         "--out",
         abs_out,
+        "--asset-class",
+        asset_class,
     ]
     if config_path:
         cmd += ["--config", os.path.abspath(config_path)]
@@ -81,9 +87,20 @@ def run_qc(
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Tier-1 deterministic 3D geometry QC gate CLI (Blender 4.5 headless)")
     ap.add_argument("--input", required=True, help="Path to 3D asset (.glb, .gltf, .obj, .fbx)")
-    ap.add_argument("--profile", choices=["hero", "prop", "env"], default="prop", help="Budget profile (default: prop)")
+    ap.add_argument(
+        "--profile",
+        choices=list(PROFILES),
+        default="prop",
+        help="Budget profile: hero <=35000 (cap 50000), prop <=10000, modular <=4000 (env = legacy alias) (default: prop)",
+    )
     ap.add_argument("--out", required=True, help="Path to write JSON QC report")
     ap.add_argument("--config", help="Optional JSON config overriding profile thresholds")
+    ap.add_argument(
+        "--asset-class",
+        choices=["master", "web"],
+        default="master",
+        help="master: forbid Draco/Meshopt/Quantization extensions (Godot/Unity safe). web: allow.",
+    )
     ap.add_argument("--blender", default=DEFAULT_BLENDER, help=f"Blender executable (default: {DEFAULT_BLENDER})")
     ap.add_argument("--timeout", type=int, default=300, help="Subprocess timeout in seconds (default: 300)")
     args = ap.parse_args(argv)
@@ -95,6 +112,7 @@ def main(argv: list[str] | None = None) -> int:
         config_path=args.config,
         blender_bin=args.blender,
         timeout=args.timeout,
+        asset_class=args.asset_class,
     )
 
     if report is None:
@@ -107,7 +125,10 @@ def main(argv: list[str] | None = None) -> int:
     summary = {
         "passed": report["passed"],
         "profile": report["profile"],
+        "profile_resolved": report.get("profile_resolved", report["profile"]),
+        "asset_class": report.get("asset_class", "master"),
         "tris": report["metrics"]["total_tris"],
+        "gate_summary": report.get("gate_summary"),
         "fail_reasons": report["fail_reasons"],
         "warnings": report["warnings"],
         "report": os.path.abspath(args.out),
