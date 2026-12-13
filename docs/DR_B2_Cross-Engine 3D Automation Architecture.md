@@ -7,13 +7,13 @@
 。  
 在交叉查證 2025 年底至 2026 年 12 月的官方文件、引擎釋出紀錄、GitHub Issue 與社群實測後，本次調研釐清並修正了六項極易導致自動化管線靜默崩潰的關鍵工程陷阱。第一，2026 年 12 月第三方對官方 Godot 4.7.2 建置版的實測顯示，標準版匯入器會**直接拒收** KHR\_draco\_mesh\_compression、EXT\_meshopt\_compression 與 KHR\_mesh\_quantization，而多份社群實測亦確認其預設 glTF 匯入器會忽略 KHR\_materials\_transmission、KHR\_materials\_ior 與 KHR\_materials\_clearcoat，僅 KHR\_texture\_basisu（KTX2）可原生匯入  
 3  
-。第二，Godot 4 追蹤中的 Issue godot\#115869（回報於 4.6 穩定版）證實 \-colonly／\-convcolonly 後綴掛載於 Mesh Data 名稱時會遭忽略，必須嚴格寫在 Blender Object（glTF Node）名稱上  
+。第二，Godot 4 追蹤中的 Issue godot\#115869（回報於 4.6 穩定版）證實 \-colonly／-convcolonly 後綴掛載於 Mesh Data 名稱時會遭忽略，必須嚴格寫在 Blender Object（glTF Node）名稱上  
 10  
 。第三，Unity com.unity.cloud.gltfast 採 ScriptedImporter 而非原生 ModelImporter，傳統 AssetPostprocessor.OnPostprocessModel 不會觸發，且 glTFast 6.21.0 存在已確認的切線鏡像軸錯置錯誤（com.unity.cloud.gltfast\#63），會導致法線貼圖凹凸反轉  
 2  
 。第四，Unity Test Framework 命令列執行 \-runTests 時**嚴禁**併加 \-quit，否則編輯器會在首幀即退出而不跑任何測試  
 13  
-。第五，Playwright 的 chrome-headless-shell 預設停用 GPU 合成，Linux 無頭 WebGL2／WebGPU 必須切換為 channel: "chromium"（\--headless=new）搭配 Vulkan ANGLE 旗標與 MESA\_VK\_DEVICE\_SELECT 鎖定 AMD iGPU renderD129  
+。第五，Playwright 的 chrome-headless-shell 預設停用 GPU 合成，Linux 無頭 WebGL2／WebGPU 必須切換為 channel: "chromium"（--headless=new）搭配 Vulkan ANGLE 旗標與 MESA\_VK\_DEVICE\_SELECT 鎖定 AMD iGPU renderD129  
 16  
 。第六，過去文獻常引用的 PyRecastDetour 實為僅支援 Windows 與 Python 3.6–3.10 且停更四年的舊版函式庫，Linux 工作站必須改用 Node.js WASM 版 recast-navigation-js（或純 JS 之 navcat）搭配引擎原生無頭烘焙  
 6  
@@ -36,7 +36,7 @@
 | 引擎／交換格式 | 手性（Handedness） | 上軸（Up） | 資產前向慣例（Forward） | 單位縮放 | 座標轉換算子與工程處置 |
 | :---- | :---- | :---- | :---- | :---- | :---- |
 | **Blender 4.5.17 LTS** | 右手系（RH） | \+Z | \-Y（正面朝向視角前方） | 1 unit \= 1.0 m | 匯出前強制執行 Ctrl+A → Apply All Transforms，Pivot 鎖定底部中心 min\_z \== 0 21 。 |
-| **glTF 2.0 (**.glb**)** | 右手系（RH） | \+Y | \+Z（標準正面慣例） | 1 unit \= 1.0 m | 由 Blender 套用 ![][image1]：![][image5] 24 。 |
+| **glTF 2.0 (**.glb\*\*)\*\* | 右手系（RH） | \+Y | \+Z（標準正面慣例） | 1 unit \= 1.0 m | 由 Blender 套用 ![][image1]：![][image5] 24 。 |
 | **Godot 4.7.2-stable** | 右手系（RH） | \+Y | \-Z（Vector3.FORWARD） | 1 unit \= 1.0 m | 與 glTF 同手性免鏡像；於 Import Dock 啟用 Apply Root Scale，角色實例化於子視覺節點繞 Y 軸轉 180°（或搭配 look\_at(..., use\_model\_front=true)）對齊 \-Z 前向 3 。 |
 | **Three.js 0.187.0** | 右手系（RH） | \+Y | \-Z（預設相機朝向） | 1 unit \= 1.0 m | 與 glTF 同手性無損直入；GLTFLoader 保持原始節點順序與公制比例，角色視覺子容器統一繞 Y 軸轉 180° 對齊 \-Z 前向 26 。 |
 | **Unity 6000.4.9f1** | **左手系（LH）** | \+Y | \+Z（Vector3.forward） | 1 unit \= 1.0 m | com.unity.cloud.gltfast 以 X 軸反射矩陣 ![][image6] 執行手性翻轉，將右手系 \+Z 正面直接保留為左手系 \+Z 2 。 |
@@ -51,7 +51,7 @@
 1. **Blender 骨架負縮放與未歸零 Transform 陷阱**：嚴禁在 Blender 對骨架（Armature）或綁皮網格套用負數 Scale（如 \-1 鏡像複製）或未歸零之 Delta Transform，否則局部矩陣行列式為負，匯入 Godot 與 Unity 後將引發關節翻轉、法線反面與動畫位移偏移  
 2. 21  
 3. 。Blender 無頭匯出腳本必須強制驗證所有匯出物件滿足 scale \== (1, 1, 1\) 且局部矩陣行列式為正。  
-4. **Unity** glTFast**（含 v6.21.0）法線貼圖切線鏡像錯誤（**com.unity.cloud.gltfast\#63**）**：2026 年 10 月 GitHub Issue 實證指出，當 .glb 內含預匯出切線（Tangents）時，glTFast 之 Runtime/Scripts/Jobs.cs 中的 ConvertTangentsFloatToFloatInterleavedJob.Execute 將位置與法線沿 X 軸鏡像，卻錯誤地將切線沿 Z 軸鏡像（tmp.z \*= \-1）且未翻轉手性符號 w，在編輯器匯入與 batchmode 匯入皆會復現  
+4. **Unity** glTFast\*\*（含 v6.21.0）法線貼圖切線鏡像錯誤（**com.unity.cloud.gltfast\#63**）\*\*：2026 年 10 月 GitHub Issue 實證指出，當 .glb 內含預匯出切線（Tangents）時，glTFast 之 Runtime/Scripts/Jobs.cs 中的 ConvertTangentsFloatToFloatInterleavedJob.Execute 將位置與法線沿 X 軸鏡像，卻錯誤地將切線沿 Z 軸鏡像（tmp.z \*= \-1）且未翻轉手性符號 w，在編輯器匯入與 batchmode 匯入皆會復現  
 5. 2  
 6. 。依據反射變換下的外積恆等式 ![][image15]，在 X 軸反射下，原始 glTF 切線 ![][image16] 必須映射為 ![][image17] 方能保持副切線與 UV 方向一致  
 7. 25  
@@ -67,7 +67,7 @@
 17. ，若遇複雜蒙皮相容性異常，則啟用 Blender 無頭雙輸出防線——額外匯出一份二進位 FBX 7.4 側車檔專供 Unity Humanoid 匯入，Godot 與 Three.js 仍一律維持 .glb  
 18. 23  
 19. 。  
-20. **Animation Root Motion 跨引擎對齊規範**：所有含位移的骨骼動畫必須於 Blender 建立獨立根骨骼 Root 置於原點 (0, 0, 0\)，且所有待匯出動作均須 Stash 至 NLA Track 以避免遭匯出器略過  
+20. **Animation Root Motion 跨引擎對齊規範**：所有含位移的骨骼動畫必須於 Blender 建立獨立根骨骼 Root 置於原點 (0, 0, 0)，且所有待匯出動作均須 Stash 至 NLA Track 以避免遭匯出器略過  
 21. 21  
 22. 。Godot 4.7.2 端於 AnimationMixer／AnimationTree 指定 Root Motion Track 至 Skeleton3D:Root，跨角色共享骨架時於 SkeletonProfileHumanoid 啟用 Overwrite Axis 消除 Bone Roll 差異  
 23. 21  
@@ -100,36 +100,36 @@
 3  
 ，但 StandardMaterial3D 長期缺乏獨立 specularColorFactor（Specular Tint）支援（見 godot\#83320）  
 48  
-，且 2026 年多份第三方對 Godot 4.7.2 的實測均確認預設 glTF 匯入器會**忽略** KHR\_materials\_transmission**、**KHR\_materials\_ior **與** KHR\_materials\_clearcoat  
-8  
-。因此本契約硬性要求：凡具透明折射效果之材質，Blender 除匯出 KHR\_materials\_transmission 外，必須同步賦予半透明 baseColorFactor Alpha（建議 0.35–0.45）與 ALPHA\_BLEND 作為 Godot 視覺保底，並將精確 ior／transmission 參數寫入材質 extras 供 Godot EditorScenePostImport 視需要重映射  
-8  
-。  
-在**幾何與貼圖壓縮**層面，2026 年 12 月對官方 Godot 4.7.2 建置版的第三方實測證實：標準版 Godot 4.7.2 能順利匯入 KHR\_texture\_basisu（KTX2）貼圖，但會**直接拒絕**採用 KHR\_draco\_mesh\_compression、EXT\_meshopt\_compression 或 KHR\_mesh\_quantization 的 .glb  
-3  
-（社群雖於 2026 年 6 月提出內建 Draco 1.5.7 解碼的 PR godotengine/godot\#120205，亦有 MIT 授權之 GDDraco 外掛，但未納入本機 4.7.2 原生執行檔）  
-7  
-。相對地，Unity glTFast 須於專案加裝官方相依套件 com.unity.cloud.draco（≥5.4.0）、com.unity.cloud.ktx（≥3.6.0）與 meshoptimizer（≥0.2.0-exp）方可解碼壓縮檔  
-30  
-；Three.js 0.187.0 則原生支援 KHR\_mesh\_quantization  
-49  
-，而 Draco／KTX2／Meshopt 必須改由本機離線目錄載入同版本 WASM 解碼器（由 node\_modules/three/examples/jsm/libs/{draco,basis}/ 複製至 /mnt/c/ai\_tools/app-adapters/vendor/decoders/，嚴禁連線 CDN）  
-40  
-。撰寫 Three.js 0.187.0 載入器程式碼時，尚須遵守 r185–r187 最新 API 規範：DRACOLoader.setDecoderConfig() 自 r185 起已棄用（Draco 一律走 WASM）  
-50  
-、KTX2Loader.detectSupportAsync() 已棄用而改於 await renderer.init() 後同步呼叫 ktx2.detectSupport(renderer)  
-27  
-、WebGPURenderer 之 renderAsync()／computeAsync() 與 waitForGPU() 已棄用或移除  
-27  
-，且 Source 類別自 r186 起更名為 TextureSource  
-51  
-。  
-綜上所述，資產工廠必須執行**雙產物匯出契約**：
+，且 2026 年多份第三方對 Godot 4.7.2 的實測均確認預設 glTF 匯入器會**忽略** KHR\_materials\_transmission\*\*、**KHR\_materials\_ior 與 KHR\_materials\_clearcoat**  
+**8**  
+**。因此本契約硬性要求：凡具透明折射效果之材質，Blender 除匯出 KHR\_materials\_transmission 外，必須同步賦予半透明 baseColorFactor Alpha（建議 0.35–0.45）與 ALPHA\_BLEND 作為 Godot 視覺保底，並將精確 ior／transmission 參數寫入材質 extras 供 Godot EditorScenePostImport 視需要重映射**  
+**8**  
+**。**  
+**在**幾何與貼圖壓縮**層面，2026 年 12 月對官方 Godot 4.7.2 建置版的第三方實測證實：標準版 Godot 4.7.2 能順利匯入 KHR\_texture\_basisu（KTX2）貼圖，但會**直接拒絕**採用 KHR\_draco\_mesh\_compression、EXT\_meshopt\_compression 或 KHR\_mesh\_quantization 的 .glb**  
+**3**  
+**（社群雖於 2026 年 6 月提出內建 Draco 1.5.7 解碼的 PR godotengine/godot\#120205，亦有 MIT 授權之 GDDraco 外掛，但未納入本機 4.7.2 原生執行檔）**  
+**7**  
+**。相對地，Unity glTFast 須於專案加裝官方相依套件 com.unity.cloud.draco（≥5.4.0）、com.unity.cloud.ktx（≥3.6.0）與 meshoptimizer（≥0.2.0-exp）方可解碼壓縮檔**  
+**30**  
+**；Three.js 0.187.0 則原生支援 KHR\_mesh\_quantization**  
+**49**  
+**，而 Draco／KTX2／Meshopt 必須改由本機離線目錄載入同版本 WASM 解碼器（由 node\_modules/three/examples/jsm/libs/{draco,basis}/ 複製至 /mnt/c/ai\_tools/app-adapters/vendor/decoders/，嚴禁連線 CDN）**  
+**40**  
+**。撰寫 Three.js 0.187.0 載入器程式碼時，尚須遵守 r185–r187 最新 API 規範：DRACOLoader.setDecoderConfig() 自 r185 起已棄用（Draco 一律走 WASM）**  
+**50**  
+**、KTX2Loader.detectSupportAsync() 已棄用而改於 await renderer.init() 後同步呼叫 ktx2.detectSupport(renderer)**  
+**27**  
+**、WebGPURenderer 之 renderAsync()／computeAsync() 與 waitForGPU() 已棄用或移除**  
+**27**  
+**，且 Source 類別自 r186 起更名為 TextureSource**  
+**51**  
+**。**  
+**綜上所述，資產工廠必須執行**雙產物匯出契約\*\*：
 
-1. **引擎主檔（**asset\_master.glb**）**：由 Blender 4.5.17 匯出，**關閉 Draco、Meshopt 與 Mesh Quantization**，採未壓縮頂點緩衝區搭配嵌入式 PNG（或 KTX2）貼圖，確保 Godot 4.7.2 與 Unity 6000.4.9f1 均能免外掛無錯匯入（兩套引擎於匯入專案時皆會各自轉為內部 GPU 壓縮格式）  
+1. **引擎主檔（asset\_master.glb）**：由 Blender 4.5.17 匯出，**關閉 Draco、Meshopt 與 Mesh Quantization**，採未壓縮頂點緩衝區搭配嵌入式 PNG（或 KTX2）貼圖，確保 Godot 4.7.2 與 Unity 6000.4.9f1 均能免外掛無錯匯入（兩套引擎於匯入專案時皆會各自轉為內部 GPU 壓縮格式）  
 2. 3  
 3. 。  
-4. **Web 發行衍生檔（**asset\_web.glb**）**：針對 Three.js 0.187.0 部署階段，由自動化腳本離線執行 npx @gltf-transform/cli optimize asset\_master.glb asset\_web.glb \--compress meshopt \--texture-compress ktx2（或 Draco）產生精簡 Web 資產，並由本機離線 WASM 解碼器載入  
+4. **Web 發行衍生檔（asset\_web.glb）**：針對 Three.js 0.187.0 部署階段，由自動化腳本離線執行 npx @gltf-transform/cli optimize asset\_master.glb asset\_web.glb \--compress meshopt \--texture-compress ktx2（或 Draco）產生精簡 Web 資產，並由本機離線 WASM 解碼器載入  
 5. 40  
 6. 。
 
@@ -332,7 +332,7 @@ Unity 6 在 Linux 單機工作站已從舊版 .ulf 轉向由 Unity.Licensing.Cli
 
 以 CLI 驅動 Unity Test Framework（UTF）對接本地 AI Agent 時，必須嚴格遵守三項驗證規則。第一，**嚴禁將** \-runTests **與** \-quit **同時使用**  
 13  
-：\-quit 會令 Unity 在專案匯入並跑完第一個 Editor Update 幀後立刻退出進程，導致 CommandLineTest.Executer 根本未開始執行測試且不產出 NUnit XML  
+：-quit 會令 Unity 在專案匯入並跑完第一個 Editor Update 幀後立刻退出進程，導致 CommandLineTest.Executer 根本未開始執行測試且不產出 NUnit XML  
 13  
 ；UTF 在測試結束後本就會自行關閉編輯器，只需由外部 Python 包裝器加上 timeout 300 防止無窮迴圈即可。第二，**強制使用** .asmdef **組件隔離**  
 66  
@@ -379,7 +379,7 @@ unity test "$UNITY_PROJ" --mode EditMode --output /tmp/unity_editmode.xml
 4  
 。Unity 官方為 Coding Agent 發布的 unity-cli 技能文件明確指出「MCP 是給沒有 Shell 權限的客戶端用的」，並自 1.0.0-beta.16 起停止為具備 Shell 能力的 Agent 預設註冊 MCP  
 4  
-。對本地 27B Agent 而言，官方 CLI 最具殺傷力的功能是 unity eval——它透過 Roslyn 在執行中的 Editor 主執行緒直接求值 C\# 表達式，**毫秒級回傳且完全不觸發重新編譯或 Domain Reload**；重複使用的工作流更可透過 \[CliGroupCommand\]／\[CliCommand\] 屬性固化為靜態指令，徹底克服過去開源橋接器在 Domain Reload 斷線、強制編輯器置前或雙開實例重設連線的痛點（現支援 \--port/\--pid/\--instance 精確綁定）  
+。對本地 27B Agent 而言，官方 CLI 最具殺傷力的功能是 unity eval——它透過 Roslyn 在執行中的 Editor 主執行緒直接求值 C\# 表達式，**毫秒級回傳且完全不觸發重新編譯或 Domain Reload**；重複使用的工作流更可透過 \[CliGroupCommand\]／\[CliCommand\] 屬性固化為靜態指令，徹底克服過去開源橋接器在 Domain Reload 斷線、強制編輯器置前或雙開實例重設連線的痛點（現支援 \--port/--pid/--instance 精確綁定）  
 4  
 。
 
@@ -413,7 +413,7 @@ unity test "$UNITY_PROJ" --mode EditMode --output /tmp/unity_editmode.xml
 7. **動畫與 Root Motion 同步步進**：將受控 Animator 維持 AnimatorUpdateMode.Normal，於每個物理 Tick 內顯式呼叫 animator.Update(fixedDt)  
 8. 84  
 9. ，確保動畫事件、攻擊判定框與 Root Motion 增量與物理步進精確對齊。  
-10. **離屏渲染、**AsyncGPUReadback **與 Unity 6 退出崩潰護欄**：呼叫 observe(include\_rgb=true) 前，先檢查 SystemInfo.graphicsDeviceType \== GraphicsDeviceType.Null（若處於 \-nographics 模式則安全回傳空字串與警告，絕不觸發空指標崩潰）。在 Vulkan／Xephyr 離屏環境下，Unity 6000.4 預設啟用 URP Render Graph  
+10. \*\*離屏渲染、\*\*AsyncGPUReadback **與 Unity 6 退出崩潰護欄**：呼叫 observe(include\_rgb=true) 前，先檢查 SystemInfo.graphicsDeviceType \== GraphicsDeviceType.Null（若處於 \-nographics 模式則安全回傳空字串與警告，絕不觸發空指標崩潰）。在 Vulkan／Xephyr 離屏環境下，Unity 6000.4 預設啟用 URP Render Graph  
 11. 30  
 12. ，將專用停用相機指向 640×360 RenderTexture，按需呼叫 observeCamera.Render()（或 SRP RenderPipeline.SubmitRenderRequest）  
 13. 85  
@@ -716,12 +716,12 @@ export default defineConfig({
 5  
 。接著由確定性 Python 求解器 src/spatial\_solver/ 執行**兩階段混合求解**：
 
-1. **Stage 1：離散無重疊初始化與衝突核心診斷（OR-Tools CP-SAT＋Z3** unsat\_core**）**：先將平面約束離散化為 5 cm 網格，利用 Google OR-Tools CP-SAT 的 NewIntervalVar 與 AddNoOverlap2D 求得全局無碰撞初始擺放種子，避免連續最佳化陷入局部極小值  
+1. **Stage 1：離散無重疊初始化與衝突核心診斷（OR-Tools CP-SAT＋Z3** unsat\_core\*\*）\*\*：先將平面約束離散化為 5 cm 網格，利用 Google OR-Tools CP-SAT 的 NewIntervalVar 與 AddNoOverlap2D 求得全局無碰撞初始擺放種子，避免連續最佳化陷入局部極小值  
 2. 116  
 3. ；若問題在幾何上無解（例如 Qwen3.8-27B 要求 4 m 長桌塞入 3 m 房間又保留 1.2 m 淨空），同步將高階約束送入 Z3，以 solver.assert\_and\_track(expr, "c5") 標記每條規則並抽取最小不可滿足核心 solver.unsat\_core()  
 4. 118  
 5. ，直接將衝突約束編號（如 \["c2", "c5", "c6"\]）回饋給模型精準修正。  
-6. **Stage 2：支撐圖拓撲定高＋連續可微最佳化（**scipy.optimize **SLSQP＋**shapely**）**：借鏡 LayoutVLM 與 HOG-Layout  
+6. **Stage 2：支撐圖拓撲定高＋連續可微最佳化（scipy.optimize SLSQP＋shapely）**：借鏡 LayoutVLM 與 HOG-Layout  
 7. 5  
 8. ，先依 grounded\_on 與 on\_top\_of 建立有向無環支撐圖（Support DAG），以拓撲排序確定性鎖定每個物體的精確垂直高度 ![][image23]，徹底杜絕浮空或沉地；隨後於 Stage 1 種子（必要時輔以多次隨機重啟）上對平面自由度 ![][image24] 最小化複合損失函數，搭配 shapely 處理非矩形房間多邊形與通道保留區：
 
@@ -734,7 +734,7 @@ export default defineConfig({
 
 在任何已求解場景寫入遊戲引擎之前，宿主端必須執行四道零 LLM 成本 Pre-Flight 驗證，任一項未通過即攔截並回傳結構化誤差向量：
 
-1. **三維網格穿透、淨空與著地檢查（**trimesh**＋**python-fcl**）**：以真實 .glb 碰撞網格建置 trimesh.collision.CollisionManager（底層採 python-fcl BVH）  
+1. **三維網格穿透、淨空與著地檢查（trimesh＋**python-fcl\*\*）\*\*：以真實 .glb 碰撞網格建置 trimesh.collision.CollisionManager（底層採 python-fcl BVH）  
 2. 119  
 3. ，呼叫 in\_collision\_internal(return\_names=True, return\_data=True) 取得每一對接觸網格的精確穿透深度 contact.depth（非支撐關係之穿透深度大於 0.005 m 即判定失敗），並透過 min\_distance\_internal() 校驗關鍵通道淨空  
 4. 119  
