@@ -830,7 +830,13 @@ if (addMotionBtn && addMotionInput) {
       const data = await r.json();
       if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
       addMotionInput.value = "";
-      viewerHint.textContent = `已送出追加動作：${prompt}`;
+      viewerHint.textContent = `已送出追加動作：${prompt}，正在刷新資產…`;
+      if (typeof refreshJobs === "function") await refreshJobs();
+      if (loadedUrl) {
+        const prev = loadedUrl;
+        loadedUrl = "";
+        loadGlb(prev, activeAssetLabel?.textContent || "model");
+      }
     } catch (err) {
       viewerHint.textContent = `追加動作失敗：${err.message}`;
     } finally {

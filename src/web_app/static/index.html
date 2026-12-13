@@ -82,6 +82,31 @@
           <input type="text" name="motion_prompt" placeholder="e.g. idle breathing, walk forward" />
         </label>
 
+        <div class="row2">
+          <label>Target Tris
+            <input type="number" name="target_tris" id="targetTrisInput" value="4000" min="100" max="50000" step="100" />
+          </label>
+          <label>Texture Size
+            <select name="tex_size" id="texSizeSelect">
+              <option value="512">512</option>
+              <option value="1024" selected>1024</option>
+              <option value="2048">2048</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="row2">
+          <label>Seed
+            <input type="number" name="seed" id="seedInput" value="42" min="0" max="2147483647" />
+          </label>
+          <label>Concept Engine
+            <select name="concept_engine" id="conceptEngineSelect">
+              <option value="flux" selected>flux</option>
+              <option value="qwen">qwen</option>
+            </select>
+          </label>
+        </div>
+
         <div class="checks">
           <label class="inline"><input type="checkbox" name="part_split" /> Part Split</label>
           <label class="inline"><input type="checkbox" name="enable_rigging" /> Auto Rigging</label>
@@ -96,6 +121,19 @@
       <details style="margin-top:12px;border-top:1px solid var(--border);padding-top:8px;">
         <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--accent);">Import from Spellcast3D</summary>
         <p class="hint">掃描獨立側車 exports/ 目錄並一鍵接力送入 Spoke B QC 與發佈管線。</p>
+        <div class="row2" style="margin-bottom:6px;">
+          <label>Category
+            <select id="scCategorySelect">
+              <option value="prop" selected>prop</option>
+              <option value="hero">hero</option>
+              <option value="modular">modular</option>
+            </select>
+          </label>
+          <div style="display:flex;flex-direction:column;gap:3px;justify-content:center;font-size:11px;">
+            <label class="inline"><input type="checkbox" id="scRetopoChk" checked /> Run Retopo &amp; Bake</label>
+            <label class="inline"><input type="checkbox" id="scRigChk" /> Auto Rigging</label>
+          </div>
+        </div>
         <div style="display:flex;gap:5px;margin-bottom:6px;">
           <button type="button" class="btn small" id="scRefreshBtn">Scan Exports</button>
           <span class="hint" id="scStatus" style="margin:0;align-self:center;">尚未掃描</span>

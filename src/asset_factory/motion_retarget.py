@@ -455,6 +455,28 @@ def _pack_actions_as_nla_tracks(arm_obj: Any, actions: list[Any]) -> list[str]:
     return track_names
 
 
+def _repair_mesh_micro_seams(meshes: list[Any], threshold: float = 1e-5) -> dict[str, int]:
+    """Repair tiny duplicate/slit boundary edges introduced by glTF float32 quantization while keeping weights/UVs."""
+    repaired = {"welded_meshes": 0, "filled_holes_meshes": 0}
+    for obj in meshes:
+        if obj.name.startswith("Icosphere"):
+            continue
+        bpy.ops.object.select_all(action="DESELECT")
+        obj.select_set(True)
+        bpy.context.view_layer.objects.active = obj
+        bpy.ops.object.mode_set(mode="EDIT")
+        bpy.ops.mesh.select_all(action="SELECT")
+        bpy.ops.mesh.remove_doubles(threshold=threshold)
+        bpy.ops.mesh.select_all(action="DESELECT")
+        bpy.ops.mesh.select_non_manifold(extend=False, use_wire=False, use_boundary=True, use_multi_face=False, use_non_contiguous=False, use_verts=False)
+        bpy.ops.mesh.fill_holes(sides=8)
+        bpy.ops.mesh.select_all(action="DESELECT")
+        bpy.ops.object.mode_set(mode="OBJECT")
+        repaired["welded_meshes"] += 1
+        repaired["filled_holes_meshes"] += 1
+    return repaired
+
+
 def _blender_retarget(
     input_path: str,
     out_glb: str,
@@ -478,6 +500,7 @@ def _blender_retarget(
     renamed = _rename_bones_to_godot_humanoid(arm)
     root_created = _ensure_root_bone(arm, "Hips")
     height_scale = _normalize_rest_height(arm, meshes, target_height) if target_height > 0 else 1.0
+    seam_repair = _repair_mesh_micro_seams(meshes)
 
     # Optional: import additional animation clips for multi-motion NLA packing
     merged_clip_names: list[str] = []
@@ -543,6 +566,7 @@ def _blender_retarget(
         "bones_after": [b.name for b in arm.data.bones],
         "root_bone_created": root_created,
         "height_scale_applied": height_scale,
+        "seam_repair": seam_repair,
         "merged_clips": merged_clip_names,
         "nla_tracks": nla_tracks,
         "actions": processed_actions,

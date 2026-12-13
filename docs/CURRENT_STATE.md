@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-13（P2-5F 多動作 NLA 打包＋2-Bone IK 除滑步＋Live VLM 補驗＋Hermes 技能接線結案）  
-- **目前階段**：**P2-1 ～ P2-5F 完成（全專案 88 項測試：87 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-13（P2-5G Spellcast3D 實機安裝＋雙劍合璧接力＋全參數手動控制＋`motion_retarget` 非流形修復結案）  
+- **目前階段**：**P2-1 ～ P2-5G 完成（全專案 88 項測試：87 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -86,7 +86,13 @@
     - `hero_m12d_upgraded`：`overall_pass: false`、`confidence: 0.86`、`retry_action: REGENERATE_3D`（`pbr_texture_cleanliness: true`、`scale_and_grounding_visual: true`、`G7: PASS`、`G8: PASS min_z=-0.0`；誠實點出 `fisherman/front.png` 外觀缺乏釣客特徵與 `motion_retarget` 後出現的 `non_manifold_edges=4`）。
   - **Hub Hermes 技能實機接線**：`scripts/register_hub_integrations.sh --apply` 已建立唯讀 symlink `/mnt/c/ai_projects/agent_skills/trusted/3d-factory-hermes-delegate -> /mnt/c/ai_projects/3d-factory/skills/3d-factory-hermes-delegate`（未動 `hermes-gateway.service` 或既有技能），並驗證 `hermes_bridge.py qc --asset-id hero_m12d_upgraded` 正常回傳 JSON。
   - **全專案測試**：新增 `tests/test_multi_motion_and_foot_ik.py`（3/3 通過），全專案 **88 項測試（87 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
-- **下一步**：檢閱 `git status` 與各品類已發佈資產後統一本地提交；另可視需要修正 `motion_retarget` 重匯出時的 4 條 `boundary_edges` 與手動重載 `:8770` `mcp-gateway`。
+- **P2-5G（2026-12-13，Spellcast3D 側車實機安裝＋接力實測＋全參數手動控制＋`G1` 非流形修復）**：
+  - **Spellcast3D 側車實機部署**：執行 `setup_spellcast3d_sidecar.sh --install` 獨立 clone 至 `/mnt/c/ai_tools/spellcast3d/repo/`（零 AGPL-3.0 原始碼進 `3d-factory` repo，5 組 `/mnt/c/ai_models/` 唯讀 symlink 掛載完成，`/mnt/c/ai_tools/spellcast3d/venv` 安裝 hub 依賴）；修正 `scripts/run_spellcast3d_sidecar.sh` 啟動 `python -m spellcast --host 127.0.0.1 --port 8795 --no-install`（經 `gpu-lease --class HIGH`），實測 **`http://127.0.0.1:8795/` HTTP 200** 後安全關閉釋放 RTX 5080。另註：重型子工具（`Pixal3D`／`TriFlow`／`LATO.2`／`Marigold-v2` LoRA）由 Spellcast3D hub 首次移除 `--no-install` 啟動時於背景下載安裝（約 30–90 分鐘），未阻斷本單。
+  - **雙劍合璧接力實測**：將真實 `.glb` 置入 `/mnt/c/ai_tools/spellcast3d/exports/spellcast_relay_smoke.glb`，實測 `GET /api/spellcast/exports` 與 `POST /api/spellcast/import` 一鍵接力跑通 Spoke B DAG 並發佈至 `artifacts/published/prop/spellcast_relay_smoke/`。
+  - **Web App ＋ Discord Bot 全參數手動控制升級**：Web App 左側表單補齊 `Target Tris`、`Texture Size`（`512`/`1024`/`2048`）、`Seed`、`Concept Engine`（`flux`/`qwen`），`Import from Spellcast3D` 補上 `Category`、`Run Retopo & Bake`、`Auto Rigging`，`Add Motion` 完成後自動刷新資產與動畫選單；Discord Bot `/gen3d` 補齊 `mesh_engine`、`target_tris`、`tex_size`、`seed` 並新增 `/spellcast` 指令，`.venv-bot/bin/python` 實測 `BOT_BUILD_OK Client`（零 `TypeError`/`NameError`）。
+  - **`motion_retarget.py` 4 條非流形邊修復**：診斷為 glTF float32 量化微縫（2 組重複邊界邊），新增 `_repair_mesh_micro_seams()`（`remove_doubles(1e-5)`＋`fill_holes(sides=8)`，完整保留權重與 UV）；重跑 `hero_m12d_upgraded` 後保留全部 **5 軌 NLA 動畫**、`min_foot_z_after_m >= 0.047m`，且 **Tier-1 九道硬門禁全 PASS（`G1–G5/G7–G9 PASS`、`G6 WARN`、`rc=0`）**。
+  - **工具面與全專案回歸**：`scripts/verify_tool_call_surfaces.py` → **`all_ok: true`**（FastMCP 11 工具＋`hermes_bridge` 7 筆資產）；全專案 **`88 tests`（`87 ok` / `1 skipped` / `0 failures`）**。
+- **下一步**：檢閱 `git status` 與各品類已發佈資產後統一本地提交；另可於空閒時以無 `--no-install` 啟動一次 Spellcast3D 完成其背景重型子工具安裝，並視需要重載 `:8770` `mcp-gateway`。
 
 ## Unity 驗收（2026-12-13）
 

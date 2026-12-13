@@ -31,13 +31,17 @@ if [[ ! -x "${PY_BIN}" ]]; then
 fi
 
 echo "Launching Spellcast3D sidecar on http://${HOST}:${PORT} via gpu-lease..."
-if [[ -f "${SIDECAR_DIR}/repo/app.py" ]]; then
+if [[ -d "${SIDECAR_DIR}/repo/code/spellcast" ]]; then
+  cd "${SIDECAR_DIR}/repo/code"
+  exec "${GPU_LEASE_BIN}" run --class HIGH --tag 3d-factory:spellcast3d -- \
+    "${PY_BIN}" -m spellcast --host "${HOST}" --port "${PORT}" --no-install
+elif [[ -f "${SIDECAR_DIR}/repo/app.py" ]]; then
   exec "${GPU_LEASE_BIN}" run --class HIGH --tag 3d-factory:spellcast3d -- \
     "${PY_BIN}" "${SIDECAR_DIR}/repo/app.py" --host "${HOST}" --port "${PORT}"
 elif [[ -f "${SIDECAR_DIR}/repo/launch.py" ]]; then
   exec "${GPU_LEASE_BIN}" run --class HIGH --tag 3d-factory:spellcast3d -- \
     "${PY_BIN}" "${SIDECAR_DIR}/repo/launch.py" --host "${HOST}" --port "${PORT}"
 else
-  echo "ERROR: Could not locate Spellcast3D entrypoint (app.py/launch.py) in ${SIDECAR_DIR}/repo" >&2
+  echo "ERROR: Could not locate Spellcast3D entrypoint (spellcast/app.py/launch.py) in ${SIDECAR_DIR}/repo" >&2
   exit 1
 fi

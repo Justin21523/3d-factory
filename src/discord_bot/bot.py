@@ -31,6 +31,7 @@ from src.discord_bot.handlers import (
     handle_export,
     handle_gen3d,
     handle_qc,
+    handle_spellcast,
     handle_status,
     is_authorized,
     parse_allowed_user_ids,
@@ -42,6 +43,8 @@ DISCORD_UPLOAD_DIR = os.path.join(ARTIFACTS_ROOT, "uploads", "discord")
 CategoryLiteral = Literal["prop", "hero", "modular"]
 ProfileLiteral = Literal["personal_unrestricted", "commercial_clean", "research"]
 EngineLiteral = Literal["godot", "unity", "threejs"]
+MeshEngineLiteral = Literal["trellis32", "pixal3d", "pixal3d_mv", "partcrafter", "holopart", "hunyuan21", "hunyuan2mv", "partpacker", "direct3d_s2"]
+TexSizeLiteral = Literal[512, 1024, 2048]
 
 
 def build_discord_bot() -> Any:
@@ -67,8 +70,12 @@ def build_discord_bot() -> Any:
         prompt="Text prompt describing the 3D asset",
         category="prop / hero / modular",
         profile="personal_unrestricted (default), commercial_clean, or research",
+        mesh_engine="Optional explicit mesh generation engine",
+        target_tris="Optional target triangle budget",
+        tex_size="Texture resolution (512 / 1024 / 2048)",
+        seed="Deterministic random seed",
         part_split="Enable PartCrafter multi-part generation",
-        enable_rigging="Enable SkinTokens auto-rigging (hero only)",
+        enable_rigging="Enable M12d hero auto-rigging (hero only)",
         motion_prompt="Optional motion prompt for hero animation",
         image="Optional reference image attachment",
     )
@@ -77,6 +84,10 @@ def build_discord_bot() -> Any:
         prompt: str,
         category: CategoryLiteral = "prop",
         profile: ProfileLiteral = "personal_unrestricted",
+        mesh_engine: Optional[MeshEngineLiteral] = None,
+        target_tris: Optional[int] = None,
+        tex_size: TexSizeLiteral = 1024,
+        seed: int = 42,
         part_split: bool = False,
         enable_rigging: bool = False,
         motion_prompt: Optional[str] = None,
@@ -102,6 +113,9 @@ def build_discord_bot() -> Any:
             reference_images=refs or None,
             category=category,
             profile=profile,
+            mesh_engine=mesh_engine,
+            target_tris=target_tris or 0,
+            tex_size=int(tex_size),
             part_split=part_split,
             enable_rigging=enable_rigging,
             motion_prompt=motion_prompt or "",
@@ -240,6 +254,39 @@ def build_discord_bot() -> Any:
             await interaction.followup.send(msg, file=discord.File(mp4, filename="preview.mp4"))
         else:
             await interaction.followup.send(msg)
+
+    @tree.command(name="spellcast", description="List Spellcast3D exports or relay-import one into Spoke B")
+    async def cmd_spellcast(
+        interaction: discord.Interaction,
+        rel_path: Optional[str] = None,
+        category: CategoryLiteral = "prop",
+        enable_rigging: bool = False,
+        run_retopo_bake: bool = True,
+    ) -> None:
+        if not _allowed(interaction):
+            return
+        res = handle_spellcast(
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            rel_path=rel_path,
+            category=category,
+            enable_rigging=enable_rigging,
+            run_retopo_bake=run_retopo_bake,
+            artifacts_root=ARTIFACTS_ROOT,
+            auto_run=False,
+        )
+        if not res.get("ok"):
+            await interaction.response.send_message(f"Spellcast 操作失敗：{res.get('error')}", ephemeral=True)
+            return
+        if not rel_path:
+            files = res.get("exports") or []
+            lines = [f"- `{f['rel_path']}` ({f.get('size_bytes', 0)} B)" for f in files[:15]]
+            await interaction.response.send_message("**Spellcast3D Exports**\n" + ("\n".join(lines) or "目錄目前無檔案"))
+            return
+        await interaction.response.send_message(
+            f"已從 Spellcast3D 接力入列：`{res['job_id']}`（資產 `{res['asset_id']}`，類型 `{category}`）"
+        )
 
     @client.event
     async def on_ready() -> None:

@@ -144,6 +144,9 @@ def handle_gen3d(
     reference_images: list[str] | None = None,
     category: str = "prop",
     profile: str = "personal_unrestricted",
+    mesh_engine: str | None = None,
+    target_tris: int = 0,
+    tex_size: int = 1024,
     part_split: bool = False,
     enable_rigging: bool = False,
     motion_prompt: str = "",
@@ -165,6 +168,9 @@ def handle_gen3d(
         profile=profile,
         prompt=prompt.strip(),
         reference_images=reference_images or None,
+        mesh_engine=mesh_engine,
+        target_tris=int(target_tris or 0),
+        tex_size=int(tex_size or 1024),
         part_split=bool(part_split),
         enable_rigging=bool(enable_rigging),
         motion_prompts=[motion_prompt.strip()] if motion_prompt and motion_prompt.strip() else None,
@@ -360,3 +366,38 @@ def handle_animate(
         dry_run=dry_run,
     )
     return {"authorized": True, **res}
+
+
+def handle_spellcast(
+    *,
+    user_id: int | str,
+    rel_path: str | None = None,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    asset_id: str = "",
+    category: str = "prop",
+    enable_rigging: bool = False,
+    run_retopo_bake: bool = True,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+    auto_run: bool = False,
+) -> dict[str, Any]:
+    """List Spellcast3D exports (when rel_path is empty) or relay-import one into Spoke B DAG."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    from src.asset_factory.spellcast_bridge import import_from_spellcast, list_spellcast_exports
+
+    if not rel_path or not rel_path.strip():
+        return {"ok": True, "authorized": True, **list_spellcast_exports()}
+    try:
+        state = import_from_spellcast(
+            rel_path.strip(),
+            asset_id=asset_id or _safe_slug(os.path.splitext(os.path.basename(rel_path))[0]),
+            category=category,
+            enable_rigging=bool(enable_rigging),
+            run_retopo_bake=bool(run_retopo_bake),
+            artifacts_root=artifacts_root,
+            auto_run=auto_run,
+        )
+        return {"ok": True, "authorized": True, "job_id": state["job_id"], "asset_id": state["asset_id"], "status": state["status"], "state": state}
+    except Exception as exc:
+        return {"ok": False, "authorized": True, "error": str(exc)}
