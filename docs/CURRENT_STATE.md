@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-14（P3-3 Spoke B v2.3：修復 P3-2 動捕靜默 Bug＋M-C 可動/可破壞＋M-E 變體/掛點＋M-G NPR/LOD/3D 列印）  
-- **目前階段**：**Spoke B v2.3（P3-3 完成；全專案 113 項測試：112 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-14（P3-4A Spoke B 全系統無人值守自動化總驗收完成）  
+- **目前階段**：**Spoke B v2.3（P3-4A 完成；全專案 116 項測試：115 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -123,6 +123,12 @@
   - **M-G（`export_presets.py`）**：`apply_npr_toon_preset()`（`anime_npr` + Inverted Hull outline）、`build_lod_bundle()`（`_LOD0 > _LOD1 > _LOD2`）、`export_3d_print()`（120mm 水密二進位 `.stl` 實測通過 header 與 byte 長度驗證）。
   - **四端全互通**：Web App 新增 `/variant`、`/destructible`、`/export_3dprint`（`?v=20261214v7`）；Discord Bot 新增 `/variant`、`/export_stl`（`.venv-bot` 實測 `BOT_BUILD_OK Client`）；FastMCP `create_server.py` 擴充至 13 工具（`verify_tool_call_surfaces.py` 19 工具 `all_ok: true`）；Hermes CLI 新增 `variant` / `destructible` / `attach-socket` / `export-stl`。
   - **總測試**：新增 `tests/test_v23_physics_variants_print.py`（4/4），全專案 **113 項測試（112 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **P3-4A（2026-12-14，全系統無人值守自動化總驗收＋Discord 聊天＋見證畫廊）**：
+  - **Discord Bot 自然語言聊天互動**：`handlers.py` 新增 `handle_chat_message()`（`:8082` `llm-local/iq3s` 意圖解析＋關鍵字確定性回退），`bot.py` 啟用 `intents.message_content = True`＋`on_message`（DM / `@mention` 白名單回覆文字與附件），實測 `.venv-bot` `BOT_BUILD_OK Client` 與 `:8082` 真實聊天分派通過。
+  - **歷史 `/mnt/c/ai_projects/assets3d/` 唯讀盤點與雙角色實測**：盤點產出 `artifacts/verification_v23/legacy_assets3d_audit.json`；RTX 5080 實跑 `chibifox_v23`（599.35s, 19,726 tris，誠實檢出 `G1/G6/G9` 瑕疵）與 `wizard_v23`（571.2s, 寬長袍綁骨 `rc=3` 如實紀錄）。
+  - **全品類後處理＋Spellcast3D＋Web App Playwright**：M-C（8 塊水密 `-convcol`）、M-E（`snow`/`moss`/`battle_damaged`＋`back_socket`）、M-G（`anime_npr`、`LOD0–LOD2`、120mm `.stl`）、M-F/M-H 全數完成；Spellcast3D `:8795` 實機 HTTP 200＋Playwright 截圖＋接力 `PUBLISHED`＋安全關閉釋放 VRAM；Web App Playwright 零外連零錯誤且 `vp-toolbar` 單行（`toolbar_single_row: true`）；FastMCP 19 工具＋Hermes CLI `all_ok: true`。
+  - **可視化總見證畫廊**：`artifacts/verification_v23/index.html`（可由 `http://127.0.0.1:8790/api/assets/verification_v23/index.html` 檢視）。
+  - **總測試**：新增 `tests/test_discord_chat_and_verification.py`（3/3），全專案 **116 項測試（115 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
 - **下一步**：銜接下一順位共用底座 **`M18｜agent-autonomy-lab`**。
 
 ## Unity 驗收（2026-12-13）

@@ -187,22 +187,26 @@ label.inline { flex-direction: row; align-items: center; gap: 5px; color: var(--
   left: 8px;
   right: 124px;
   display: flex;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
   align-items: center;
-  gap: 4px;
+  gap: 2px;
   background: rgba(23, 26, 34, 0.86);
   backdrop-filter: blur(6px);
   border: 1px solid rgba(255, 255, 255, 0.1);
   border-radius: 8px;
-  padding: 4px 6px;
+  padding: 3px 5px;
   z-index: 10;
 }
 .hud-btn {
   background: transparent;
   border: 1px solid transparent;
   color: var(--text);
-  font-size: 11px;
-  padding: 3px 7px;
+  font-size: 10px;
+  padding: 2px 5px;
+  white-space: nowrap;
+  flex-shrink: 0;
   border-radius: 5px;
   cursor: pointer;
 }

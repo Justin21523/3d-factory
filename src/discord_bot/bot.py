@@ -28,6 +28,7 @@ if REPO_ROOT not in sys.path:
 from src.asset_factory.dag_orchestrator import DEFAULT_ARTIFACTS_ROOT, run_asset_dag
 from src.discord_bot.handlers import (
     handle_animate,
+    handle_chat_message,
     handle_export,
     handle_export_stl,
     handle_face_vrm,
@@ -78,6 +79,7 @@ def build_discord_bot() -> Any:
         raise RuntimeError("DISCORD_ALLOWED_USER_IDS must contain at least one numeric User ID")
 
     intents = discord.Intents.default()
+    intents.message_content = True
     client = discord.Client(intents=intents)
     tree = app_commands.CommandTree(client)
 
@@ -519,6 +521,38 @@ def build_discord_bot() -> Any:
         await interaction.followup.send(
             f"主題包 `{res['kit_name']}` 已排程（{res['item_count']} 件，dry_run=`{res['dry_run']}`，併發上限 `{res['max_concurrent_heavy_stages']}`）。"
         )
+
+    @client.event
+    async def on_message(message: discord.Message) -> None:
+        if message.author.bot or (client.user and message.author.id == client.user.id):
+            return
+        if not is_authorized(message.author.id, is_bot=bool(message.author.bot), allowed_ids=allowed_ids):
+            return
+        is_dm = isinstance(message.channel, discord.DMChannel)
+        is_mentioned = bool(client.user and client.user in message.mentions)
+        if not (is_dm or is_mentioned):
+            return
+
+        saved_atts: list[str] = []
+        if message.attachments:
+            os.makedirs(DISCORD_UPLOAD_DIR, exist_ok=True)
+            for att in message.attachments[:4]:
+                ext = os.path.splitext(att.filename or "ref.png")[1].lower() or ".png"
+                dst = os.path.join(DISCORD_UPLOAD_DIR, f"{uuid.uuid4().hex[:8]}{ext}")
+                await att.save(dst)
+                saved_atts.append(dst)
+
+        res = await asyncio.to_thread(
+            handle_chat_message,
+            user_id=message.author.id,
+            is_bot=bool(message.author.bot),
+            allowed_ids=allowed_ids,
+            content=message.content or "",
+            attachments=saved_atts or None,
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        files = [discord.File(p, filename=os.path.basename(p)) for p in (res.get("attachments") or []) if os.path.isfile(p)]
+        await message.reply(res.get("reply") or "已處理。", files=files[:4])
 
     @client.event
     async def on_ready() -> None:

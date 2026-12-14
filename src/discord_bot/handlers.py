@@ -631,6 +631,187 @@ def handle_export_stl(
     return {"authorized": True, "asset_id": rec.get("asset_id") or asset_id, **res}
 
 
+def _keyword_route_intent(text: str, has_attachments: bool = False) -> tuple[str, dict[str, Any]]:
+    low = text.lower().strip()
+    if any(k in low for k in ("搜尋", "search", "find", "找資產", "檢索")):
+        q = re.sub(r"^(搜尋|search|find|找資產|檢索)[:：\s]*", "", text, flags=re.IGNORECASE).strip() or text
+        return "search", {"query": q}
+    if any(k in low for k in ("spellcast", "側車")):
+        return "spellcast", {}
+    if any(k in low for k in ("主題包", "kit", "套組")):
+        return "gen_kit", {"theme": text, "dry_run": True}
+    if any(k in low for k in ("stl", "3d列印", "3d 列印", "列印")):
+        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("export", "stl", "3d")), "iron_chest_smoke")
+        return "export_stl", {"asset_id": aid}
+    if any(k in low for k in ("vrm", "arkit", "表情")):
+        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("export", "vrm", "arkit")), "hero_m12d_upgraded")
+        return "face_vrm", {"asset_id": aid}
+    if any(k in low for k in ("雪地", "snow", "青苔", "moss", "戰損", "battle_damaged", "變體", "variant")):
+        style = "moss" if ("青苔" in low or "moss" in low) else ("battle_damaged" if ("戰損" in low or "battle" in low) else "snow")
+        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("variant", "snow", "moss", "battle_damaged")), "iron_chest_smoke")
+        return "variant", {"asset_id": aid, "style": style}
+    if any(k in low for k in ("破碎", "destructible", "fracture")):
+        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("destructible", "fracture")), "iron_chest_smoke")
+        return "destructible", {"asset_id": aid}
+    if any(k in low for k in ("qc", "品質", "體檢", "拼圖")):
+        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() != "qc"), "iron_chest_smoke")
+        return "qc", {"asset_id": aid}
+    if any(k in low for k in ("狀態", "status", "gpu", "佇列", "任務")):
+        return "status", {}
+    if any(k in low for k in ("動作", "animate", "走路", "跳舞", "揮手")):
+        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("animate",)), "hero_m12d_upgraded")
+        return "animate", {"asset_id": aid, "motion_prompt": text}
+    if has_attachments or any(k in low for k in ("生成", "製作", "做一個", "generate", "create", "gen3d")):
+        cat = "character" if any(k in low for k in ("角色", "人物", "npc", "hero", "character")) else "prop"
+        return "gen3d", {"prompt": text, "category": cat, "enable_rigging": cat == "character"}
+    return "status", {}
+
+
+def _llm_route_intent(
+    text: str,
+    *,
+    llm_endpoint: str = "http://127.0.0.1:8082/v1/chat/completions",
+    model: str = "llm-local/iq3s",
+    timeout: float = 12.0,
+) -> tuple[str, dict[str, Any]] | None:
+    import urllib.request
+
+    sys_prompt = (
+        "You are an intent router for 3D Factory. Map the user message to ONE JSON object: "
+        '{"intent":"<search|status|qc|gen3d|animate|variant|export_stl|face_vrm|destructible|spellcast|gen_kit>", "args":{...}}. '
+        "Return ONLY valid JSON."
+    )
+    payload = json.dumps(
+        {
+            "model": model,
+            "messages": [
+                {"role": "system", "content": sys_prompt},
+                {"role": "user", "content": text},
+            ],
+            "temperature": 0.0,
+            "max_tokens": 180,
+        }
+    ).encode("utf-8")
+    req = urllib.request.Request(
+        llm_endpoint,
+        data=payload,
+        headers={"Content-Type": "application/json"},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            data = json.loads(resp.read().decode("utf-8"))
+        content = data["choices"][0]["message"]["content"]
+        m = re.search(r"\{.*\}", content, re.DOTALL)
+        if not m:
+            return None
+        parsed = json.loads(m.group(0))
+        intent = str(parsed.get("intent") or "").strip()
+        args = parsed.get("args") if isinstance(parsed.get("args"), dict) else {}
+        valid = {"search", "status", "qc", "gen3d", "animate", "variant", "export_stl", "face_vrm", "destructible", "spellcast", "gen_kit"}
+        if intent in valid:
+            return intent, args
+    except Exception:
+        return None
+    return None
+
+
+def handle_chat_message(
+    *,
+    user_id: int | str,
+    content: str,
+    attachments: list[str] | None = None,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    use_llm: bool = True,
+    llm_endpoint: str = "http://127.0.0.1:8082/v1/chat/completions",
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+    dry_run_gen: bool = False,
+) -> dict[str, Any]:
+    """Natural-language Discord chat router with strict whitelist and keyword fallback."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+
+    text = re.sub(r"<@!?\d+>", "", content or "").strip()
+    if not text and not attachments:
+        return {"ok": True, "authorized": True, "intent": "help", "router": "static", "reply": "請輸入 3D 製作、搜尋或狀態查詢指令。", "attachments": []}
+
+    routed = _llm_route_intent(text, llm_endpoint=llm_endpoint) if (use_llm and text) else None
+    router_kind = "llm" if routed else "keyword"
+    intent, args = routed or _keyword_route_intent(text, has_attachments=bool(attachments))
+
+    out_files: list[str] = []
+    if intent == "search":
+        res = handle_search(user_id=user_id, allowed_ids=allowed_ids, query=str(args.get("query") or text))
+        hits = res.get("hits") or []
+        reply = f"搜尋 `{args.get('query') or text}` 命中 {len(hits)} 筆：" + ", ".join(h.get("asset_id", "") for h in hits[:5])
+    elif intent == "qc":
+        aid = str(args.get("asset_id") or "iron_chest_smoke")
+        res = handle_qc(user_id=user_id, allowed_ids=allowed_ids, asset_id=aid, artifacts_root=artifacts_root)
+        if res.get("qc_sheet_path"):
+            out_files.append(res["qc_sheet_path"])
+        reply = f"資產 `{aid}` QC：Tier-1 `{(res.get('tier1') or {}).get('passed')}` / Tier-2 `{(res.get('tier2') or {}).get('overall_pass')}`"
+    elif intent == "gen3d":
+        res = handle_gen3d(
+            user_id=user_id,
+            allowed_ids=allowed_ids,
+            prompt=str(args.get("prompt") or text),
+            reference_images=attachments,
+            category=str(args.get("category") or "prop"),
+            enable_rigging=bool(args.get("enable_rigging", False)),
+            dry_run_gen=dry_run_gen,
+            artifacts_root=artifacts_root,
+            auto_run=False,
+        )
+        reply = f"已排程 3D 生成任務 `{res.get('job_id')}`（資產 `{res.get('asset_id')}`，類型 `{res.get('category')}`）。" if res.get("ok") else f"建單失敗：{res.get('error')}"
+    elif intent == "variant":
+        aid = str(args.get("asset_id") or "iron_chest_smoke")
+        style = str(args.get("style") or "snow")
+        res = handle_variant(user_id=user_id, allowed_ids=allowed_ids, asset_id=aid, style=style, artifacts_root=artifacts_root)
+        if res.get("compare_jpg"):
+            out_files.append(res["compare_jpg"])
+        reply = f"已完成 `{aid}` `{style}` 材質變體：`{res.get('out_glb')}`" if res.get("ok") else f"變體失敗：{res.get('error')}"
+    elif intent == "export_stl":
+        aid = str(args.get("asset_id") or "iron_chest_smoke")
+        res = handle_export_stl(user_id=user_id, allowed_ids=allowed_ids, asset_id=aid, artifacts_root=artifacts_root)
+        if res.get("out_stl"):
+            out_files.append(res["out_stl"])
+        reply = f"已完成 `{aid}` 3D 列印 STL（{res.get('tri_count', 0)} 面）" if res.get("ok") else f"STL 匯出失敗：{res.get('error')}"
+    elif intent == "face_vrm":
+        aid = str(args.get("asset_id") or "hero_m12d_upgraded")
+        res = handle_face_vrm(user_id=user_id, allowed_ids=allowed_ids, asset_id=aid, artifacts_root=artifacts_root)
+        if res.get("expression_sheet_path"):
+            out_files.append(res["expression_sheet_path"])
+        reply = f"已完成 `{aid}` ARKit 52＋VRM 1.0：`{res.get('vrm_path')}`" if res.get("ok") else f"VRM 失敗：{res.get('error')}"
+    elif intent == "destructible":
+        aid = str(args.get("asset_id") or "iron_chest_smoke")
+        res = handle_destructible(user_id=user_id, allowed_ids=allowed_ids, asset_id=aid, artifacts_root=artifacts_root)
+        reply = f"已完成 `{aid}` 破碎對組（{res.get('piece_count', 0)} 塊）" if res.get("ok") else f"破碎失敗：{res.get('error')}"
+    elif intent == "animate":
+        aid = str(args.get("asset_id") or "hero_m12d_upgraded")
+        res = handle_animate(user_id=user_id, allowed_ids=allowed_ids, asset_id=aid, motion_prompt=str(args.get("motion_prompt") or text), dry_run=dry_run_gen, artifacts_root=artifacts_root)
+        reply = f"動作 `{aid}`：{res.get('ok')}"
+    elif intent == "spellcast":
+        res = handle_spellcast(user_id=user_id, allowed_ids=allowed_ids, artifacts_root=artifacts_root)
+        reply = f"Spellcast3D 側車 `{'ONLINE' if res.get('sidecar_online') else 'OFFLINE'}`，匯出檔 {res.get('count', 0)} 個。"
+    elif intent == "gen_kit":
+        res = handle_gen_kit(user_id=user_id, allowed_ids=allowed_ids, theme=str(args.get("theme") or text), dry_run=True, artifacts_root=artifacts_root)
+        reply = f"主題包 `{res.get('kit_name')}` 已排程（{res.get('item_count', 0)} 件）。"
+    else:
+        res = handle_status(user_id=user_id, allowed_ids=allowed_ids, artifacts_root=artifacts_root)
+        reply = f"目前共 {res.get('count', 0)} 筆任務；gpu-lease：`{res.get('gpu_lease')}`"
+
+    return {
+        "ok": bool(res.get("ok", True)),
+        "authorized": True,
+        "intent": intent,
+        "router": router_kind,
+        "reply": reply,
+        "attachments": [p for p in out_files if p and os.path.isfile(p)],
+        "result": res,
+    }
+
+
 def handle_gen_kit(
     *,
     user_id: int | str,
