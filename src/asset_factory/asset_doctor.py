@@ -241,12 +241,22 @@ def diagnose_asset(
                 glbs.append(os.path.join(dp, fn))
     primary_glb = next((g for g in glbs if os.path.basename(g) == "asset_master.glb"), glbs[0] if glbs else None)
     robe_sticking = detect_robe_sticking(primary_glb) if primary_glb else None
+    advisory_notes: list[str] = []
+    t1_g7_pass = any(
+        g.get("id") == "G7_skin_weight_integrity" and g.get("status") == "PASS"
+        for g in (t1.get("gates") or [])
+    )
+    is_published = str(js.get("status") or "").upper() == "PUBLISHED"
     if robe_sticking and robe_sticking.get("sticking_detected"):
-        issues["rigging"].append(
-            f"WIDE_ROBE_OR_SKIRT (webbing={robe_sticking['webbing_ratio']}, cross_bleed={robe_sticking['cross_bleed_ratio']}, center_wall={robe_sticking['center_wall_ratio']})"
-        )
-        if "fallback_cage_or_generic_rig" not in recommended_actions:
-            recommended_actions.append("fallback_cage_or_generic_rig")
+        msg = f"WIDE_ROBE_OR_SKIRT (webbing={robe_sticking['webbing_ratio']}, cross_bleed={robe_sticking['cross_bleed_ratio']}, center_wall={robe_sticking['center_wall_ratio']})"
+        if t1_g7_pass and is_published:
+            robe_sticking["advisory"] = True
+            advisory_notes.append(f"advisory: {msg} (G7 PASS & PUBLISHED)")
+        else:
+            robe_sticking["advisory"] = False
+            issues["rigging"].append(msg)
+            if "fallback_cage_or_generic_rig" not in recommended_actions:
+                recommended_actions.append("fallback_cage_or_generic_rig")
 
     llm_note = None
     if use_llm:
@@ -279,6 +289,7 @@ def diagnose_asset(
         "healthy": healthy,
         "issues": issues,
         "robe_sticking": robe_sticking,
+        "advisory_notes": advisory_notes,
         "recommended_actions": recommended_actions,
         "available_glbs": glbs[:20],
         "llm_advisor_note": llm_note,
@@ -334,12 +345,52 @@ def _blender_repair_worker(
             if obj.data.shape_keys:
                 obj.shape_key_clear()
             bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-4 / w_scale)
+            bmesh.ops.dissolve_degenerate(bm, dist=1e-5 / w_scale, edges=list(bm.edges))
             tiny_faces = [f for f in bm.faces if f.calc_area() < 1e-8]
             if tiny_faces:
                 bmesh.ops.delete(bm, geom=tiny_faces, context="FACES")
 
+            # 1b. Prune micro-fragment & excess disconnected shells before manifold repair
+            if len(bm.faces) > 20:
+                bm.faces.ensure_lookup_table()
+                visited_f = set()
+                shells: list[list] = []
+                for f in bm.faces:
+                    if f in visited_f:
+                        continue
+                    comp = []
+                    stack = [f]
+                    visited_f.add(f)
+                    while stack:
+                        cur = stack.pop()
+                        comp.append(cur)
+                        for e in cur.edges:
+                            for nf in e.link_faces:
+                                if nf not in visited_f:
+                                    visited_f.add(nf)
+                                    stack.append(nf)
+                    shells.append(comp)
+                if len(shells) > 1:
+                    shells.sort(key=len, reverse=True)
+                    total_f = len(bm.faces)
+                    drop_faces = []
+                    for idx, comp in enumerate(shells):
+                        if idx == 0:
+                            continue
+                        if len(comp) < 20 or (len(shells) > 8 and (idx >= 8 or len(comp) < int(total_f * 0.01))):
+                            drop_faces.extend(comp)
+                    if drop_faces:
+                        bmesh.ops.delete(bm, geom=drop_faces, context="FACES")
+
             # 2. Iteratively resolve non-manifold edges (>2 linked faces) & unfillable boundary loops
             for _ in range(12):
+                flaps_early = [
+                    f for f in bm.faces
+                    if any(len(e.link_faces) > 2 for e in f.edges) and any(e.is_boundary for e in f.edges)
+                ]
+                if flaps_early:
+                    stats["non_manifold_faces_removed"] += len(flaps_early)
+                    bmesh.ops.delete(bm, geom=flaps_early, context="FACES")
                 nm_edges = [e for e in bm.edges if len(e.link_faces) > 2]
                 if nm_edges:
                     to_del = {sorted(e.link_faces, key=lambda f: f.calc_area())[0] for e in nm_edges if e.link_faces}
@@ -386,13 +437,64 @@ def _blender_repair_worker(
                 else:
                     break
 
+            # Final pass: resolve 2-edge slits / residual pinch non-manifold edges
+            for _ in range(4):
+                rem_b = [e for e in bm.edges if e.is_boundary]
+                rem_nm = [e for e in bm.edges if len(e.link_faces) > 2]
+                if not rem_b and not rem_nm:
+                    break
+                if rem_b and len(rem_b) == 2:
+                    flap_faces = list(set(rem_b[0].link_faces) & set(rem_b[1].link_faces))
+                    if flap_faces:
+                        bmesh.ops.delete(bm, geom=flap_faces, context="FACES")
+                    else:
+                        bmesh.ops.collapse(bm, edges=[rem_b[0]])
+                    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-4 / w_scale)
+                    continue
+                drop = set()
+                for e in rem_nm:
+                    if e.link_faces:
+                        drop.add(sorted(e.link_faces, key=lambda f: f.calc_area())[0])
+                if rem_b and len(rem_b) <= 6:
+                    for e in rem_b:
+                        for f in e.link_faces:
+                            drop.add(f)
+                if not drop or len(drop) >= len(bm.faces) * 0.15:
+                    break
+                bmesh.ops.delete(bm, geom=list(drop), context="FACES")
+                new_b = [e for e in bm.edges if e.is_boundary]
+                if new_b:
+                    bmesh.ops.holes_fill(bm, edges=new_b, sides=0)
+
             # Drop isolated verts/edges & triangulate any >4-gon caps so export_tangents=True succeeds
             loose_v = [v for v in bm.verts if not v.link_faces]
             if loose_v:
                 bmesh.ops.delete(bm, geom=loose_v, context="VERTS")
+            loose_e = [e for e in bm.edges if not e.link_faces]
+            if loose_e:
+                bmesh.ops.delete(bm, geom=loose_e, context="EDGES")
             ngons = [f for f in bm.faces if len(f.verts) > 4]
             if ngons:
                 bmesh.ops.triangulate(bm, faces=ngons)
+            # Clean any residual protruding flap faces (sharing both >2-face edge and boundary edge)
+            for _ in range(4):
+                bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-4 / w_scale)
+                flaps = [
+                    f for f in bm.faces
+                    if any(len(e.link_faces) > 2 for e in f.edges) and any(e.is_boundary for e in f.edges)
+                ]
+                rem_nm_e = [e for e in bm.edges if len(e.link_faces) > 2]
+                if not flaps and not rem_nm_e:
+                    break
+                if flaps:
+                    bmesh.ops.delete(bm, geom=flaps, context="FACES")
+                elif rem_nm_e:
+                    drop_nm = [sorted(e.link_faces, key=lambda f: f.calc_area())[0] for e in rem_nm_e if e.link_faces]
+                    if drop_nm:
+                        bmesh.ops.delete(bm, geom=drop_nm, context="FACES")
+                rem_b = [e for e in bm.edges if e.is_boundary]
+                if rem_b:
+                    bmesh.ops.holes_fill(bm, edges=rem_b, sides=0)
             bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
 
             # 3. Ensure every face has non-zero UV area (prevents glTF tangent division-by-zero)

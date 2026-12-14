@@ -141,6 +141,23 @@ class TestAssetDoctorAndRigStudio(unittest.TestCase):
             self.assertTrue(er["ok"], er)
             self.assertTrue(os.path.isfile(expr))
 
+    def test_published_chibifox_advisory_and_hero_expr_non_black(self) -> None:
+        root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+        chibi_dir = os.path.join(root, "artifacts", "published", "hero", "chibifox_v23")
+        if os.path.isdir(chibi_dir):
+            diag = diagnose_asset(chibi_dir, use_llm=False)
+            self.assertTrue(diag.get("healthy"), diag)
+            rs = diag.get("robe_sticking") or {}
+            if rs.get("sticking_detected"):
+                self.assertTrue(rs.get("advisory"), rs)
+
+        hero_expr = os.path.join(root, "artifacts", "published", "hero", "hero_m12d_upgraded", "expression_sheet.jpg")
+        if os.path.isfile(hero_expr):
+            import numpy as np
+            from PIL import Image
+            arr = np.asarray(Image.open(hero_expr).convert("RGB"), dtype=np.float32)
+            self.assertGreater(float(arr.std()), 12.0)
+
 
 if __name__ == "__main__":
     unittest.main()

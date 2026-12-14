@@ -119,6 +119,22 @@ class TestSpellcastBridge(unittest.TestCase):
         self.assertTrue(os.path.isfile(os.path.join(pub_dir, "asset_master.glb")))
         self.assertTrue(os.path.isfile(os.path.join(pub_dir, "tier1_qc_report.json")))
 
+    def test_spellcast_live_report_closure_contract(self) -> None:
+        import json
+
+        rep_path = os.path.join(
+            os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
+            "artifacts",
+            "verification_v23",
+            "spellcast_live_report.json",
+        )
+        if not os.path.isfile(rep_path):
+            self.skipTest("spellcast_live_report.json not generated in this environment")
+        with open(rep_path, "r", encoding="utf-8") as f:
+            rep = json.load(f)
+        self.assertTrue(bool(rep.get("export_generated_glb")), rep)
+        self.assertEqual(rep.get("relay_status"), "PUBLISHED", rep)
+
 
 if __name__ == "__main__":
     unittest.main()

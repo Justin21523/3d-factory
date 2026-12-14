@@ -24,7 +24,10 @@ export SPELLCAST3D_HOST="${HOST}"
 export SPELLCAST3D_PORT="${PORT}"
 export SPELLCAST3D_EXPORT_DIR="${SIDECAR_DIR}/exports"
 
-PY_BIN="${SIDECAR_DIR}/venv/bin/python"
+PY_BIN="${SIDECAR_DIR}/repo/code/venvs/hub/bin/python"
+if [[ ! -x "${PY_BIN}" ]]; then
+  PY_BIN="${SIDECAR_DIR}/venv/bin/python"
+fi
 if [[ ! -x "${PY_BIN}" ]]; then
   echo "ERROR: Isolated venv missing at ${PY_BIN}" >&2
   exit 1

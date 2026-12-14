@@ -189,6 +189,7 @@ def _rescue_and_publish_character(
 
 def step_rescue_both_characters() -> dict[str, Any]:
     from src.asset_factory.asset_rag import index_published_assets
+    from src.asset_factory.face_vrm_pipeline import render_expression_sheet
     from src.asset_factory.preview_video import render_preview_video, render_rig_xray_and_filmstrip
     from src.asset_factory.qc_cli import run_qc
     from src.asset_factory.rig_motion_studio import inspect_rig_and_motions
@@ -219,6 +220,7 @@ def step_rescue_both_characters() -> dict[str, Any]:
         rig_type="humanoid",
     )
     hero_t1_ok = (hero_t1_rc == 0) and bool(hero_t1_rep and hero_t1_rep.get("passed"))
+    render_expression_sheet(hero_glb, os.path.join(hero_pub, "expression_sheet.jpg"))
     render_preview_video(hero_glb, os.path.join(hero_pub, "preview.mp4"))
     hero_xray = render_rig_xray_and_filmstrip(
         hero_glb,
@@ -497,6 +499,16 @@ def step_discord_15cmds_and_8chats() -> dict[str, Any]:
     chat_logs = []
     for prompt in chat_prompts:
         res = handle_chat_message(user_id=123456, allowed_ids=wl, content=prompt, use_llm=True)
+        att_items = []
+        for ap in (res.get("attachments") or []):
+            bn = os.path.basename(ap)
+            sz = os.path.getsize(ap) if os.path.isfile(ap) else 0
+            media_rel = None
+            if os.path.isfile(ap) and bn.lower().endswith((".jpg", ".jpeg", ".png")):
+                dst = os.path.join(MEDIA_DIR, f"discord_att_{bn}")
+                shutil.copy2(ap, dst)
+                media_rel = f"media/discord_att_{bn}"
+            att_items.append({"name": bn, "bytes": sz, "media": media_rel})
         chat_logs.append(
             {
                 "user": prompt,
@@ -504,11 +516,19 @@ def step_discord_15cmds_and_8chats() -> dict[str, Any]:
                 "router": res.get("router"),
                 "ok": res.get("ok"),
                 "reply": res.get("reply"),
-                "attachments": [os.path.basename(a) for a in (res.get("attachments") or [])],
+                "attachments": [x["name"] for x in att_items],
+                "attachment_items": att_items,
             }
         )
 
-    out = {"ran_at": _now_iso(), "slash_results": slash_results, "chat_logs": chat_logs}
+    rep_btn = handle_repair(user_id=123456, allowed_ids=wl, asset_id="wizard_v23")
+    rig_btn = handle_rig_qa(user_id=123456, allowed_ids=wl, asset_id="hero_m12d_upgraded")
+    repair_action_view_logs = [
+        {"custom_id": "doc:repair:wizard_v23", "ok": rep_btn.get("ok"), "tier1_passed": rep_btn.get("tier1_passed")},
+        {"custom_id": "doc:rig_qa:hero_m12d_upgraded", "ok": rig_btn.get("ok"), "bone_count": rig_btn.get("bone_count"), "clip_count": rig_btn.get("clip_count")},
+    ]
+
+    out = {"ran_at": _now_iso(), "slash_results": slash_results, "chat_logs": chat_logs, "repair_action_view": repair_action_view_logs}
     _save_json(os.path.join(VERIF_DIR, "discord_full_log.json"), out)
     return out
 
@@ -556,6 +576,26 @@ def build_upgraded_gallery() -> str:
     sc_sub = _load("spellcast_subtools.json")
     wa_surf = _load("webapp_and_surfaces.json")
 
+    def _clip_rows(clips: list[dict[str, Any]]) -> str:
+        return "".join(
+            "<tr>"
+            f"<td>{html.escape(str(cl.get('clip_name')))}</td>"
+            f"<td>{cl.get('duration_s')}s</td>"
+            f"<td>{cl.get('foot_sliding_score', '-')}</td>"
+            f"<td>{cl.get('slide_m')}m</td>"
+            f"<td>{round(float(cl.get('skate_ratio', 0.0)) * 100.0, 1)}%</td>"
+            f"<td>{cl.get('max_penetration_mm', 0.0)}</td>"
+            f"<td>{cl.get('mean_floating_mm', 0.0)}</td>"
+            f"<td>{cl.get('mean_jerk_m_s3', 0.0)}</td>"
+            f"<td>{cl.get('joint_limit_violations', 0)}</td>"
+            f"<td>{cl.get('loop_delta_deg', 0.0)}°</td>"
+            f"<td><span class='badge {cl.get('grade')}'>{cl.get('grade')}</span></td>"
+            "</tr>"
+            for cl in (clips or [])
+        )
+
+    _qa_hdr = "<tr><th>Clip</th><th>Dur</th><th>Score</th><th>Slide</th><th>Skate%</th><th>Pen(mm)</th><th>Float(mm)</th><th>Jerk</th><th>JointViol</th><th>Loop°</th><th>Grade</th></tr>"
+
     # Block 1: 3 Diverse Characters (STRICT zero-fake-green rule)
     char_blocks = []
     for c in rescued.get("characters", []):
@@ -563,10 +603,7 @@ def build_upgraded_gallery() -> str:
         t1_ok = bool(c.get("tier1_passed"))
         badge_cls = "PASS" if t1_ok else "FAIL"
         badge_txt = "PUBLISHED (9/9 PASS)" if t1_ok else f"QUARANTINE (Tier-1 FAIL: {', '.join(c.get('tier1_failed_gates') or [])})"
-        clips_rows = "".join(
-            f"<tr><td>{html.escape(cl['clip_name'])}</td><td>{cl['duration_s']}s</td><td>{cl['slide_m']}m</td><td>{cl['min_foot_z_m']}m</td><td><span class='badge {cl['grade']}'>{cl['grade']}</span></td></tr>"
-            for cl in (c.get("rig_qa", {}).get("clips") or [])
-        )
+        clips_rows = _clip_rows(c.get("rig_qa", {}).get("clips") or [])
         char_blocks.append(
             f"""
             <div class="card">
@@ -581,23 +618,37 @@ def build_upgraded_gallery() -> str:
                 <figure><video controls muted loop src="media/{aid}_preview.mp4"></video><figcaption>Turntable Preview MP4</figcaption></figure>
                 <figure><video controls muted loop src="media/{aid}_rig_xray.mp4"></video><figcaption>Skeleton X-Ray Motion MP4</figcaption></figure>
               </div>
-              <table><tr><th>Clip</th><th>Dur</th><th>Slide</th><th>MinFootZ</th><th>Grade</th></tr>{clips_rows}</table>
+              <table>{_qa_hdr}{clips_rows}</table>
             </div>
             """
         )
 
     hero_qa = rescued.get("hero_m12d_upgraded_qa") or {}
     hero_t1_ok = bool(rescued.get("hero_m12d_upgraded_t1_ok", True))
-    hero_rows = "".join(
-        f"<tr><td>{html.escape(cl['clip_name'])}</td><td>{cl['duration_s']}s</td><td>{cl['slide_m']}m</td><td>{cl['min_foot_z_m']}m</td><td><span class='badge {cl['grade']}'>{cl['grade']}</span></td></tr>"
-        for cl in (hero_qa.get("clips") or [])
-    )
+    hero_rows = _clip_rows(hero_qa.get("clips") or [])
 
     wa_imgs = "".join(f"<figure><img class='zoomable' src='{v}' alt='{k}' /><figcaption>{k}</figcaption></figure>" for k, v in (wa6.get("shots") or {}).items())
     slash_rows = "".join(f"<span class='tag'>{s['cmd']}: {'OK' if s['ok'] else 'FAIL'}</span> " for s in (disc.get("slash_results") or []))
+
+    def _fmt_att(ch: dict[str, Any]) -> str:
+        items = ch.get("attachment_items") or []
+        if not items:
+            return ", ".join(ch.get("attachments") or []) or "-"
+        parts = []
+        for it in items:
+            if it.get("media"):
+                parts.append(f"<img class='zoomable' src='{html.escape(it['media'])}' alt='{html.escape(it['name'])}' style='max-width:96px;border-radius:6px;display:block;margin-bottom:3px;' /><small>{html.escape(it['name'])}</small>")
+            else:
+                parts.append(f"<code>{html.escape(it['name'])}</code> ({it.get('bytes', 0)} B)")
+        return "".join(parts)
+
     chat_rows = "".join(
-        f"<tr><td>{html.escape(ch['user'])}</td><td><code>{ch['intent']}</code> ({ch['router']})</td><td>{html.escape(str(ch['reply']))}</td><td>{', '.join(ch['attachments']) or '-'}</td></tr>"
+        f"<tr><td>{html.escape(ch['user'])}</td><td><code>{ch['intent']}</code> ({ch['router']})</td><td>{html.escape(str(ch['reply']))}</td><td>{_fmt_att(ch)}</td></tr>"
         for ch in (disc.get("chat_logs") or [])
+    )
+    rav_rows = "".join(
+        f"<span class='tag'>{html.escape(r['custom_id'])}: {'OK' if r['ok'] else 'FAIL'}</span> "
+        for r in (disc.get("repair_action_view") or [])
     )
     sc_rows = "".join(
         f"<tr><td>{k}</td><td>{'INSTALLED' if v['installed'] else 'MISSING'}</td><td>{v['symlink_to_ai_models']}</td></tr>"
@@ -607,6 +658,9 @@ def build_upgraded_gallery() -> str:
     all_t1_ok = hero_t1_ok and all(bool(c.get("tier1_passed")) for c in rescued.get("characters", []))
     tools_ok = wa_surf.get("tool_call_surfaces", {}).get("all_ok")
     total_tools = wa_surf.get("tool_call_surfaces", {}).get("fastmcp_registry", {}).get("total_tools", 23)
+    sc_relay_st = sc_live.get("relay_status") or (sc_live.get("relay_import") or {}).get("status") or sc.get("relay", {}).get("status")
+    sc_glb_name = sc_live.get("export_generated_glb") or "-"
+    sc_s5 = (sc_live.get("screenshots") or {}).get("s5_spoke_b_published") or "media/spellcast_s5_spoke_b_published.jpg"
 
     doc = f"""<!DOCTYPE html>
 <html lang="zh-Hant">
@@ -623,7 +677,8 @@ def build_upgraded_gallery() -> str:
     .badge.WARN {{ background:rgba(255,171,0,0.2); color:#ffab00; }}
     .badge.FAIL {{ background:rgba(255,86,48,0.22); color:#ff5630; }}
     .media-grid {{ display:grid; grid-template-columns:repeat(auto-fit, minmax(220px, 1fr)); gap:10px; margin:10px 0; }}
-    .media-grid img, .media-grid video, figure img {{ width:100%; border-radius:8px; border:1px solid #2c3342; background:#090b10; }}
+    .media-grid-2col {{ display:grid; grid-template-columns:repeat(2, minmax(480px, 1fr)); gap:14px; margin:12px 0; }}
+    .media-grid img, .media-grid video, .media-grid-2col img, .media-grid-2col video, figure img {{ width:100%; border-radius:8px; border:1px solid #2c3342; background:#090b10; }}
     img.zoomable {{ cursor: zoom-in; transition: transform 0.15s ease; }}
     img.zoomable:hover {{ transform: scale(1.015); border-color:#4c9aff; }}
     figure {{ margin:0; }} figcaption {{ font-size:12px; color:#9aa4b8; text-align:center; margin-top:4px; }}
@@ -644,7 +699,8 @@ def build_upgraded_gallery() -> str:
       產出時間：{_now_iso()} ｜
       RAG 索引筆數：<strong>{rescued.get('rag_index', {}).get('indexed_count', '-')}</strong> ｜
       FastMCP 工具：<strong>{total_tools}</strong> (<span class="badge {'PASS' if tools_ok else 'FAIL'}">all_ok={tools_ok}</span>) ｜
-      三角色 Tier-1 9 道硬門禁：<span class="badge {'PASS' if all_t1_ok else 'FAIL'}">{'3/3 100% PASS' if all_t1_ok else 'PARTIAL / FAIL'}</span>
+      三角色 Tier-1 9 道硬門禁：<span class="badge {'PASS' if all_t1_ok else 'FAIL'}">{'3/3 100% PASS' if all_t1_ok else 'PARTIAL / FAIL'}</span> ｜
+      Spellcast3D 實機出模與接力：<span class="badge {'PASS' if sc_relay_st == 'PUBLISHED' else 'WARN'}">{html.escape(str(sc_relay_st))} ({html.escape(str(sc_glb_name))})</span>
     </p>
   </div>
 
@@ -658,43 +714,49 @@ def build_upgraded_gallery() -> str:
       <figure><video controls muted loop src="media/hero_m12d_upgraded_preview.mp4"></video><figcaption>Turntable Preview MP4</figcaption></figure>
       <figure><video controls muted loop src="media/hero_m12d_upgraded_rig_xray.mp4"></video><figcaption>Skeleton X-Ray Motion MP4</figcaption></figure>
     </div>
-    <table><tr><th>Clip</th><th>Dur</th><th>Slide</th><th>MinFootZ</th><th>Grade</th></tr>{hero_rows}</table>
+    <table>{_qa_hdr}{hero_rows}</table>
   </div>
   {"".join(char_blocks)}
 
-  <h2>區塊 2：全品類道具／環境與 M-C／M-E／M-G 後製模組實產</h2>
+  <h2>區塊 2：全品類道具／環境與 M-C／M-E／M-G／M-F／M-H 後製模組實產</h2>
   <div class="card">
+    <p>M-C 可動與破碎（8 塊水密凸包）｜ M-E 材質變體（Snow / Moss / Battle-Damaged）與 Socket 換裝 ｜ M-G LOD0→LOD1→LOD2 降面 ＋ 120mm 3D 列印 STL ＋ NPR 描邊 ｜ M-F 中文 RAG 實測（寶箱→iron_chest_smoke #1）｜ M-H 階段式主題包</p>
     <div class="media-grid">
       <figure><img class="zoomable" src="media/mc_intact.jpg" alt="M-C Intact" /><figcaption>M-C 可動機關 (Intact)</figcaption></figure>
       <figure><img class="zoomable" src="media/mc_fractured.jpg" alt="M-C Fractured" /><figcaption>M-C 可破壞預破碎 (8 塊凸包)</figcaption></figure>
-      <figure><img class="zoomable" src="media/me_snow.jpg" alt="M-E Snow" /><figcaption>M-E 雪地材質變體</figcaption></figure>
+      <figure><img class="zoomable" src="media/me_snow.jpg" alt="M-E Snow" /><figcaption>M-E 雪地材質變體 (Snow)</figcaption></figure>
+      <figure><img class="zoomable" src="media/me_moss.jpg" alt="M-E Moss" /><figcaption>M-E 青苔材質變體 (Moss)</figcaption></figure>
+      <figure><img class="zoomable" src="media/me_battle_damaged.jpg" alt="M-E Battle Damaged" /><figcaption>M-E 戰損材質變體 (Battle Damaged)</figcaption></figure>
       <figure><img class="zoomable" src="media/me_socket_backpack.jpg" alt="M-E Socket" /><figcaption>M-E Socket 掛點換裝</figcaption></figure>
       <figure><img class="zoomable" src="media/mg_npr_outline.jpg" alt="M-G NPR" /><figcaption>M-G 卡通描邊渲染</figcaption></figure>
     </div>
   </div>
 
-  <h2>區塊 3：Web App (:8790) 實操作錄影 ＋ 10 張步驟截圖</h2>
+  <h2>區塊 3：Web App (:8790) 全功能實操作錄影 ＋ 10 張步驟大圖</h2>
   <div class="card">
-    <p>錄影路徑：<code>{html.escape(str(wa6.get('walkthrough_mp4')))}</code> ({wa6.get('walkthrough_bytes', 0)} bytes) ｜ 截圖數：{wa6.get('shot_count', len(wa6.get('shots') or {}))} ｜ Page Errors：{len(wa6.get('errors') or [])}</p>
-    <div class="media-grid">
+    <p>錄影路徑：<code>{html.escape(str(wa6.get('walkthrough_mp4')))}</code> ({wa6.get('walkthrough_bytes', 0)} bytes) ｜ 截圖數：{wa6.get('shot_count', len(wa6.get('shots') or {}))} ｜ 動畫實播時間推進：<strong>{html.escape(str(wa6.get('anim_time_advanced')))}</strong> ｜ Page Errors：{len(wa6.get('errors') or [])}</p>
+    <div class="media-grid-2col">
       <figure><video controls muted loop src="{html.escape(str(wa6.get('walkthrough_mp4') or 'media/webapp_e2e_walkthrough.mp4'))}"></video><figcaption>Web App Playwright E2E 實操作錄影</figcaption></figure>
       {wa_imgs}
     </div>
   </div>
 
-  <h2>區塊 4：Discord Bot 15 Slash 指令 ＋ 8 則 :8082 LLM 自然語言實測</h2>
+  <h2>區塊 4：Discord Bot 15 Slash 指令 ＋ 8 則 :8082 LLM 自然語言 ＋ RepairActionView 按鈕實測</h2>
   <div class="card">
     <div>{slash_rows}</div>
+    <div style="margin-top:6px;">持久化按鈕實測：{rav_rows}</div>
     <table><tr><th>使用者輸入</th><th>LLM 路由意圖</th><th>Bot 回覆</th><th>附件</th></tr>{chat_rows}</table>
   </div>
 
-  <h2>區塊 5：Spellcast3D (:8795) 實機操作截圖、子工具盤點與接力見證</h2>
+  <h2>區塊 5：Spellcast3D (:8795) 完整 5 步實戰流程、子工具盤點與接力見證</h2>
   <div class="card">
-    <p>Live HTTP 200: <strong>{sc_live.get('started')}</strong> ｜ Step1→2 像素差異: <strong>{sc_live.get('pixel_diff_step1_vs_step2_pct')}%</strong> ｜ VRAM Freed: <strong>{sc_live.get('vram_freed')}</strong> ｜ Relay: <strong>{(sc_live.get('relay_import') or {}).get('status') or sc.get('relay', {}).get('status')}</strong> ｜ 補裝指令：<code>{html.escape(sc_sub.get('install_command', ''))}</code></p>
+    <p>Live HTTP 200: <strong>{sc_live.get('started')}</strong> ｜ 產出 GLB: <code>{html.escape(str(sc_glb_name))}</code> ({sc_live.get('export_bytes', 0)} B) ｜ VRAM Freed: <strong>{sc_live.get('vram_freed')}</strong> ｜ Spoke B 接力終態: <strong>{html.escape(str(sc_relay_st))}</strong> ｜ 補裝指令：<code>{html.escape(sc_sub.get('install_command', ''))}</code></p>
     <div class="media-grid">
-      <figure><img class="zoomable" src="media/spellcast_step1_home.png" alt="Spellcast3D Step 1 Home" /><figcaption>Step 1：Spellcast3D :8795 啟動首頁</figcaption></figure>
-      <figure><img class="zoomable" src="media/spellcast_step2_image_loaded.png" alt="Spellcast3D Step 2 Image Loaded" /><figcaption>Step 2：實際上傳概念圖進工作台 (差異 {sc_live.get('pixel_diff_step1_vs_step2_pct')}%)</figcaption></figure>
-      <figure><img class="zoomable" src="media/spellcast_step3_pipeline_view.png" alt="Spellcast3D Step 3 Pipeline" /><figcaption>Step 3：3D / Retopo / Export 管線視圖</figcaption></figure>
+      <figure><img class="zoomable" src="media/spellcast_s1_home.png" alt="Step 1 Home" /><figcaption>Step 1：啟動首頁</figcaption></figure>
+      <figure><img class="zoomable" src="media/spellcast_s2_image_in_project.png" alt="Step 2 Image" /><figcaption>Step 2：概念圖已載入專案</figcaption></figure>
+      <figure><img class="zoomable" src="media/spellcast_s3_3d_generated.png" alt="Step 3 3D" /><figcaption>Step 3：實機生成 3D 預覽</figcaption></figure>
+      <figure><img class="zoomable" src="media/spellcast_s4_export_ready.png" alt="Step 4 Export" /><figcaption>Step 4：Export 真實匯出 .glb</figcaption></figure>
+      <figure><img class="zoomable" src="{html.escape(str(sc_s5))}" alt="Step 5 Published" /><figcaption>Step 5：Spoke B 接力 PUBLISHED</figcaption></figure>
     </div>
     <table><tr><th>子工具 / 模型</th><th>狀態</th><th>ai_models Symlink</th></tr>{sc_rows}</table>
   </div>

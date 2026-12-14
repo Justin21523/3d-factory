@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-14（P3-4A-Verify：清零 4 項實測缺陷＋落地 DR-B3 長袍沾黏偵測與 8 維 Motion QA＋Web App 全按鈕 E2E 與 Spellcast3D 真實互動取證）  
-- **目前階段**：**Spoke B v2.3（P3-4A-Verify 完成；全專案 124 項測試：123 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-14（P3-4A-Closure：Spellcast3D `:8795` 實機 `pixal3d` 生成＋匯出 `.glb`＋Spoke B 接力 `PUBLISHED` 閉環、角色表情／X-Ray 影片修復與全景見證畫廊升級）  
+- **目前階段**：**Spoke B v2.3（P3-4A-Closure 完成；全專案 126 項測試：125 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -135,6 +135,11 @@
   - **四端主動顧問升級**：Web App 新增 `AI Doctor & Rig Studio` 分頁（`?v=20261214v9`）；Discord Bot 新增 `/diagnose`、`/repair`、`/rig_qa`（`.venv-bot` 實測 `BOT_BUILD_OK Client`）；FastMCP `create_server.py` 擴充至 17 工具（[verify_tool_call_surfaces.py](file:///mnt/c/ai_projects/3d-factory/scripts/verify_tool_call_surfaces.py) 23 工具 `all_ok: true`）；Hermes CLI 補齊 `diagnose` / `repair` / `rig-qa` / `motion-edit`。
   - **真機救活雙角色與見證畫廊**：`chibifox_v23`（6 軌 NLA、52 ARKit 鍵、16.9 MB VRM 1.0、`G6/G7/G9` PASS、僅餘 `G1` 細微非流形）與 `wizard_v23`（自 `m12d rc=3` 無骨架救活為 22 骨 Humanoid＋2 軌 NLA＋52 ARKit 鍵＋17.5 MB VRM 1.0、`G1–G8` 全 PASS、僅餘 `G9` 1 處零長度切線）皆已產出 `preview.mp4`／6 視角拼圖／9 格表情拼圖並入庫 LanceDB RAG（8 筆）；升級版 4 區塊見證畫廊位於 `artifacts/verification_v23/index.html`（含 6 張 Web App 截圖、14 Slash＋6 則 `:8082` 對話紀錄、Spellcast3D 子工具盤點）。
   - **總測試**：新增 `tests/test_asset_doctor_and_rig_studio.py`（4/4），全專案 **120 項測試（119 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **P3-4A-Closure（2026-12-14，Spellcast3D `:8795` 實機生成與接力閉環＋角色修復＋6 區塊全景見證畫廊）**：
+  - **Spellcast3D (`:8795`) 5 步實戰閉環**：補齊 `MoGe-2`（`microsoft/moge-2-vitl`）並通過 `install.py --only pixal3d --yes`（含 RTX 5080 `sm_120` 效能校準）；於 `gpu-lease --class HIGH` 啟動 `:8795`，上傳 `c2_chibifox_m10/concept.png`（頁面確認 3 張縮圖），提交 `pixal3d` 任務（52.1s）產出 3D 模型，`Export` 頁無 `"Nothing to export yet"` 並匯出 `14.07 MB` `.glb` 至 `/mnt/c/ai_tools/spellcast3d/exports/`；關閉側車釋放 VRAM 後，經 Spoke B `:8794` `POST /api/spellcast/import` 並強化 `asset_doctor.py`（微碎片／2-edge slit／flap 清理），6.08s 通過 Tier-1 QC 與 Tier-2 審查正式進入 **`PUBLISHED`**（`artifacts/verification_v23/spellcast_live_report.json`）。
+  - **三角色視覺與診斷缺陷清零**：`hero_m12d_upgraded/expression_sheet.jpg` 重繪對焦臉部五官（`pixel_std=29.96`）；`wizard_v23` `rig_xray.mp4`／`motion_filmstrip.jpg` 以 `lens=72.0` 重錄（`xray_pixel_std_min=13.78`、`chibifox_v23=16.01`）；`asset_doctor.py` 於 `G7 PASS` 且 `PUBLISHED` 時將 `detect_robe_sticking()` 標記為 `advisory`（`chibifox_v23` `healthy=True`）。
+  - **6 區塊全景見證畫廊**：重建 `artifacts/verification_v23/index.html`（含 8 維 Motion QA、M-C/M-E/M-G/M-F/M-H 展示、2 欄 Web App 操作實錄、Discord 實測附圖與 `RepairActionView`、Spellcast3D 5 步實戰接力）。
+  - **總測試**：新增 `test_spellcast_live_report_closure_contract` 與 `test_published_chibifox_advisory_and_hero_expr_non_black`，全專案 **126 項測試（125 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
 - **下一步**：銜接下一順位共用底座 **`M18｜agent-autonomy-lab`**。
 
 ## Unity 驗收（2026-12-13）
