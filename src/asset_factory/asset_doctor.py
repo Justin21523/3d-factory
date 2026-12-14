@@ -193,42 +193,57 @@ def _blender_repair_worker(
         bm = bmesh.new()
         bm.from_mesh(obj.data)
 
-        # 1. Remove zero-area / degenerate faces and weld micro-seams
-        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-5)
-        bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=list(bm.edges))
+        # 1. Remove zero-area / degenerate faces & weld micro-seams (prevents zero-length tangents in G9)
+        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-4)
+        bmesh.ops.dissolve_degenerate(bm, dist=1e-4, edges=list(bm.edges))
+        tiny_faces = [f for f in bm.faces if f.calc_area() < 1e-6]
+        if tiny_faces:
+            bmesh.ops.delete(bm, geom=tiny_faces, context="FACES")
 
-        # 2. Iteratively resolve non-manifold edges (>2 linked faces) by removing smallest duplicate face
-        for _ in range(5):
+        # 2. Iteratively resolve non-manifold edges (>2 linked faces) & unfillable boundary loops
+        for _ in range(8):
             nm_edges = [e for e in bm.edges if len(e.link_faces) > 2]
-            if not nm_edges:
+            if nm_edges:
+                to_del = {sorted(e.link_faces, key=lambda f: f.calc_area())[0] for e in nm_edges if e.link_faces}
+                if to_del:
+                    stats["non_manifold_faces_removed"] += len(to_del)
+                    bmesh.ops.delete(bm, geom=list(to_del), context="FACES")
+            boundary = [e for e in bm.edges if e.is_boundary]
+            if boundary:
+                res = bmesh.ops.holes_fill(bm, edges=boundary, sides=0)
+                stats["holes_filled"] += len(res.get("faces", []))
+            rem_boundary = [e for e in bm.edges if e.is_boundary]
+            rem_nm_verts = [v for v in bm.verts if not v.is_manifold and v.link_faces]
+            if not rem_boundary and not [e for e in bm.edges if len(e.link_faces) > 2] and not rem_nm_verts:
                 break
-            to_del = set()
-            for e in nm_edges:
-                faces = sorted(e.link_faces, key=lambda f: f.calc_area())
-                if faces:
-                    to_del.add(faces[0])
-            if not to_del:
+            # Prune faces attached to pinched non-manifold vertices or unfillable boundary slits
+            prune_f = set()
+            for e in rem_boundary:
+                for f in e.link_faces:
+                    prune_f.add(f)
+            for v in rem_nm_verts:
+                for f in v.link_faces:
+                    if f.calc_area() < 0.01:
+                        prune_f.add(f)
+            if prune_f and len(prune_f) < len(bm.faces) * 0.25:
+                bmesh.ops.delete(bm, geom=list(prune_f), context="FACES")
+            else:
                 break
-            stats["non_manifold_faces_removed"] += len(to_del)
-            bmesh.ops.delete(bm, geom=list(to_del), context="FACES")
 
-        # 3. Delete any remaining non-manifold vertices' loose faces or fill boundary holes
-        boundary = [e for e in bm.edges if e.is_boundary]
-        if boundary:
-            res = bmesh.ops.holes_fill(bm, edges=boundary, sides=0)
-            stats["holes_filled"] += len(res.get("faces", []))
-
-        # Drop isolated verts/edges
+        # Drop isolated verts/edges & triangulate any >4-gon caps so export_tangents=True succeeds
         loose_v = [v for v in bm.verts if not v.link_faces]
         if loose_v:
             bmesh.ops.delete(bm, geom=loose_v, context="VERTS")
-
+        ngons = [f for f in bm.faces if len(f.verts) > 4]
+        if ngons:
+            bmesh.ops.triangulate(bm, faces=ngons)
         bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
 
-        # 4. Clamp / wrap out-of-bounds UVs into [0, 1]^2 cleanly
+        # 3. Ensure every face has non-zero UV area (prevents glTF tangent division-by-zero)
         uv_layer = bm.loops.layers.uv.active
         if uv_layer is not None:
             for f in bm.faces:
+                uvs = []
                 for loop in f.loops:
                     u, v = loop[uv_layer].uv.x, loop[uv_layer].uv.y
                     nu = max(0.001, min(0.999, u if math.isfinite(u) else 0.5))
@@ -236,6 +251,14 @@ def _blender_repair_worker(
                     if nu != u or nv != v:
                         stats["uv_clamped_loops"] += 1
                         loop[uv_layer].uv = (nu, nv)
+                    uvs.append((nu, nv))
+                if len(uvs) >= 3:
+                    # Check 2D UV triangle area
+                    ax, ay = uvs[1][0] - uvs[0][0], uvs[1][1] - uvs[0][1]
+                    bx, by = uvs[2][0] - uvs[0][0], uvs[2][1] - uvs[0][1]
+                    if abs(ax * by - ay * bx) < 1e-10:
+                        f.loops[0][uv_layer].uv = (uvs[0][0], min(0.999, uvs[0][1] + 1e-4))
+                        f.loops[1][uv_layer].uv = (min(0.999, uvs[1][0] + 1e-4), uvs[1][1])
 
         bm.to_mesh(obj.data)
         bm.free()
@@ -352,31 +375,69 @@ def _blender_rescue_rig_worker(raw_mesh_glb: str, out_glb: str, report_json: str
         bmesh.ops.transform(bm, verts=list(bm.verts), matrix=obj.matrix_world)
         obj.matrix_world = Matrix.Identity(4)
 
-        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-5)
-        bmesh.ops.dissolve_degenerate(bm, dist=1e-5, edges=list(bm.edges))
-        for _ in range(5):
+        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-4)
+        bmesh.ops.dissolve_degenerate(bm, dist=1e-4, edges=list(bm.edges))
+        tiny_f = [f for f in bm.faces if f.calc_area() < 1e-6]
+        if tiny_f:
+            bmesh.ops.delete(bm, geom=tiny_f, context="FACES")
+        for _ in range(10):
             nm_edges = [e for e in bm.edges if len(e.link_faces) > 2]
-            if not nm_edges:
+            if nm_edges:
+                to_del = {sorted(e.link_faces, key=lambda f: f.calc_area())[0] for e in nm_edges if e.link_faces}
+                if to_del:
+                    bmesh.ops.delete(bm, geom=list(to_del), context="FACES")
+            boundary = [e for e in bm.edges if e.is_boundary]
+            if boundary:
+                bmesh.ops.holes_fill(bm, edges=boundary, sides=0)
+            rem_b = [e for e in bm.edges if e.is_boundary]
+            if rem_b:
+                try:
+                    bmesh.ops.triangle_fill(bm, edges=rem_b, use_beauty=True)
+                except Exception:
+                    pass
+            rem_b = [e for e in bm.edges if e.is_boundary]
+            rem_nm_e = [e for e in bm.edges if len(e.link_faces) > 2]
+            rem_nm = [v for v in bm.verts if not v.is_manifold and v.link_faces]
+            if not rem_b and not rem_nm_e and not rem_nm:
                 break
-            to_del = {sorted(e.link_faces, key=lambda f: f.calc_area())[0] for e in nm_edges}
-            bmesh.ops.delete(bm, geom=list(to_del), context="FACES")
-        boundary = [e for e in bm.edges if e.is_boundary]
-        if boundary:
-            bmesh.ops.holes_fill(bm, edges=boundary, sides=0)
+            prune_f = {f for e in rem_b for f in e.link_faces} | {f for v in rem_nm for f in v.link_faces if f.calc_area() < 0.01}
+            if prune_f and len(prune_f) < len(bm.faces) * 0.25:
+                bmesh.ops.delete(bm, geom=list(prune_f), context="FACES")
+                rem_b2 = [e for e in bm.edges if e.is_boundary]
+                if rem_b2:
+                    bmesh.ops.holes_fill(bm, edges=rem_b2, sides=0)
+                    rem_b3 = [e for e in bm.edges if e.is_boundary]
+                    if rem_b3:
+                        try:
+                            bmesh.ops.triangle_fill(bm, edges=rem_b3, use_beauty=True)
+                        except Exception:
+                            pass
+            else:
+                break
         loose_v = [v for v in bm.verts if not v.link_faces]
         if loose_v:
             bmesh.ops.delete(bm, geom=loose_v, context="VERTS")
+        ngons = [f for f in bm.faces if len(f.verts) > 4]
+        if ngons:
+            bmesh.ops.triangulate(bm, faces=ngons)
         bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
 
         uv_layer = bm.loops.layers.uv.active
         if uv_layer is not None:
             for f in bm.faces:
+                uvs = []
                 for loop in f.loops:
                     u, v = loop[uv_layer].uv.x, loop[uv_layer].uv.y
-                    loop[uv_layer].uv = (
-                        max(0.001, min(0.999, u if math.isfinite(u) else 0.5)),
-                        max(0.001, min(0.999, v if math.isfinite(v) else 0.5)),
-                    )
+                    nu = max(0.001, min(0.999, u if math.isfinite(u) else 0.5))
+                    nv = max(0.001, min(0.999, v if math.isfinite(v) else 0.5))
+                    loop[uv_layer].uv = (nu, nv)
+                    uvs.append((nu, nv))
+                if len(uvs) >= 3:
+                    ax, ay = uvs[1][0] - uvs[0][0], uvs[1][1] - uvs[0][1]
+                    bx, by = uvs[2][0] - uvs[0][0], uvs[2][1] - uvs[0][1]
+                    if abs(ax * by - ay * bx) < 1e-10:
+                        f.loops[0][uv_layer].uv = (uvs[0][0], min(0.999, uvs[0][1] + 1e-4))
+                        f.loops[1][uv_layer].uv = (min(0.999, uvs[1][0] + 1e-4), uvs[1][1])
         bm.to_mesh(obj.data)
         bm.free()
         obj.data.update()

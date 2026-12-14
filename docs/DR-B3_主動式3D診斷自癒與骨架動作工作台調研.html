@@ -1,0 +1,1536 @@
+<!DOCTYPE html>
+<html lang="zh-Hant-TW">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spoke B｜全自動 3D 資產工廠深度工程藍圖 (2025–2026)</title>
+  <!-- Chosen Palette: Warm Studio Alabaster & Slate Blueprint -->
+  <!-- Application Structure Plan: 本 SPA 採用「任務導向工程指揮中心（Engineering Command Center）」架構，將長篇技術藍圖重組為六大互動探索模組：(0) 異質算力拓撲與合規紅線總覽、(1) Self-Healing 3D Doctor 自癒管線與實機案例對比、(2) 困難角色自動綁骨與四路分流救活模擬器、(3) 迭代式動作生成、解析求解器與八維 Motion QA 儀表板、(4) Spellcast3D 側車治理與階段式批次排程、(5) 主動式 AI 顧問 UX、FastMCP 4.x 契約檢視器與四階段真機驗收清單。頂部設置全域「授權 Profile 切換器（commercial_clean vs. personal_unrestricted）」與章節快速導航列，讓使用者能即時過濾模型合規性、互動模擬困難角色救援路由並檢視量化前後指標差異。 -->
+  <!-- Visualization & Content Choices: 1. 硬體顯存配置圖（Chart.js 水平長條圖）：比較各 3D/綁骨/動作引擎峰值 VRAM 與 RTX 5080 16GB 安全上限，突顯 VoxHammer 40GB 紅線與 Kimodo CPU 編碼壓降至 <3GB 的工程價值。 2. 3D-DefectBench 實證與審查準確率圖（Chart.js 分組長條圖）：呈現貼圖/UV 瑕疵高盛行率與純視覺 VLM 評分落差，論證「確定性 CPU 先修 + BBox 輔助 VLM（68.6% -> 94.8%）」架構鐵律。 3. 長袍沾黏偵測指標對比圖（Chart.js 動態分組長條圖）：互動切換乾淨褲裝、寬大長袍（wizard_v23）與 Q 版狐尾（chibifox_v23），對照 webbing/cross_bleed/center_wall 觸發門檻。 4. 八維 Motion QA 評分卡（Chart.js 雷達圖）：並排比較原始 AI 動作、未緩衝合成步態（0.8269）與經 2-Bone Foot-IK + Swing-Twist 修復後的滿分軌跡。所有圖表皆以 Canvas 算繪並嚴格限制於 .chart-container 邊界內，全程零 SVG、零 Mermaid JS。 -->
+  <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      background-color: #F8F7F4;
+      color: #1E242B;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "Microsoft JhengHei", Roboto, sans-serif;
+      overflow-x: hidden;
+    }
+    .chart-container {
+      position: relative;
+      width: 100%;
+      max-width: 680px;
+      margin-left: auto;
+      margin-right: auto;
+      height: 310px;
+      max-height: 390px;
+    }
+    @media (min-width: 768px) {
+      .chart-container {
+        height: 350px;
+      }
+    }
+    .blueprint-card {
+      background-color: #FFFFFF;
+      border: 1px solid #E2DFD7;
+      border-radius: 0.75rem;
+      box-shadow: 0 1px 3px rgba(30, 36, 43, 0.04);
+    }
+    .sub-surface {
+      background-color: #F1EFEA;
+      border: 1px solid #E2DFD7;
+    }
+    .nav-pill.active {
+      background-color: #0F766E;
+      color: #FFFFFF;
+      border-color: #0F766E;
+    }
+    .code-panel {
+      background-color: #182026;
+      color: #E6EDF3;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.8125rem;
+      line-height: 1.55;
+    }
+    html {
+      scroll-behavior: smooth;
+    }
+  </style>
+</head>
+<body class="antialiased selection:bg-teal-100 selection:text-teal-900">
+
+  <header class="sticky top-0 z-40 bg-[#F8F7F4]/95 backdrop-blur border-b border-[#E2DFD7]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-3">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
+        <div class="flex items-center justify-between">
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="inline-flex items-center justify-center w-7 h-7 rounded-md bg-teal-700 text-white font-bold text-sm">3D</span>
+              <h1 class="text-base sm:text-lg font-bold tracking-tight text-[#1E242B]">
+                Spoke B｜全自動 3D 資產工廠工程藍圖
+              </h1>
+              <span class="hidden sm:inline-block px-2 py-0.5 text-xs font-medium rounded bg-stone-200 text-stone-700">2025–2026 開源基準</span>
+            </div>
+            <p class="text-xs text-[#525D6B] mt-0.5">
+              RTX 5080 16GB (sm_120) ＋ AMD R9700 32GB ＋ AMD iGPU (renderD129) ＋ Blender 4.5.17 LTS
+            </p>
+          </div>
+        </div>
+
+        <div class="flex flex-wrap items-center gap-2 bg-[#F1EFEA] p-1.5 rounded-lg border border-[#E2DFD7]">
+          <span class="text-xs font-semibold text-[#525D6B] px-1.5">授權 Profile：</span>
+          <button id="btn-profile-commercial" type="button" onclick="setLicenseProfile('commercial_clean')"
+            class="px-3 py-1 text-xs font-semibold rounded-md transition bg-teal-700 text-white shadow-sm">
+            🛡 commercial_clean (商用安全)
+          </button>
+          <button id="btn-profile-personal" type="button" onclick="setLicenseProfile('personal_unrestricted')"
+            class="px-3 py-1 text-xs font-semibold rounded-md transition text-stone-700 hover:bg-stone-200/70">
+            🔬 personal_unrestricted (全功能研究)
+          </button>
+        </div>
+      </div>
+
+      <nav aria-label="章節導覽" class="flex items-center gap-1.5 overflow-x-auto pt-2.5 pb-1 text-xs font-medium">
+        <a href="#sec-overview" class="nav-pill active whitespace-nowrap px-3 py-1.5 rounded-md border border-[#E2DFD7] bg-white text-stone-700 hover:border-teal-600 transition">0. 算力拓撲與紅線</a>
+        <a href="#sec-doctor" class="nav-pill whitespace-nowrap px-3 py-1.5 rounded-md border border-[#E2DFD7] bg-white text-stone-700 hover:border-teal-600 transition">1. 自癒 3D 醫生</a>
+        <a href="#sec-rigging" class="nav-pill whitespace-nowrap px-3 py-1.5 rounded-md border border-[#E2DFD7] bg-white text-stone-700 hover:border-teal-600 transition">2. 困難角色綁骨救活</a>
+        <a href="#sec-motion" class="nav-pill whitespace-nowrap px-3 py-1.5 rounded-md border border-[#E2DFD7] bg-white text-stone-700 hover:border-teal-600 transition">3. 動作生成與 Motion QA</a>
+        <a href="#sec-spellcast" class="nav-pill whitespace-nowrap px-3 py-1.5 rounded-md border border-[#E2DFD7] bg-white text-stone-700 hover:border-teal-600 transition">4. Spellcast3D 側車排程</a>
+        <a href="#sec-copilot" class="nav-pill whitespace-nowrap px-3 py-1.5 rounded-md border border-[#E2DFD7] bg-white text-stone-700 hover:border-teal-600 transition">5. 主動顧問與驗收路線</a>
+      </nav>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-10">
+
+    <section id="sec-overview" class="scroll-mt-28 space-y-5">
+      <div class="blueprint-card p-5 sm:p-6">
+        <div class="flex flex-col lg:flex-row lg:items-start lg:justify-between gap-4 border-b border-[#E2DFD7] pb-4">
+          <div class="max-w-3xl">
+            <span class="text-xs font-bold uppercase tracking-wider text-teal-700">Executive Architecture & Hardware Topology</span>
+            <h2 class="text-xl sm:text-2xl font-bold text-[#1E242B] mt-1">異質多卡算力分工、顯存安全邊界與三項實測紅線</h2>
+            <p class="text-sm text-[#525D6B] mt-2 leading-relaxed">
+              本節總覽工作站如何透過嚴格的硬體職責切分與 <code class="px-1.5 py-0.5 bg-stone-100 rounded text-xs font-mono">gpu-lease</code> 獨佔租約，在 16 GB 消費級顯示卡上穩定驅動生成、烘焙、自動綁骨與動作生成管線，同時藉由常駐 AMD R9700 32GB 與 AMD iGPU 實現零顯存衝突的視覺審查。切換上方 <strong>授權 Profile</strong> 可即時檢視商用合規過濾效果。
+            </p>
+          </div>
+          <div id="profile-banner" class="p-3 rounded-lg bg-teal-50 border border-teal-200 text-xs text-teal-900 lg:max-w-xs shrink-0">
+            <div class="font-bold flex items-center gap-1.5"><span>🛡</span> 目前模式：commercial_clean</div>
+            <p class="mt-1 leading-relaxed">嚴格排除具騰訊混元社群條款、SMPL-X 學術限制、nvdiffrast 與 Audi ADPNCL 1.0 非商用依賴之模組，確保產出資產 100% 可商用。</p>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 mt-5">
+          <div class="sub-surface p-3.5 rounded-lg">
+            <div class="text-xs text-[#525D6B]">Tier-1 確定性九道門禁</div>
+            <div class="text-xl font-bold text-[#1E242B] mt-1">0.375 秒</div>
+            <div class="text-xs text-teal-700 mt-0.5">純 CPU 零顯存快篩</div>
+          </div>
+          <div class="sub-surface p-3.5 rounded-lg">
+            <div class="text-xs text-[#525D6B]">6 視角標註離屏算繪</div>
+            <div class="text-xl font-bold text-[#1E242B] mt-1">2.07 秒</div>
+            <div class="text-xs text-teal-700 mt-0.5">AMD iGPU (0% RTX 5080)</div>
+          </div>
+          <div class="sub-surface p-3.5 rounded-lg">
+            <div class="text-xs text-[#525D6B]">BBox 輔助 VLM 準確率</div>
+            <div class="text-xl font-bold text-[#1E242B] mt-1">94.8%</div>
+            <div class="text-xs text-emerald-700 mt-0.5">較純圖 68.6% 提升 +26.2 pp</div>
+          </div>
+          <div class="sub-surface p-3.5 rounded-lg">
+            <div class="text-xs text-[#525D6B]">Kimodo CPU 文字編碼</div>
+            <div class="text-xl font-bold text-[#1E242B] mt-1">&lt; 3.0 GB</div>
+            <div class="text-xs text-teal-700 mt-0.5">較全 GPU 17 GB 降幅 82%</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-6 items-start">
+          <div class="lg:col-span-5 space-y-2.5">
+            <div class="text-xs font-bold uppercase tracking-wider text-[#525D6B]">點擊硬體節點檢視排程與護欄規格</div>
+            <button type="button" onclick="selectHwNode('rtx5080')" id="hw-btn-rtx5080"
+              class="hw-node-btn w-full text-left p-3.5 rounded-lg border-2 border-teal-700 bg-teal-50/40 transition">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-[#1E242B]">⚡ NVIDIA RTX 5080 16GB (sm_120)</span>
+                <span class="text-xs px-2 py-0.5 rounded bg-teal-700 text-white font-mono">gpu-lease</span>
+              </div>
+              <div class="text-xs text-[#525D6B] mt-1">3D 生成、Cycles OptiX 轉烘、SkinTokens 綁骨、Kimodo 動作</div>
+            </button>
+
+            <button type="button" onclick="selectHwNode('r9700')" id="hw-btn-r9700"
+              class="hw-node-btn w-full text-left p-3.5 rounded-lg border border-[#E2DFD7] bg-white hover:border-teal-600 transition">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-[#1E242B]">🧠 AMD R9700 32GB (:8082 Sidecar)</span>
+                <span class="text-xs px-2 py-0.5 rounded bg-stone-200 text-stone-800 font-mono">Always-On</span>
+              </div>
+              <div class="text-xs text-[#525D6B] mt-1">常駐 Qwen3.8-Flash-Next IQ3_S 視覺審計與自然語言顧問</div>
+            </button>
+
+            <button type="button" onclick="selectHwNode('igpu')" id="hw-btn-igpu"
+              class="hw-node-btn w-full text-left p-3.5 rounded-lg border border-[#E2DFD7] bg-white hover:border-teal-600 transition">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-[#1E242B]">🖥 AMD iGPU (renderD129)</span>
+                <span class="text-xs px-2 py-0.5 rounded bg-emerald-100 text-emerald-800 font-mono">0 MB RTX VRAM</span>
+              </div>
+              <div class="text-xs text-[#525D6B] mt-1">無頭 Blender 4.5 EEVEE Next 離屏算繪 6 視角審查圖</div>
+            </button>
+
+            <button type="button" onclick="selectHwNode('cpu')" id="hw-btn-cpu"
+              class="hw-node-btn w-full text-left p-3.5 rounded-lg border border-[#E2DFD7] bg-white hover:border-teal-600 transition">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-[#1E242B]">⚙ Ryzen 9 9950X + 64GB DDR5</span>
+                <span class="text-xs px-2 py-0.5 rounded bg-stone-200 text-stone-800 font-mono">Semaphore(2)</span>
+              </div>
+              <div class="text-xs text-[#525D6B] mt-1">bmesh / PyMeshLab / xatlas / 2-Bone Foot-IK / Swing-Twist</div>
+            </button>
+
+            <div id="hw-detail-box" class="p-3.5 rounded-lg bg-[#F1EFEA] border border-[#E2DFD7] text-xs space-y-1.5">
+              <div class="font-bold text-sm text-teal-800">NVIDIA RTX 5080 16GB (Blackwell sm_120) 實戰規格</div>
+              <p class="text-[#1E242B] leading-relaxed">
+                透過集中式 <code class="bg-white px-1 rounded">gpu-lease --class HIGH</code> 循序獨佔排程，搭配短生命週期子行程於每階段結束即退出回收 CUDA Context，杜絕 PyTorch 2.14+cu130 黏滯性 <code class="bg-white px-1 rounded">CUDA_ERROR_ILLEGAL_ADDRESS</code> 與 Pixal3D 第 11 次連跑碎片化 OOM。
+              </p>
+              <div class="text-[#525D6B] pt-1 border-t border-[#E2DFD7]">
+                <strong>關鍵避坑：</strong>需使用 <code class="bg-white px-1 rounded">torch>=2.7+cu128/cu130</code> 與 SDPA，排除鎖死 <code class="bg-white px-1 rounded">cu118</code> 之舊版 Puppeteer/MagicArticulate。
+              </div>
+            </div>
+          </div>
+
+          <div class="lg:col-span-7 blueprint-card p-4 bg-[#FCFBF9]">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+              <div>
+                <h3 class="text-sm font-bold text-[#1E242B]">各引擎峰值顯存需求 vs. RTX 5080 16GB 安全上限</h3>
+                <p class="text-xs text-[#525D6B]">對比原始配置與經 CPU 卸載／量化優化後的實測峰值（GB）</p>
+              </div>
+              <span class="text-xs font-semibold px-2.5 py-1 rounded bg-red-50 text-red-700 border border-red-200">
+                紅線上限：16.0 GB VRAM
+              </span>
+            </div>
+            <div class="chart-container">
+              <canvas id="vramChart"></canvas>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-6 pt-5 border-t border-[#E2DFD7]">
+          <div class="p-3.5 rounded-lg bg-red-50/70 border border-red-200">
+            <div class="text-xs font-bold text-red-800">🚫 紅線一：VoxHammer 40GB 顯存門檻</div>
+            <p class="text-xs text-red-900/90 mt-1.5 leading-relaxed">
+              官方倉庫標註原生推論最低需 <strong>40 GB VRAM</strong>（建議 A100 80GB，單次編輯約 2 分鐘），超越 16 GB 安全上限。本地局部重抽改由實測僅 <strong>5,493 MiB</strong> 的純 MIT <strong>PartCrafter</strong> 或 2D/3D 參數修補重抽取代。
+            </p>
+          </div>
+          <div class="p-3.5 rounded-lg bg-amber-50/70 border border-amber-200">
+            <div class="text-xs font-bold text-amber-800">⚖ 紅線二：表層 MIT、底層非商用授權隔離</div>
+            <p class="text-xs text-amber-900/90 mt-1.5 leading-relaxed">
+              HoloPart（衍生自 HunyuanDiT）、Pixal3D 原始 CLI（依賴 <code class="bg-white/80 px-1 rounded">nvdiffrast</code>）、TriFlow（Audi ADPNCL 1.0）、HY-Motion / MIA v2（騰訊混元條款）與 GVHMR（SMPL-X）一律隔離於 <code class="bg-white/80 px-1 rounded">personal_unrestricted</code>。
+            </p>
+          </div>
+          <div class="p-3.5 rounded-lg bg-teal-50/70 border border-teal-200">
+            <div class="text-xs font-bold text-teal-800">🔧 紅線三：零付費外掛全無頭自動化</div>
+            <p class="text-xs text-teal-900/90 mt-1.5 leading-relaxed">
+              Blender 4.5.17 LTS 並不內建 $30 付費外掛 Voxel Heat Diffuse Skinning，全廠堅持 100% 原生無頭 <code class="bg-white/80 px-1 rounded">bpy</code>、<code class="bg-white/80 px-1 rounded">bmesh</code>、<code class="bg-white/80 px-1 rounded">PyMeshLab</code>、<code class="bg-white/80 px-1 rounded">xatlas</code> 與開源神經網路實現無人值守。
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-doctor" class="scroll-mt-28 space-y-5">
+      <div class="blueprint-card p-5 sm:p-6">
+        <div class="border-b border-[#E2DFD7] pb-4">
+          <span class="text-xs font-bold uppercase tracking-wider text-teal-700">Section 01 · Self-Healing 3D Doctor</span>
+          <h2 class="text-xl sm:text-2xl font-bold text-[#1E242B] mt-1">AI 網格／UV／貼圖的主動式診斷與無損自癒管線 (<code class="text-base font-mono text-teal-800">asset_doctor.py</code>)</h2>
+          <p class="text-sm text-[#525D6B] mt-2 leading-relaxed">
+            基於 <em>3D-DefectBench</em>（2026）實證，AI 生成 3D 資產的貼圖噪點（81.9%）與烘焙假光影（73.1%）盛行率遠高於幾何破洞，且純 VLM 在貼圖項目與人類專家的一致性（Cohen's κ）低至 0.277–0.359。因此工廠確立<strong>「先由確定性 CPU 演算法毫秒級修復拓撲與 UV，再由 AMD iGPU ＋ R9700 VLM 進行語意複審」</strong>的六步無損管線。
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-5 items-center">
+          <div class="lg:col-span-6 blueprint-card p-4 bg-[#FCFBF9]">
+            <h3 class="text-sm font-bold text-[#1E242B]">3D-DefectBench 實證盛行率 vs. VLM 審計準確率躍升</h3>
+            <p class="text-xs text-[#525D6B] mb-2">數據來源：arXiv:2607.10826 (3D-DefectBench) 與 arXiv:2611.38360 (VSI-Bench)</p>
+            <div class="chart-container">
+              <canvas id="defectChart"></canvas>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 space-y-3">
+            <div class="text-xs font-bold uppercase tracking-wider text-[#525D6B]">六步驟無損修復核心機制（保留原骨骼權重與高解析貼圖）</div>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+              <div class="sub-surface p-3 rounded-lg">
+                <div class="font-bold text-teal-800">1. 前置快照與開放邊界保護</div>
+                <p class="text-[#525D6B] mt-1">記憶體深度複製 <code class="bg-white px-1 rounded">M_orig</code> 保留全部 <code class="bg-white px-1 rounded">Vertex Groups</code>，讀取 <code class="bg-white px-1 rounded">allow_open_surface</code> 避免誤封披風或葉片。</p>
+              </div>
+              <div class="sub-surface p-3 rounded-lg">
+                <div class="font-bold text-teal-800">2. L0 bmesh 拓撲保留微修復</div>
+                <p class="text-[#525D6B] mt-1">移除游離微碎片（&lt;0.5% 體積）、<code class="bg-white px-1 rounded">remove_doubles(1e-5)</code>、<code class="bg-white px-1 rounded">holes_fill(8)</code>、著地 <code class="bg-white px-1 rounded">min_z=0</code> 與 <code class="bg-white px-1 rounded">export_tangents=True</code>。</p>
+              </div>
+              <div class="sub-surface p-3 rounded-lg">
+                <div class="font-bold text-teal-800">3. L1 內壁剝離與 PyMeshLab</div>
+                <p class="text-[#525D6B] mt-1">體素洪泛填充剝除 TRELLIS.2/LATO.2 隱藏雙層內壁，串接非流形邊／點修復與漸進式補洞（50→80）。</p>
+              </div>
+              <div class="sub-surface p-3 rounded-lg">
+                <div class="font-bold text-teal-800">4. 分級 LOD 重拓撲收斂</div>
+                <p class="text-[#525D6B] mt-1">Hero ≤35k / Prop ≤10k / Modular ≤4k。硬表面走 QSLIM 保銳角；有機體採 QuadriFlow 或 <code class="bg-white px-1 rounded">LCQRemesh</code>（36.0% 循環線）。</p>
+              </div>
+              <div class="sub-surface p-3 rounded-lg">
+                <div class="font-bold text-teal-800">5. L2 xatlas UV ＋ OptiX 轉烘</div>
+                <p class="text-[#525D6B] mt-1"><code class="bg-white px-1 rounded">xatlas.Atlas()</code> 無重疊重排，經 <code class="bg-white px-1 rounded">gpu-lease</code> 啟用 Cycles OptiX 轉烘 PBR 與 <code class="bg-white px-1 rounded">StableDelight</code> 去光。</p>
+              </div>
+              <div class="sub-surface p-3 rounded-lg">
+                <div class="font-bold text-teal-800">6. POLYINTERP_NEAREST 權重回填</div>
+                <p class="text-[#525D6B] mt-1">透過 Blender <code class="bg-white px-1 rounded">DATA_TRANSFER</code> 最近多邊形表面插值回填權重並執行 4 骨硬化，直接沿用既有 NLA 動畫。</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-6 pt-5 border-t border-[#E2DFD7]">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+            <div>
+              <h3 class="text-base font-bold text-[#1E242B]">成本排序回退階梯（L0 → L4）與工作站實機修復案例</h3>
+              <p class="text-xs text-[#525D6B]">點擊任一層級檢視觸發條件、硬體路由與實機驗證案例對比（受三振協議 <code class="font-mono">max_retries=3</code> 管控）</p>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-2 sm:grid-cols-5 gap-2" id="ladder-tabs">
+            <button type="button" onclick="selectLadder('L0')" id="lad-L0"
+              class="ladder-btn p-3 rounded-lg border-2 border-teal-700 bg-teal-50 text-left transition">
+              <div class="text-xs font-bold text-teal-800">L0 幾何微修復</div>
+              <div class="text-[11px] text-[#525D6B] mt-0.5">純 CPU · &lt;0.5s</div>
+            </button>
+            <button type="button" onclick="selectLadder('L1')" id="lad-L1"
+              class="ladder-btn p-3 rounded-lg border border-[#E2DFD7] bg-white hover:border-teal-600 text-left transition">
+              <div class="text-xs font-bold text-[#1E242B]">L1 深度水密修復</div>
+              <div class="text-[11px] text-[#525D6B] mt-0.5">純 CPU · 1–8s</div>
+            </button>
+            <button type="button" onclick="selectLadder('L2')" id="lad-L2"
+              class="ladder-btn p-3 rounded-lg border border-[#E2DFD7] bg-white hover:border-teal-600 text-left transition">
+              <div class="text-xs font-bold text-[#1E242B]">L2 UV 與 OptiX 轉烘</div>
+              <div class="text-[11px] text-[#525D6B] mt-0.5">RTX 5080 · 15–35s</div>
+            </button>
+            <button type="button" onclick="selectLadder('L3')" id="lad-L3"
+              class="ladder-btn p-3 rounded-lg border border-[#E2DFD7] bg-white hover:border-teal-600 text-left transition">
+              <div class="text-xs font-bold text-[#1E242B]">L3 骨架與動作救援</div>
+              <div class="text-[11px] text-[#525D6B] mt-0.5">CPU/5080 · 5–40s</div>
+            </button>
+            <button type="button" onclick="selectLadder('L4')" id="lad-L4"
+              class="ladder-btn p-3 rounded-lg border border-[#E2DFD7] bg-white hover:border-teal-600 text-left transition">
+              <div class="text-xs font-bold text-[#1E242B]">L4 局部或全模重抽</div>
+              <div class="text-[11px] text-[#525D6B] mt-0.5">RTX 5080 · 1–3m</div>
+            </button>
+          </div>
+
+          <div id="ladder-detail" class="mt-3 p-4 rounded-lg bg-[#F1EFEA] border border-[#E2DFD7] grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+            <div>
+              <div class="font-bold text-teal-800">觸發條件與核心演算法</div>
+              <p class="mt-1 text-[#1E242B] leading-relaxed">
+                針對 <code class="bg-white px-1 rounded">G1</code> 微縫（≤10 條）、<code class="bg-white px-1 rounded">G2</code> 法線、<code class="bg-white px-1 rounded">G3</code> 退化面、<code class="bg-white px-1 rounded">G8</code> 浮空與 <code class="bg-white px-1 rounded">G9</code> 缺切線。採純 <code class="bg-white px-1 rounded">bmesh</code> 清理並強制 <code class="bg-white px-1 rounded">export_tangents=True</code>。
+              </p>
+            </div>
+            <div>
+              <div class="font-bold text-teal-800">權重、貼圖與授權狀態</div>
+              <p class="mt-1 text-[#1E242B] leading-relaxed">
+                <strong>100% 保留原貼圖與原骨骼權重</strong>，完全無須重新烘焙。原生 Blender 4.5 執行，100% 商用安全。
+              </p>
+            </div>
+            <div class="bg-white p-3 rounded border border-[#E2DFD7]">
+              <div class="font-bold text-emerald-700">✓ 工作站實機驗證：hero_m12d_upgraded</div>
+              <p class="mt-1 text-[#525D6B] leading-relaxed">
+                動作重定向重匯出後因 float32 量化產生 4 條非流形邊；經 L0 修復後 <strong>non_manifold_edges: 4 → 0</strong>，且完整保留 5 軌 NLA 動畫與 G7 權重。
+              </p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-rigging" class="scroll-mt-28 space-y-5">
+      <div class="blueprint-card p-5 sm:p-6">
+        <div class="border-b border-[#E2DFD7] pb-4">
+          <span class="text-xs font-bold uppercase tracking-wider text-teal-700">Section 02 · Difficult Topology Auto-Rigging</span>
+          <h2 class="text-xl sm:text-2xl font-bold text-[#1E242B] mt-1">困難拓撲角色自動綁骨與「長袍沾黏／Q 版獸尾」四路救活機</h2>
+          <p class="text-sm text-[#525D6B] mt-2 leading-relaxed">
+            2026 年 <strong>SkinTokens / TokenRig（MIT，免 spconv）</strong> 以離散蒙皮詞表與 GRPO 強化學習實現單序列聯合預測，較傳統兩階段方法提升 98%–133% 蒙皮精度。針對實機失敗案例 <code class="font-mono text-xs bg-stone-100 px-1.5 py-0.5 rounded">wizard_v23</code>（寬大長袍綁骨失敗 <code class="font-mono text-xs">rc=3</code>）與 <code class="font-mono text-xs bg-stone-100 px-1.5 py-0.5 rounded">chibifox_v23</code>（Q 版短肢＋狐尾耳部非流形），本廠建立量化沾黏偵測器與四路自動救活通道。
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-5 items-start">
+          <div class="lg:col-span-6 blueprint-card p-4 bg-[#FCFBF9] space-y-3">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+              <div>
+                <h3 class="text-sm font-bold text-[#1E242B]">長袍沾黏偵測指標與四路救活模擬器</h3>
+                <p class="text-xs text-[#525D6B]">選擇測試拓撲，即時計算幾何／權重指標並路由至對應救活通道</p>
+              </div>
+            </div>
+
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="selectRigScenario('robe')" id="rig-sc-robe"
+                class="rig-sc-btn px-2.5 py-1 text-xs font-semibold rounded bg-teal-700 text-white">
+                🧙 寬長袍 (wizard_v23)
+              </button>
+              <button type="button" onclick="selectRigScenario('chibi')" id="rig-sc-chibi"
+                class="rig-sc-btn px-2.5 py-1 text-xs font-semibold rounded bg-stone-200 text-stone-700 hover:bg-stone-300">
+                🦊 Q版大頭獸尾 (chibifox_v23)
+              </button>
+              <button type="button" onclick="selectRigScenario('clean')" id="rig-sc-clean"
+                class="rig-sc-btn px-2.5 py-1 text-xs font-semibold rounded bg-stone-200 text-stone-700 hover:bg-stone-300">
+                👖 雙缸褲裝對照基準
+              </button>
+              <button type="button" onclick="selectRigScenario('monster')" id="rig-sc-monster"
+                class="rig-sc-btn px-2.5 py-1 text-xs font-semibold rounded bg-stone-200 text-stone-700 hover:bg-stone-300">
+                🐉 非人形多翼怪獸
+              </button>
+            </div>
+
+            <div class="chart-container">
+              <canvas id="robeChart"></canvas>
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 space-y-4">
+            <div id="rig-rescue-output" class="p-4 rounded-lg bg-amber-50/70 border border-amber-200 space-y-2.5 text-xs">
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-amber-900">分流 A — 寬大長袍／長裙籠體救活通道 (專救 wizard_v23)</span>
+                <span class="px-2 py-0.5 rounded bg-amber-700 text-white font-mono">WIDE_ROBE_OR_SKIRT</span>
+              </div>
+              <p class="text-[#1E242B] leading-relaxed">
+                <strong>預檢攔截：</strong>測得腿間中軸實體壁 <code class="bg-white px-1 rounded">center_wall_ratio = 10.28% (&gt; 8%)</code> 且無左右分離雙連通環，在幾何預檢期即直接分流，免浪費 RTX 5080 重試三次。
+              </p>
+              <ul class="space-y-1 text-[#1E242B] list-disc list-inside">
+                <li><strong>骨架建構：</strong>依對稱面建立標準 <code class="bg-white px-1 rounded">SkeletonProfileHumanoid</code>，於 <code class="bg-white px-1 rounded">Hips</code> 下增設 4–6 條放射狀花瓣裙擺骨鏈（<code class="bg-white px-1 rounded">Skirt_Front/Back/Left/Right</code>，每條 2–3 節）。</li>
+                <li><strong>籠體權重轉移：</strong>建立平滑圓錐 Skirt Cage 賦予平滑衰減權重，再以 <code class="bg-white px-1 rounded">DATA_TRANSFER (POLYINTERP_NEAREST)</code> 轉移至高模。</li>
+                <li><strong>去扭轉驅動與烘焙：</strong>嚴禁直接設為大腿子節點（防 Y 軸擰轉），改以 <code class="bg-white px-1 rounded">Damped Track</code> / 擺動軸向約束驅動並烘焙為純 FK 關鍵影格匯出。</li>
+              </ul>
+              <div class="pt-2 border-t border-amber-200/80 text-teal-800 font-semibold">
+                ✓ 出廠統一閘門：執行 skinning_harden.py（1 ≤ k ≤ 4 骨上限、|Σw - 1.0| &lt; 1e-4、關閉 Preserve Volume）
+              </div>
+            </div>
+
+            <div class="p-4 rounded-lg bg-[#F1EFEA] border border-[#E2DFD7] text-xs space-y-2">
+              <div class="font-bold text-[#1E242B]">SkinTokens (TokenRig) 實戰四項黃金調校（參照 golem_mcp 經驗）</div>
+              <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <div class="bg-white p-2.5 rounded border border-[#E2DFD7]">
+                  <span class="font-bold text-teal-800">1. 骨名空間拓撲映射</span>
+                  <p class="text-[#525D6B] mt-0.5">將預設輸出之 <code class="font-mono">bone_0..N</code> 自動轉譯為標準 56 骨 <code class="font-mono">SkeletonProfileHumanoid</code>。</p>
+                </div>
+                <div class="bg-white p-2.5 rounded border border-[#E2DFD7]">
+                  <span class="font-bold text-teal-800">2. 多候選 Beam 兩段精選</span>
+                  <p class="text-[#525D6B] mt-0.5">先以 <code class="font-mono">num_beams=3</code> 篩選 <code class="font-mono">roots==1</code> 與對稱度 ≥0.8，勝出者再以 <code class="font-mono">num_beams=10</code> 精算。</p>
+                </div>
+                <div class="bg-white p-2.5 rounded border border-[#E2DFD7]">
+                  <span class="font-bold text-teal-800">3. 10k–20k 面數鎖定對齊</span>
+                  <p class="text-[#525D6B] mt-0.5">重拓撲至 10k–20k 面避免觸發 PCA 回退對齊而導致左右鏡像翻轉。</p>
+                </div>
+                <div class="bg-white p-2.5 rounded border border-[#E2DFD7]">
+                  <span class="font-bold text-teal-800">4. --use_skeleton 黃金分離</span>
+                  <p class="text-[#525D6B] mt-0.5">確定性骨架生成後，呼叫 <code class="font-mono">SkinTokens --use_skeleton</code> 專職預測零滲色蒙皮權重。</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-6 pt-5 border-t border-[#E2DFD7]">
+          <div class="flex items-center justify-between mb-3">
+            <h3 class="text-base font-bold text-[#1E242B]">2025–2026 開源自動綁骨與蒙皮方案在 RTX 5080 (sm_120) 實測評比</h3>
+            <span class="text-xs text-[#525D6B]">依頂部「授權 Profile」自動標示合規狀態</span>
+          </div>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-[#F1EFEA] border-y border-[#E2DFD7] text-[#1E242B]">
+                  <th class="py-2.5 px-3 font-bold">方案／模型</th>
+                  <th class="py-2.5 px-3 font-bold">適用拓撲與技術核心</th>
+                  <th class="py-2.5 px-3 font-bold">RTX 5080 16GB 相容性</th>
+                  <th class="py-2.5 px-3 font-bold">授權條款</th>
+                  <th class="py-2.5 px-3 font-bold">目前 Profile 狀態</th>
+                </tr>
+              </thead>
+              <tbody id="rig-table-body" class="divide-y divide-[#E2DFD7]"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-motion" class="scroll-mt-28 space-y-5">
+      <div class="blueprint-card p-5 sm:p-6">
+        <div class="border-b border-[#E2DFD7] pb-4">
+          <span class="text-xs font-bold uppercase tracking-wider text-teal-700">Section 03 · Iterative Motion Studio & Motion QA</span>
+          <h2 class="text-xl sm:text-2xl font-bold text-[#1E242B] mt-1">多源動作生成、Blender 4.5 Slotted Actions NLA 與八維 Motion QA</h2>
+          <p class="text-sm text-[#525D6B] mt-2 leading-relaxed">
+            透過 <strong>NVIDIA Kimodo（CPU 文字編碼 &lt;3 GB VRAM，商用安全）</strong>、4-bit 量化 <strong>HY-Motion 1.0-Lite（~8–9 GB）</strong> 與 <strong>GVHMR ＋ FootMR ＋ RGBMocap（2.8–4.2 GB）</strong> 為單一角色持續累積 NLA 動作庫；後處理端採用完全無震盪的<strong>解析式 2-Bone Foot-IK</strong> 與 <strong>Swing-Twist 橢圓錐關節限位</strong>，並由八維 Motion QA 評分卡自動觸發精修。
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-5">
+          <div class="sub-surface p-4 rounded-lg flex flex-col justify-between">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-[#1E242B]">NVIDIA Kimodo (SOMA-RP-v1.2)</span>
+                <span class="px-2 py-0.5 text-[11px] font-semibold rounded bg-teal-100 text-teal-800">Apache-2.0 / 商用</span>
+              </div>
+              <p class="text-xs text-[#525D6B] mt-2 leading-relaxed">
+                77 關節 SOMA 骨架，关键影格誤差僅 3.21 cm，支援路徑點約束與 <code class="bg-white px-1 rounded">foot_contacts [T, 4]</code> 輸出。設定 <code class="bg-white px-1 rounded">TEXT_ENCODER_DEVICE=cpu</code> 並快取嵌入後，峰值 VRAM 由 17 GB 驟降至 <strong>&lt;3 GB</strong>。
+              </p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-[#E2DFD7] text-xs font-semibold text-teal-800">主力商用文字生動作引擎</div>
+          </div>
+
+          <div class="sub-surface p-4 rounded-lg flex flex-col justify-between" data-license-only="personal_unrestricted">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-[#1E242B]">HY-Motion 1.0-Lite (4-bit 量化)</span>
+                <span class="px-2 py-0.5 text-[11px] font-semibold rounded bg-amber-100 text-amber-800">Hunyuan 非商用</span>
+              </div>
+              <p class="text-xs text-[#525D6B] mt-2 leading-relaxed">
+                十億參數 DiT ＋ Flow Matching，原生理解中英文提示（0.5–12s @ 30fps）。搭配 4-bit 量化 <code class="bg-white px-1 rounded">Qwen3-8B</code> 與 Lite 模型，峰值顯存由 26 GB 壓縮至 <strong>~8–9 GB</strong> 穩定運行。
+              </p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-[#E2DFD7] text-xs font-semibold text-amber-800">僅限 personal_unrestricted 模式</div>
+          </div>
+
+          <div class="sub-surface p-4 rounded-lg flex flex-col justify-between" data-license-only="personal_unrestricted">
+            <div>
+              <div class="flex items-center justify-between">
+                <span class="font-bold text-sm text-[#1E242B]">GVHMR ＋ FootMR ＋ RGBMocap</span>
+                <span class="px-2 py-0.5 text-[11px] font-semibold rounded bg-amber-100 text-amber-800">SMPL-X 學術授權</span>
+              </div>
+              <p class="text-xs text-[#525D6B] mt-2 leading-relaxed">
+                單目影片反推世界座標 SMPL-X 軌跡（實測 <strong>2.8–4.2 GB VRAM</strong>），串接 <code class="bg-white px-1 rounded">FootMR</code> 修正足部殘差與 <code class="bg-white px-1 rounded">RGBMocap (HandFlow/WiLoR)</code> 補齊十指手勢。
+              </p>
+            </div>
+            <div class="mt-3 pt-2 border-t border-[#E2DFD7] text-xs font-semibold text-amber-800">僅限 personal_unrestricted 模式</div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-6 mt-6 items-center">
+          <div class="lg:col-span-6 blueprint-card p-4 bg-[#FCFBF9]">
+            <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-2">
+              <div>
+                <h3 class="text-sm font-bold text-[#1E242B]">八維 Motion QA 健康評分卡對比雷達圖</h3>
+                <p class="text-xs text-[#525D6B]">比較「原始 AI 動作」、「未緩衝合成步態」與「雙求解器修復後軌跡」</p>
+              </div>
+            </div>
+            <div class="chart-container">
+              <canvas id="motionRadarChart"></canvas>
+            </div>
+            <div class="mt-2 p-2.5 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-900 leading-relaxed">
+              <strong>關鍵工程洞察：</strong>未做起腳緩衝的合成步態雖零穿地（0.0 mm），但離地首幀（h &lt; 25 mm）水平加速高達 60.8 cm/s，使 <code class="bg-white px-1 rounded">foot_sliding_score</code> 停在 <strong>0.8269</strong>（微低於 0.85 綠燈）；加入 3 幀 Ease-in/out 過渡後穩定跨過 0.92+。
+            </div>
+          </div>
+
+          <div class="lg:col-span-6 space-y-3 text-xs">
+            <div class="p-4 rounded-lg bg-[#F1EFEA] border border-[#E2DFD7]">
+              <div class="font-bold text-sm text-teal-800">解析式 2-Bone Foot-IK 除滑步（數值誤差 &lt; 6e-17 m）</div>
+              <p class="text-[#1E242B] mt-1.5 leading-relaxed">
+                結合 <code class="bg-white px-1 rounded">foot_contacts</code> 與高度/速度門檻（<code class="bg-white px-1 rounded">z ≤ 0.025m</code>、<code class="bg-white px-1 rounded">v_xy ≤ 0.15 m/s</code>、3 幀防抖），鎖定著地 XY 錨點並施加 3 幀進出平滑過渡，再以餘弦定理精確反求膝關節座標與局部四元數。
+              </p>
+              <div class="mt-2 flex flex-wrap gap-2 font-mono text-[11px]">
+                <span class="px-2 py-0.5 bg-white rounded border border-[#E2DFD7]">大腿骨長誤差: 5.55e-17 m</span>
+                <span class="px-2 py-0.5 bg-white rounded border border-[#E2DFD7]">小腿骨長誤差: 0.00 m</span>
+                <span class="px-2 py-0.5 bg-white rounded border border-[#E2DFD7]">目標位置誤差: 4.16e-17 m</span>
+              </div>
+            </div>
+
+            <div class="p-4 rounded-lg bg-[#F1EFEA] border border-[#E2DFD7]">
+              <div class="font-bold text-sm text-teal-800">Swing-Twist 四元數分解與非對稱橢圓錐關節限位</div>
+              <p class="text-[#1E242B] mt-1.5 leading-relaxed">
+                強制 <code class="bg-white px-1 rounded">w ≥ 0</code> 消除雙倍覆蓋歧義，沿局部骨軸 Y 分解為 <code class="bg-white px-1 rounded">q = q_swing ⊗ q_twist</code>（100 組隨機測試重建最大誤差 <strong>3.36e-16</strong>），並於 XZ 平面投影至非對稱橢圓錐 <code class="bg-white px-1 rounded">(r_x/a_x)² + (r_z/a_z)² ≤ 1</code>。實測反折 -35° 兼扭轉 +40° 之異常膝關節立即收斂至 <strong>0.00° / +5.0°</strong>。
+              </p>
+            </div>
+
+            <div class="p-4 rounded-lg bg-white border border-[#E2DFD7]">
+              <div class="font-bold text-sm text-[#1E242B]">Blender 4.5 Slotted Actions NLA 與重定向兩大防呆</div>
+              <ul class="mt-1.5 space-y-1 text-[#525D6B] list-disc list-inside">
+                <li><strong>Slotted Actions API：</strong>統一透過 <code class="bg-stone-100 px-1 rounded">action_get_channelbag_for_slot(action, slot)</code> 操作 F-Curves，避免新版扁平 <code class="bg-stone-100 px-1 rounded">action.fcurves</code> 靜默失效。</li>
+                <li><strong>A-Pose 雙臂靜止補償：</strong>計算 T-Pose 來源與 A-Pose 目標之 <code class="bg-stone-100 px-1 rounded">rest_correction_deg</code>，並預設 <code class="bg-stone-100 px-1 rounded">map_fingers=False</code> 防止爪狀攣縮。</li>
+                <li><strong>純偏航 (Yaw-Only) Root Motion：</strong>按骨盆高度比縮放步幅並僅取純 Yaw 朝向，杜絕 Pitch/Roll 傾斜導致角色 8 秒下沉 1 公尺。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <div class="mt-6 pt-5 border-t border-[#E2DFD7]">
+          <h3 class="text-base font-bold text-[#1E242B] mb-3">八維 Motion QA 工程門檻與自動修復觸發規則</h3>
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="bg-[#F1EFEA] border-y border-[#E2DFD7] text-[#1E242B]">
+                  <th class="py-2 px-3 font-bold">指標欄位</th>
+                  <th class="py-2 px-3 font-bold">檢測定義與單位</th>
+                  <th class="py-2 px-3 font-bold text-emerald-800">PASS 綠燈門檻</th>
+                  <th class="py-2 px-3 font-bold text-amber-800">WARN 黃燈區間</th>
+                  <th class="py-2 px-3 font-bold text-red-800">NEEDS_FIX 自動修復觸發</th>
+                </tr>
+              </thead>
+              <tbody id="motion-qa-tbody" class="divide-y divide-[#E2DFD7]"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-spellcast" class="scroll-mt-28 space-y-5">
+      <div class="blueprint-card p-5 sm:p-6">
+        <div class="border-b border-[#E2DFD7] pb-4">
+          <span class="text-xs font-bold uppercase tracking-wider text-teal-700">Section 04 · Spellcast3D Isolation & Stage-wise Batching</span>
+          <h2 class="text-xl sm:text-2xl font-bold text-[#1E242B] mt-1">Spellcast3D 側車隔離、權重去重與階段式批次排程</h2>
+          <p class="text-sm text-[#525D6B] mt-2 leading-relaxed">
+            <strong>Spellcast3D（AGPL-3.0）</strong> 嚴格隔離為 <code class="font-mono text-xs bg-stone-100 px-1.5 py-0.5 rounded">127.0.0.1:8795</code> 獨立側車，透過 <code class="font-mono text-xs bg-stone-100 px-1.5 py-0.5 rounded">/mnt/c/ai_models/</code> 唯讀軟連結避免於 92–103 GB 總體積中重複下載數十 GB 共模權重；並將其「階段式批次調度」思維吸收進 <code class="font-mono text-xs bg-stone-100 px-1.5 py-0.5 rounded">dag_orchestrator.py</code> 消除顯存碎片化。
+          </p>
+        </div>
+
+        <div class="mt-5 p-4 rounded-lg bg-[#F1EFEA] border border-[#E2DFD7]">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+            <div class="text-xs font-bold uppercase tracking-wider text-teal-800">
+              Stage-wise Batching 階段式批次調度管線（主題包 5–10 顆資產連跑架構）
+            </div>
+            <span class="text-xs font-mono px-2.5 py-0.5 rounded bg-white border border-[#E2DFD7] text-[#1E242B]">
+              MAX_CONCURRENT_HEAVY_STAGES &lt;= 2 (64GB DDR5)
+            </span>
+          </div>
+          <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 text-xs">
+            <div class="bg-white p-3 rounded border border-[#E2DFD7]">
+              <div class="font-bold text-teal-800">Stage 1 · All 2D</div>
+              <div class="text-[11px] text-[#525D6B] mt-1">FLUX.2-klein 概念圖批次產出 ➔ 子行程退出釋放 VRAM</div>
+            </div>
+            <div class="bg-white p-3 rounded border border-[#E2DFD7]">
+              <div class="font-bold text-teal-800">Stage 2 · All 3D</div>
+              <div class="text-[11px] text-[#525D6B] mt-1">TRELLIS.2 / PartCrafter 批次生成 ➔ 退出防 11 次連跑 OOM</div>
+            </div>
+            <div class="bg-white p-3 rounded border border-[#E2DFD7]">
+              <div class="font-bold text-teal-800">Stage 3 · Retopo/UV</div>
+              <div class="text-[11px] text-[#525D6B] mt-1">純 CPU bmesh / PyMeshLab / xatlas 批次修復與 UV 重排</div>
+            </div>
+            <div class="bg-white p-3 rounded border border-[#E2DFD7]">
+              <div class="font-bold text-teal-800">Stage 4 · Bake/Delight</div>
+              <div class="text-[11px] text-[#525D6B] mt-1">短租 RTX 5080 Cycles OptiX 轉烘 ＋ StableDelight 去光</div>
+            </div>
+            <div class="bg-white p-3 rounded border border-[#E2DFD7]">
+              <div class="font-bold text-teal-800">Stage 5 · All Rig</div>
+              <div class="text-[11px] text-[#525D6B] mt-1">SkinTokens 批次綁骨 ＋ 四路救活 ＋ 4 骨蒙皮硬化</div>
+            </div>
+            <div class="bg-white p-3 rounded border border-[#E2DFD7]">
+              <div class="font-bold text-teal-800">Stage 6 · All QC</div>
+              <div class="text-[11px] text-[#525D6B] mt-1">CPU 門禁 ＋ AMD iGPU 算繪 ＋ R9700 VLM 審計入庫</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-5 text-xs">
+          <div class="p-4 rounded-lg border border-[#E2DFD7] bg-white">
+            <div class="font-bold text-sm text-teal-800">⬆ 上行接力：Spellcast3D (:8795) ➔ Spoke B (:8790) [已實機驗證]</div>
+            <p class="text-[#525D6B] mt-1.5 leading-relaxed">
+              因上游尚未公開穩定無人值守 REST API，由 <code class="bg-stone-100 px-1 rounded">spellcast_bridge.py</code> 監控 <code class="bg-stone-100 px-1 rounded">exports/</code>，透過 Web App（<code class="bg-stone-100 px-1 rounded">POST /api/spellcast/import</code>，路徑穿越回傳 HTTP 403）與 Discord <code class="bg-stone-100 px-1 rounded">/spellcast</code> 指令，將手繪 Flow-Brush 拓撲或 4K 反向投影精繪 <code class="bg-stone-100 px-1 rounded">.glb</code> 一鍵接力續跑自癒醫生、綁骨與三引擎匯出。
+            </p>
+          </div>
+          <div class="p-4 rounded-lg border border-[#E2DFD7] bg-white">
+            <div class="font-bold text-sm text-teal-800">⬇ 下行導流：Spoke B ➔ 互動精繪或無頭 CLI 旁路</div>
+            <p class="text-[#525D6B] mt-1.5 leading-relaxed">
+              需人工手繪四邊形流向或 4K 精繪時，點擊「Send to Spellcast3D Workbench」自動備份至交換區、經 <code class="bg-stone-100 px-1 rounded">gpu-lease</code> 按需喚醒 <code class="bg-stone-100 px-1 rounded">:8795</code> 並附上 3 步操作導引；若是自動化低模重建，則直接以無頭 CLI 呼叫 MIT 授權之 <code class="bg-stone-100 px-1 rounded">LATO.2 (--vert_num)</code> 完全繞開 AGPL 瀏覽器 Hub。
+            </p>
+          </div>
+        </div>
+
+        <div class="mt-5 pt-4 border-t border-[#E2DFD7] overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="bg-[#F1EFEA] border-y border-[#E2DFD7] text-[#1E242B]">
+                <th class="py-2 px-3 font-bold">Spellcast3D 子工具</th>
+                <th class="py-2 px-3 font-bold">功能定位與磁碟／顯存特性</th>
+                <th class="py-2 px-3 font-bold">Linux Blackwell (sm_120) 部署與避坑</th>
+                <th class="py-2 px-3 font-bold">授權與 Spoke B 隔離邊界</th>
+              </tr>
+            </thead>
+            <tbody id="spellcast-tbody" class="divide-y divide-[#E2DFD7]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-copilot" class="scroll-mt-28 space-y-5">
+      <div class="blueprint-card p-5 sm:p-6">
+        <div class="border-b border-[#E2DFD7] pb-4">
+          <span class="text-xs font-bold uppercase tracking-wider text-teal-700">Section 05 & 06 · Proactive Copilot & Execution Roadmap</span>
+          <h2 class="text-xl sm:text-2xl font-bold text-[#1E242B] mt-1">主動式 AI 3D 顧問 UX、FastMCP 4.x 工具契約與四階段驗收路線</h2>
+          <p class="text-sm text-[#525D6B] mt-2 leading-relaxed">
+            每當資產觸發 <code class="font-mono text-xs bg-stone-100 px-1 rounded">ON_GENERATE_COMPLETE</code>、<code class="font-mono text-xs bg-stone-100 px-1 rounded">ON_SPELLCAST_IMPORT</code>、<code class="font-mono text-xs bg-stone-100 px-1 rounded">ON_RIG_COMPLETE</code>、<code class="font-mono text-xs bg-stone-100 px-1 rounded">ON_MOTION_ADDED</code> 或 <code class="font-mono text-xs bg-stone-100 px-1 rounded">ON_MANUAL_EDIT</code> 事件，系統立即合成標準化 <code class="font-mono text-xs bg-stone-100 px-1 rounded">diagnosis_report.json</code> 與 <code class="font-mono text-xs bg-stone-100 px-1 rounded">recommended_actions[]</code>，讓 Web App、Discord Bot 與本地 Coding Agent 共用同一套冪等修復契約。
+          </p>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-4 mt-5 text-xs">
+          <div class="p-4 rounded-lg bg-[#F1EFEA] border border-[#E2DFD7]">
+            <div class="font-bold text-sm text-[#1E242B]">🌐 Web App (127.0.0.1:8790)</div>
+            <ul class="mt-2 space-y-1.5 text-[#525D6B] list-disc list-inside">
+              <li>SSE (<code class="bg-white px-1 rounded">/api/jobs/{id}/events</code>) 即時推播健康燈號與前後指標 Diff。</li>
+              <li>新增 <strong>AI Doctor &amp; Rig Studio</strong> 分頁與「一鍵全流程 / 單點手術」雙模式表單。</li>
+              <li><strong>WebGL2 防黑屏護欄：</strong>&gt;50k 面自動載入 <code class="bg-white px-1 rounded">preview_lod.glb</code>、按需渲染、<code class="bg-white px-1 rounded">DPR ≤ 1.5</code>、Gizmo 穿透置頂。</li>
+            </ul>
+          </div>
+
+          <div class="p-4 rounded-lg bg-[#F1EFEA] border border-[#E2DFD7]">
+            <div class="font-bold text-sm text-[#1E242B]">💬 Discord Bot (discord.py)</div>
+            <ul class="mt-2 space-y-1.5 text-[#525D6B] list-disc list-inside">
+              <li>14+ 組參數對齊 Slash Commands（<code class="bg-white px-1 rounded">/diagnose</code>、<code class="bg-white px-1 rounded">/repair</code>、<code class="bg-white px-1 rounded">/rig_qa</code>、<code class="bg-white px-1 rounded">/spellcast</code>）。</li>
+              <li><strong>重啟持久化互動按鈕：</strong>主動推送採非短暫訊息（<code class="bg-white px-1 rounded">ephemeral=False</code>）、<code class="bg-white px-1 rounded">timeout=None</code> 與固定 <code class="bg-white px-1 rounded">custom_id</code>，於 <code class="bg-white px-1 rounded">setup_hook()</code> 註冊 <code class="bg-white px-1 rounded">add_view()</code>。</li>
+            </ul>
+          </div>
+
+          <div class="p-4 rounded-lg bg-[#F1EFEA] border border-[#E2DFD7]">
+            <div class="font-bold text-sm text-[#1E242B]">🤖 FastMCP 4.x (:8770/mcp/create)</div>
+            <ul class="mt-2 space-y-1.5 text-[#525D6B] list-disc list-inside">
+              <li><strong>SEP-2663 TasksExtension：</strong>耗時 GPU 工具宣告 <code class="bg-white px-1 rounded">@mcp.tool(task=True)</code> 立即回傳 <code class="bg-white px-1 rounded">task_id</code>，杜絕 27B–35B Agent 101 輪重試膨脹。</li>
+              <li><strong>Progress 串流：</strong>每 10 秒主動回報階段進度，Pydantic 輸出強型別 <code class="bg-white px-1 rounded">structuredContent</code>。</li>
+            </ul>
+          </div>
+        </div>
+
+        <div class="mt-6 pt-5 border-t border-[#E2DFD7]">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+            <div>
+              <h3 class="text-base font-bold text-[#1E242B]">FastMCP 4.x 核心工具契約檢視器 (create_server.py · 23 Tools)</h3>
+              <p class="text-xs text-[#525D6B]">點選工具查看執行模式、註解（Annotations）與 Pydantic JSON Schema</p>
+            </div>
+            <div class="flex flex-wrap gap-1.5">
+              <button type="button" onclick="selectMcpTool('diagnose_asset')" id="mcp-btn-diagnose_asset"
+                class="mcp-btn px-3 py-1.5 text-xs font-mono font-semibold rounded bg-teal-700 text-white">
+                diagnose_asset
+              </button>
+              <button type="button" onclick="selectMcpTool('auto_repair_asset')" id="mcp-btn-auto_repair_asset"
+                class="mcp-btn px-3 py-1.5 text-xs font-mono font-semibold rounded bg-stone-200 text-stone-700 hover:bg-stone-300">
+                auto_repair_asset
+              </button>
+              <button type="button" onclick="selectMcpTool('edit_character_motion')" id="mcp-btn-edit_character_motion"
+                class="mcp-btn px-3 py-1.5 text-xs font-mono font-semibold rounded bg-stone-200 text-stone-700 hover:bg-stone-300">
+                edit_character_motion
+              </button>
+            </div>
+          </div>
+          <pre id="mcp-schema-display" class="code-panel p-4 rounded-lg overflow-x-auto"></pre>
+        </div>
+
+        <div class="mt-6 pt-5 border-t border-[#E2DFD7]">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2 mb-3">
+            <div>
+              <h3 class="text-base font-bold text-[#1E242B]">四階段落地路線圖與真機結案驗收門檻（銜接 P3-4A 116 項測試）</h3>
+              <p class="text-xs text-[#525D6B]">可勾選追蹤各階段真機驗收進度</p>
+            </div>
+            <div class="text-xs font-bold text-teal-800 bg-teal-50 px-3 py-1 rounded border border-teal-200">
+              驗收就緒度：<span id="roadmap-progress-text">0 / 4 階段完成</span>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-3" id="roadmap-grid"></div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-[#E2DFD7] bg-[#F1EFEA] py-5 mt-10">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#525D6B]">
+      <div>Spoke B｜3D Factory 跨引擎全自動 3D 資產工廠工程藍圖（2025–2026 開源技術基準）</div>
+      <div>架構基準：Blender 4.5.17 LTS · FastMCP 4.2.7 · SkinTokens (MIT) · NVIDIA Kimodo · Self-Healing 3D Doctor</div>
+    </div>
+  </footer>
+
+  <script>
+    const appState = {
+      licenseProfile: 'commercial_clean',
+      selectedHw: 'rtx5080',
+      selectedLadder: 'L0',
+      selectedRigScenario: 'robe',
+      selectedMcpTool: 'diagnose_asset',
+      roadmapDone: [false, false, false, false]
+    };
+
+    const hwNodesData = {
+      rtx5080: {
+        title: 'NVIDIA RTX 5080 16GB (Blackwell sm_120) 實戰規格',
+        desc: '透過集中式 gpu-lease --class HIGH 循序獨佔排程，搭配短生命週期子行程於每階段結束即退出回收 CUDA Context，杜絕 PyTorch 2.14+cu130 黏滯性 CUDA_ERROR_ILLEGAL_ADDRESS 與 Pixal3D 第 11 次連跑碎片化 OOM。',
+        guard: '關鍵避坑：需使用 torch>=2.7+cu128/cu130 與 SDPA，排除鎖死 cu118 之舊版 Puppeteer/MagicArticulate。'
+      },
+      r9700: {
+        title: 'AMD Radeon AI PRO R9700 32GB (:8082 Sidecar) 雙重防護',
+        desc: '常駐 Qwen3.8-Flash-Next IQ3_S 執行 5 項合取式 VLM 審計（實測 23.8–28.9 秒）。護欄一：設定 max_tokens >= 1600 與 reasoning_effort: "low"，防止思考鏈吃光 max_tokens=700 引發 VLM_OUTPUT_INVALID。',
+        guard: '護欄二：輸入影像正規化至 1536×1024 JPEG、多模態路由關閉 draft-dflash 投機解碼，連兩次 HTTP 400/500 自動呼叫 POST /slots/{id}?action=erase 清除 KV-Cache。'
+      },
+      igpu: {
+        title: 'AMD iGPU (renderD129) 零衝突離屏算繪引擎',
+        desc: '透過環境變數 MESA_VK_DEVICE_SELECT=renderD129 硬鎖 AMD iGPU 驅動無頭 Blender 4.5 BLENDER_EEVEE_NEXT（備援鏈 EEVEE Next → Workbench → Cycles CPU），2.07 秒完成 3×2 格 1536×1024 標註審查圖。',
+        guard: '實測效益：全程 RTX 5080 利用率 0%、顯存維持 284 MiB 閒置狀態，徹底消除算繪與推論搶卡。'
+      },
+      cpu: {
+        title: 'AMD Ryzen 9 9950X + 64GB DDR5 確定性計算中樞',
+        desc: '承擔 Tier-1 九道硬門禁（0.375 秒）、bmesh L0 微修復（<0.5 秒）、PyMeshLab 水密修復、xatlas UV 重排、Kimodo CPU 文字編碼（<3 GB VRAM）與解析式 2-Bone Foot-IK / Swing-Twist 求解器。',
+        guard: '記憶體護欄：以 threading.Semaphore(2) 硬鎖 MAX_CONCURRENT_HEAVY_STAGES <= 2，防止高面數網格並行撐爆 64 GB RAM。'
+      }
+    };
+
+    const ladderData = {
+      L0: {
+        algo: '針對 G1 微縫（≤10 條）、G2 法線、G3 退化面、G8 浮空與 G9 缺切線。採純 bmesh（remove_doubles 1e-5 + holes_fill 8 + recalc_face_normals）並強制 export_tangents=True。',
+        impact: '100% 保留原貼圖與原骨骼權重，無須重新烘焙。原生 Blender 4.5 執行，100% 商用安全。',
+        caseTitle: '✓ 工作站實機驗證：hero_m12d_upgraded',
+        caseDesc: '動作重定向重匯出後因 float32 量化產生 4 條非流形邊；經 L0 修復後 non_manifold_edges: 4 → 0，且完整保留 5 軌 NLA 動畫與 G7 權重。'
+      },
+      L1: {
+        algo: '針對 G1 嚴重破洞／非流形（>10 條）、雙層內壁與 G5 面數超標。先以體素洪泛填充剝除隱藏雙層內壁，再跑 PyMeshLab 非流形與補洞濾鏡鏈，並依類別執行 QSLIM（硬表面）或 QuadriFlow / LCQRemesh（有機體）。',
+        impact: '若拓撲已異動，自動觸發 DATA_TRANSFER (POLYINTERP_NEAREST) 權重回填並升級 L2 轉烘。GPL/Apache 工具不傳染產出網格，完全商用安全。',
+        caseTitle: '✓ 工作站實機驗證：chibifox_v23 & iron_chest_partcrafter',
+        caseDesc: 'chibifox_v23 狐尾與耳部檢出 non_manifold_edges: 23，經 L1 修復降至 0；iron_chest_partcrafter 1,089,678 面原始輸出經 QSLIM 收斂至遊戲預算內，避免 WebGL2 黑屏重置。'
+      },
+      L2: {
+        algo: '當 G6 檢出 UV 越界、重疊 >0.1% 或利用率 <70%（或歷經 L1 拓撲異動），呼叫 xatlas.Atlas() 無重疊重排至 [0,1]²，經 gpu-lease 短租 RTX 5080 啟用 Cycles OPTIX selected_to_active 轉烘 PBR，並串接 StableDelight 去光。',
+        impact: '完整重算無縫 PBR 貼圖與切線空間。StableDelight（Apache-2.0）為商用預設；personal_unrestricted 模式可選用 Marigold-v2 Albedo LoRA。',
+        caseTitle: '⚡ Cycles OptiX 動態籠體外推',
+        caseDesc: '依物件公制包圍盒對角線 1%–2% 自動縮放 cage_extrusion 與 max_ray_distance，消除高轉低烘焙接縫與漏光。'
+      },
+      L3: {
+        algo: '針對 VLM 檢出 anatomy_or_symmetry=false、G7 權重失敗、寬長袍沾黏或動作滑步超標。自動分流至 SkinTokens --use_skeleton、長袍圓錐籠體轉移、2-Bone Foot-IK 或 Swing-Twist 關節限位求解器。',
+        impact: '不重算既有幾何與貼圖，專注修復骨架結構、4 骨蒙皮硬化與動作物理真實度。SkinTokens（MIT）與 Blender 均完全商用安全。',
+        caseTitle: '✓ 工作站實機驗證：wizard_v23 寬長袍救活',
+        caseDesc: '原試圖硬綁雙足導致 rig-tries=3 失敗（rc=3）；分流 A 建立 Hips + 放射狀裙擺骨鏈與 Skirt Cage 權重轉移後全數通過 Tier-1 G1–G9。'
+      },
+      L4: {
+        algo: '當 VLM 判定 semantic_alignment=false 或主體結構斷裂無法水密修復時，依據 VLM 輸出之 prompt_patch 修補 2D 概念圖重抽（FLUX.2-klein / TRELLIS.2），或採 PartCrafter（MIT，5,493 MiB）執行分件級替換。',
+        impact: '生成全新幾何或替換獨立部件，重新進入 L0–L3 驗證鏈。嚴格排除需 40 GB VRAM 的 VoxHammer 與非商用的 HoloPart（商用模式下）。',
+        caseTitle: '✓ 工作站實機驗證：PartCrafter 8/8 穩定分件',
+        caseDesc: '在 RTX 5080 16GB 上以 5,493 MiB 峰值顯存穩定產出 8/8 獨立子網格（耗時 105.81 秒），完美替代超出顯存上限的 VoxHammer。'
+      }
+    };
+
+    const rigModels = [
+      {
+        name: 'SkinTokens / TokenRig (2026)',
+        tech: 'FSQ-CVAE 離散蒙皮詞表 + Qwen3-0.6B + GRPO RL，全類別適用，蒙皮精度 +98%~133%',
+        compat: '【主力首選】≥14 GB VRAM（權重 1.6 GB），torch 2.7+cu128 免 spconv，支援 --use_skeleton',
+        license: 'MIT License (Qwen3-0.6B Apache-2.0)',
+        commercialOk: true
+      },
+      {
+        name: 'Make-It-Animatable (MIA v1)',
+        tech: '納入 3DBiCar 異常頭身比訓練，原生對齊 Mixamo/Humanoid，單角 <1 秒完成綁骨',
+        compat: '【Q 版／人形備援】推估落於 16 GB VRAM 內，免骨架樹重映',
+        license: 'MIT License (v1 程式碼商用安全)',
+        commercialOk: true
+      },
+      {
+        name: 'Make-It-Animatable (MIA v2)',
+        tech: '升級 Hunyuan3D-2.1 ShapeVAE 骨幹，強化 Blender 整合與權重後處理',
+        compat: '【研究備援】推估落於 16 GB VRAM 內',
+        license: 'Tencent Hunyuan Community License (排除歐盟/英/韓)',
+        commercialOk: false
+      },
+      {
+        name: 'Blender 4.5 籠體轉移 ＋ 開源精修',
+        tech: '代理籠體算權重 + DATA_TRANSFER (POLYINTERP_NEAREST) + 4 骨硬化（可選 libigl BBW）',
+        compat: '【零顯存救活底牌】純 CPU 執行（0 GB VRAM），無頭 bpy 100% 穩定',
+        license: 'Blender GPL-3.0 (產出資產 100% 商用安全)',
+        commercialOk: true
+      },
+      {
+        name: 'UniRig (SIGGRAPH 2025)',
+        tech: '兩階段分離式自回歸骨架與蒙皮預測，存在 Articulation-XL2.0 滲色與 NaN 議題',
+        compat: '【不優先】強依賴 spconv（無 cu128/cu130 官方 wheel，需 C++17 補丁重編）',
+        license: 'MIT License (工程上由 SkinTokens 取代)',
+        commercialOk: true
+      },
+      {
+        name: 'RigAnything (SIGGRAPH Asia 2025)',
+        tech: '無範本自回歸綁骨，對非 T/A-Pose 姿勢泛化極強（<2 秒）',
+        compat: '【受授權限制】推估 12–16 GB VRAM',
+        license: 'Adobe Research License (限非商用學術研究)',
+        commercialOk: false
+      },
+      {
+        name: 'Puppeteer / MagicArticulate',
+        tech: '自回歸骨架 + 影片引導動畫（4.6 GB VRAM）',
+        compat: '【不相容 RTX 5080】鎖死 torch 2.1.1+cu118，無法於 Blackwell sm_120 啟動',
+        license: 'Apache-2.0 (硬體堆疊過舊)',
+        commercialOk: true
+      }
+    ];
+
+    const rigScenarios = {
+      robe: {
+        values: [29.75, 15.55, 10.28],
+        badge: 'WIDE_ROBE_OR_SKIRT',
+        badgeClass: 'bg-amber-700 text-white',
+        boxClass: 'bg-amber-50/70 border-amber-200',
+        titleClass: 'text-amber-900',
+        title: '分流 A — 寬大長袍／長裙籠體救活通道 (專救 wizard_v23)',
+        summary: '預檢攔截：腿間中軸實體壁 center_wall_ratio = 10.28% (> 8%) 且無左右分離雙連通環，在幾何預檢期即自動分流，無須浪費 RTX 5080 硬試三次雙足綁骨。',
+        steps: [
+          '依公制包圍盒與上半身對稱面建立標準 SkeletonProfileHumanoid，於 Hips 下增設 4–6 條放射狀花瓣裙擺骨鏈（Skirt_Front/Back/Left/Right，每條 2–3 節）。',
+          '建構平滑圓錐代理籠體（Skirt Cage）賦予 Hips 與 Skirt_* 平滑衰減權重，再以 Blender DATA_TRANSFER (POLYINTERP_NEAREST) 無縫轉移至高模表面。',
+          '嚴禁將裙擺骨直接設為大腿子節點（防 Y 軸擰轉），改以 Damped Track / 擺動軸向約束微幅撐開裙擺並烘焙為純 FK 關鍵影格匯出。'
+        ]
+      },
+      chibi: {
+        values: [4.20, 2.80, 1.50],
+        badge: 'CHIBI_TAIL_RESCUE',
+        badgeClass: 'bg-teal-700 text-white',
+        boxClass: 'bg-teal-50/70 border-teal-200',
+        titleClass: 'text-teal-900',
+        title: '分流 B — Q 版大頭短肢與獸人尾巴／長耳通道 (專救 chibifox_v23)',
+        summary: '預檢觸發：頭身比超過 0.32 啟發式門檻，且 Hips 後方檢出超過 hips_y + 0.15 m 之獨立延伸點雲（狐尾）與耳部細長結構。',
+        steps: [
+          '先強制通過 asset_doctor.py L1 修復，將狐尾與耳尖之 23 條非流形邊降至 0 並補齊切線空間。',
+          '以 SkinTokens (temperature=0.75，3 候選篩選後 num_beams=10) 或 Make-It-Animatable v1 產出主體 Q 版骨架；以 PCA / 測地切片抽取尾巴中軸，於 Hips 下串接 Tail_01..05（長耳掛於 Head）。',
+          '統一呼叫 SkinTokens --use_skeleton 重算全身零滲色蒙皮，徹底杜絕走路時大腿權重拉扯狐尾。'
+        ]
+      },
+      clean: {
+        values: [0.0, 0.0, 0.0],
+        badge: 'STANDARD_HUMANOID',
+        badgeClass: 'bg-emerald-700 text-white',
+        boxClass: 'bg-emerald-50/70 border-emerald-200',
+        titleClass: 'text-emerald-900',
+        title: '標準雙足通道 — 合成雙缸褲裝對照基準 (Zero Webbing)',
+        summary: '預檢通過：三項沾黏與跨中線滲色指標全數為 0.0%，具備清晰腿間空隙與雙連通環，直接進入標準 Humanoid 綁骨主線。',
+        steps: [
+          '重拓撲至 10k–20k 目標面數以維持精確 Umeyama 對齊（避免退回 PCA 對齊）。',
+          '執行 SkinTokens 聯合預測骨架與蒙皮，並將骨名映射至標準 56 骨 SkeletonProfileHumanoid。',
+          '通過 skinning_harden.py 鎖定 4 骨上限後直接送入 Kimodo 動作管線。'
+        ]
+      },
+      monster: {
+        values: [12.50, 9.10, 6.40],
+        badge: 'GENERIC_CREATURE',
+        badgeClass: 'bg-indigo-700 text-white',
+        boxClass: 'bg-indigo-50/70 border-indigo-200',
+        titleClass: 'text-indigo-900',
+        title: '分流 C — 非人形生物／四足／多翼怪獸通道 (--rig-type generic)',
+        summary: 'VLM 標記為非雙足生物或指定 --rig-type generic，跳過 Humanoid 強制對齊與雙足沾黏攔截，保留完整附肢拓撲。',
+        steps: [
+          '調升 SkinTokens 取樣溫度至 temperature=1.0–1.2，防止監督式模型在分佈外奇幻生物上退化回平均骨架而遺漏翅膀或尾巴。',
+          '執行多候選連通性檢查（roots == 1），確保所有附肢骨鏈正確掛載於根節點樹下。',
+          '統一通過 skinning_harden.py 4 骨硬化與 Tier-1 G7 權重歸一化驗證。'
+        ]
+      }
+    };
+
+    const motionQaRows = [
+      { metric: 'foot_sliding_score', desc: 'PhysDiff 高度加權滑速轉化分數 (0–1 越高越佳)', pass: '>= 0.85 (滑移 <= 1.5 mm/f)', warn: '0.70 – 0.84', fix: '< 0.70 ➔ 自動觸發 2-Bone Foot-IK 除滑步' },
+      { metric: 'skate_ratio', desc: '著地高度內 (h ≤ 2.5 cm) 水平速度 > 10 cm/s 幀佔比', pass: '<= 0.08 (8%)', warn: '0.08 – 0.15', fix: '> 0.15 ➔ 強化接觸區間 XY 錨定權重' },
+      { metric: 'max_penetration_mm', desc: '雙腳底最低高度穿入地平面最大深度 (mm)', pass: '<= 2.0 mm', warn: '2.0 – 10.0 mm', fix: '> 10.0 mm ➔ 觸發接地鉗制與骨盆高度補償' },
+      { metric: 'mean_floating_mm', desc: '支撐期較低腳底距離地面之平均懸空高度 (mm)', pass: '<= 15.0 mm (非跳躍)', warn: '15.0 – 35.0 mm', fix: '> 35.0 mm ➔ 重新對齊 Root/Hips 基準高度' },
+      { metric: 'mean_jerk_m_s3', desc: '末端關節三階時間導數急動度均值 (m/s³)', pass: '<= 80 m/s³', warn: '80 – 180 m/s³', fix: '> 180 m/s³ ➔ 套用 Savitzky-Golay 低通濾波' },
+      { metric: 'joint_limit_violations', desc: 'Swing-Twist 分解超出橢圓錐極限之 (骨骼×幀) 次數', pass: '== 0', warn: '1 – 5 (微超 ≤5°)', fix: '> 5 或膝/肘反折 ➔ 執行 Swing-Twist 硬鉗制' },
+      { metric: 'mesh_penetration_count', desc: '雙手越過中線幀數 ＋ python-fcl 肢體軀幹重疊幀數', pass: '== 0', warn: '1 – 3', fix: '> 3 ➔ 自動增加 arm_spread_deg (每次 +8°) 覆測' },
+      { metric: 'loop_delta & xcom_margin', desc: '循環首尾四元數最大角差與外推質心 (XCoM) 越界率', pass: '<= 5.0° 且 XCoM < 10%', warn: '5.0° – 12.0°', fix: '> 12.0° ➔ 啟用 loop_blend_frames=8 SLERP 銜接' }
+    ];
+
+    const spellcastTools = [
+      {
+        name: 'Spellcast3D Hub & Baker',
+        spec: 'FastAPI/Uvicorn 本地瀏覽器中樞、階段批次調度、反向透視投影烘焙（~1 GB）',
+        deploy: '獨立 venv 於 127.0.0.1:8795 啟動（--no-install），透過 /mnt/c/ai_models/ 軟連結省數十 GB',
+        license: 'AGPL-3.0 強傳染授權 ➔ 嚴禁併入原始碼，僅透過檔案與 API 橋接',
+        commercialOk: true
+      },
+      {
+        name: 'Pixal3D (SIGGRAPH 2026)',
+        spec: '基於 TRELLIS.2 之像素對齊反投影（1536³ 體素），下載 ~27.5 GB + 14 GB 加速副本，--low_vram ~10–12 GB',
+        deploy: 'Blackwell 須重編 natten==0.21.0 (sm_120)、修補 CuMesh (thrust::plus) 並設 ATTN_BACKEND=sdpa',
+        license: '主體 MIT，但上游 CLI 依賴 RMBG-2.0 / nvdiffrast / nvdiffrec（非商用）',
+        commercialOk: false
+      },
+      {
+        name: 'TriFlow (ECCV 2026 Oral)',
+        spec: '最近頂點向量場 + 約束 QEM 重拓撲，權重 1.3 GB（venv 13 GB），降 90% Chamfer 誤差（1k–6k 面）',
+        deploy: '適合硬表面銳角；因僅輸出三角面且面數偏低，不用於有機角色主體',
+        license: 'Audi ADPNCL 1.0 非商用授權 ＋ 閉源 MeshLib ➔ 鎖定 personal_unrestricted',
+        commercialOk: false
+      },
+      {
+        name: 'LATO.2 (Meshy AI, 2026)',
+        spec: '分解式頂點流（精準指定 200–5,000 頂點 --vert_num）+ 拓撲流，權重 4.8 GB，峰值 7–8 GB VRAM',
+        deploy: '支援純 PyTorch 體素化免編譯 o_voxel；原始輸出有內壁與翻轉法線，必過 asset_doctor.py',
+        license: 'MIT License（程式碼與權重皆 100% 商用安全，可作無頭 CLI Worker）',
+        commercialOk: true
+      },
+      {
+        name: 'Marigold-v2 Albedo LoRA',
+        spec: 'SuperTexture 8 步去光 LoRA（Qwen-Image 2.1 ~11 GB），支援 4K 貼圖升頻，8 GB 顯卡流暢運行',
+        deploy: '以客製修改版 stable-diffusion.cpp (sd-cli --mode albedo) 執行，可替換為本機 sm_120 自編版',
+        license: 'Qwen Research License ➔ 商業產線預設改用 Apache-2.0 StableDelight',
+        commercialOk: false
+      },
+      {
+        name: 'InstantMeshes Browser Port',
+        spec: '瀏覽器場對齊四邊形重拓撲，支援互動式 Flow-Brush 手繪拓撲流向（0 GB VRAM）',
+        deploy: '互動手繪走 :8795 瀏覽器；無頭批次則編譯無 GUI 版 instant-meshes-core 避開 X11 卡死',
+        license: 'BSD-3-Clause（100% 商用安全）',
+        commercialOk: true
+      }
+    ];
+
+    const mcpSchemas = {
+      diagnose_asset: {
+        tool: 'diagnose_asset',
+        execution_mode: 'sync (task=False)',
+        annotations: { readOnlyHint: true, idempotentHint: true, destructiveHint: false },
+        inputSchema: {
+          type: 'object',
+          properties: {
+            asset_id: { type: 'string', description: 'staging 或 published 內資產 ID' },
+            run_vlm_audit: { type: 'boolean', default: true, description: '觸發 AMD iGPU 6 視角圖＋R9700 VLM 複審' },
+            include_motion_qa: { type: 'boolean', default: true }
+          },
+          required: ['asset_id']
+        },
+        outputSchema: {
+          asset_id: 'chibifox_v23',
+          overall_health: 'CRITICAL_BLOCKER',
+          tier1_failed_gates: ['G1_manifold_topology', 'G9_gltf2_spec_and_extension_contract'],
+          robe_sticking_detected: false,
+          vlm_conjunctive_pass: false,
+          recommended_actions: [
+            {
+              action_id: 'fix_chibi_mesh_uv',
+              domain: 'mesh_topology',
+              non_destructive: true,
+              mcp_tool: 'auto_repair_asset',
+              mcp_args: { asset_id: 'chibifox_v23', repair_targets: ['pymeshlab_watertight', 'xatlas_uv_optix_rebake'] }
+            }
+          ]
+        }
+      },
+      auto_repair_asset: {
+        tool: 'auto_repair_asset',
+        execution_mode: 'async background task (task=True, SEP-2663 TasksExtension + Progress, gpu-lease guarded)',
+        annotations: { readOnlyHint: false, idempotentHint: true, destructiveHint: false },
+        inputSchema: {
+          type: 'object',
+          properties: {
+            asset_id: { type: 'string' },
+            repair_targets: {
+              type: 'array',
+              items: [
+                'bmesh_micro_seams', 'pymeshlab_watertight', 'strip_inner_shells',
+                'xatlas_uv_optix_rebake', 'delight_albedo', 'rescue_robe_cage_rig',
+                'rescue_chibi_tail_rig', 'skinning_harden_4bone'
+              ]
+            },
+            license_profile: { type: 'string', enum: ['commercial_clean', 'personal_unrestricted'] },
+            preserve_weights_and_textures: { type: 'boolean', default: true }
+          },
+          required: ['asset_id', 'repair_targets']
+        },
+        outputSchema: {
+          ok: true,
+          out_glb: 'published/hero/chibifox_v23/chibifox_v23.glb',
+          before_after_diff: { non_manifold_edges: '23 -> 0', g9_tangent_warning: 'FAIL -> PASS' },
+          tier1_passed_after: true,
+          quarantined: false
+        }
+      },
+      edit_character_motion: {
+        tool: 'edit_character_motion',
+        execution_mode: 'async background task (task=True, Progress reporting)',
+        annotations: { readOnlyHint: false, idempotentHint: false, destructiveHint: false },
+        inputSchema: {
+          type: 'object',
+          properties: {
+            asset_id: { type: 'string' },
+            operation: { type: 'string', enum: ['add_text_motion', 'add_video_mocap', 'layer_blend_upper_lower', 'procedural_refine'] },
+            motion_engine: { type: 'string', enum: ['kimodo', 'hymotion_lite', 'gvhmr_footmr'], default: 'kimodo' },
+            clip_name: { type: 'string' },
+            arm_spread_deg: { type: 'number', default: 0.0 },
+            clean_foot_sliding: { type: 'boolean', default: true },
+            enforce_swing_twist_limits: { type: 'boolean', default: true },
+            loop_blend_frames: { type: 'integer', default: 6 }
+          },
+          required: ['asset_id', 'operation', 'clip_name']
+        },
+        outputSchema: {
+          ok: true,
+          nla_tracks: ['Idle_Breathing', 'Walk_Cycle_IK'],
+          motion_qa_scorecard: { foot_sliding_score: 0.93, max_penetration_mm: 0.0, joint_limit_violations: 0 },
+          preview_mp4: 'published/hero/wizard_v23/preview.mp4'
+        }
+      }
+    };
+
+    const roadmapPhases = [
+      {
+        phase: 'Phase 1 · 自癒修復引擎與困難角色救活 (P3-4A-Plus Part 1 & 4)',
+        modules: '建立 asset_doctor.py（L0–L2 確定性修復、DATA_TRANSFER 權重回填、OptiX 轉烘、長袍沾黏偵測器與四路分流救活器），接線至 dag_orchestrator.py。',
+        gate: '真機救活 chibifox_v23（23 條非流形邊 → 0）與 wizard_v23（寬長袍籠體＋裙擺骨救活），雙雙通過 Tier-1 G1–G9 全 PASS 並推進至 published/hero/ 與 LanceDB。'
+      },
+      {
+        phase: 'Phase 2 · 迭代動作工作台與 Motion QA 閉環 (P3-4A-Plus Part 2)',
+        modules: '建立 rig_motion_studio.py（Blender 4.5 Slotted Actions NLA、Kimodo CPU 文字編碼、2-Bone Foot-IK 3 幀平滑過渡、Swing-Twist 限位、八維評分卡）。',
+        gate: '為 hero_m12d_upgraded、chibifox_v23、wizard_v23 各自維護 ≥2 軌 NLA 動畫；實測 foot_sliding_score >= 0.85、max_penetration_mm <= 2.0、joint_limit_violations == 0 且 preview.mp4 重錄成功。'
+      },
+      {
+        phase: 'Phase 3 · 四端主動式 AI 顧問升級 (P3-4A-Plus Part 3)',
+        modules: 'Web App 新增 SSE 推送與 AI Doctor & Rig Studio 分頁；Discord Bot 導入非短暫訊息持久化按鈕視圖；create_server.py 啟用 FastMCP 4.x TasksExtension 與 Progress。',
+        gate: 'Playwright 實測 0 外部請求／0 console.error；Bot 重啟後歷史按鈕仍可觸發修復；verify_tool_call_surfaces.py 確認 23 項工具與 Hermes CLI 全數 all_ok: true。'
+      },
+      {
+        phase: 'Phase 4 · Spellcast3D 批次深化與 Stage-wise Batching 壓測',
+        modules: '啟用主題包 Stage-wise Batching（MAX_CONCURRENT_HEAVY_STAGES <= 2）；補齊 LATO.2 / TriFlow / Marigold-v2 獨有權重；導入 :8082 Sidecar mtmd 熔斷與 slots?action=erase 護欄。',
+        gate: '連續批次產出 5 顆主題資產＋1 顆 Spellcast3D 接力資產零 OOM；結束後 RTX 5080 歸還至 util 0%、leases: none，並納入總見證畫廊 verification_v23/index.html。'
+      }
+    ];
+
+    function wrapChartLabel(label) {
+      if (label.length <= 16) return label;
+      const parts = [];
+      for (let i = 0; i < label.length; i += 16) {
+        parts.push(label.slice(i, i + 16));
+      }
+      return parts;
+    }
+
+    let vramChartInstance = null;
+    let defectChartInstance = null;
+    let robeChartInstance = null;
+    let motionRadarInstance = null;
+
+    function initCharts() {
+      const ctxVram = document.getElementById('vramChart').getContext('2d');
+      const vramLabels = [
+        'VoxHammer 原生 [紅線超標]',
+        'HY-Motion 1.0 全精度 [超標]',
+        'Kimodo 全 GPU 模式 [超標]',
+        'SkinTokens 綁骨 [gpu-lease]',
+        'Pixal3D Low-VRAM 模式',
+        'HY-Motion Lite 4-bit 量化',
+        'LATO.2 低模重建 (MIT)',
+        'PartCrafter 8分件 [實測]',
+        'GVHMR 單目動捕 [實測]',
+        'Kimodo CPU 文字編碼',
+        'AMD iGPU 6視角算繪'
+      ].map(wrapChartLabel);
+
+      vramChartInstance = new Chart(ctxVram, {
+        type: 'bar',
+        data: {
+          labels: vramLabels,
+          datasets: [{
+            label: '峰值顯存需求 (GB)',
+            data: [40.0, 25.0, 17.0, 14.2, 11.5, 8.5, 7.5, 5.49, 3.5, 2.8, 0.0],
+            backgroundColor: [
+              '#B91C1C', '#DC2626', '#D97706', '#0F766E', '#B45309',
+              '#B45309', '#0F766E', '#0D9488', '#B45309', '#15803D', '#059669'
+            ],
+            borderRadius: 4
+          }]
+        },
+        options: {
+          indexAxis: 'y',
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => {
+                  const val = ctx.parsed.x;
+                  const status = val > 16 ? '超出 RTX 5080 16GB 上限' : '可於 RTX 5080 16GB 安全運行';
+                  return `峰值 VRAM: ${val} GB (${status})`;
+                }
+              }
+            }
+          },
+          scales: {
+            x: {
+              max: 42,
+              grid: { color: '#E2DFD7' },
+              title: { display: true, text: 'VRAM 消耗 (GB) · RTX 5080 安全上限 = 16 GB', font: { size: 11 } }
+            },
+            y: {
+              grid: { display: false },
+              ticks: { font: { size: 11 } }
+            }
+          }
+        }
+      });
+
+      const ctxDefect = document.getElementById('defectChart').getContext('2d');
+      defectChartInstance = new Chart(ctxDefect, {
+        type: 'bar',
+        data: {
+          labels: [
+            '貼圖噪點／模糊盛行率',
+            '烘焙假光影／硬陰影',
+            'UV 錯位或重疊盛行率',
+            '純圖 VLM 審查準確率',
+            'BBox 輔助 VLM 準確率'
+          ].map(wrapChartLabel),
+          datasets: [{
+            label: '實證百分比 (%)',
+            data: [81.9, 73.1, 55.2, 68.6, 94.8],
+            backgroundColor: ['#B45309', '#D97706', '#EA580C', '#64748B', '#0F766E'],
+            borderRadius: 5
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { display: false },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.parsed.y}%`
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              max: 100,
+              grid: { color: '#E2DFD7' },
+              ticks: { callback: (v) => v + '%' }
+            },
+            x: {
+              grid: { display: false },
+              ticks: { font: { size: 11 } }
+            }
+          }
+        }
+      });
+
+      const ctxRobe = document.getElementById('robeChart').getContext('2d');
+      robeChartInstance = new Chart(ctxRobe, {
+        type: 'bar',
+        data: {
+          labels: [
+            '跨腿雙重權重沾黏 (webbing)',
+            '跨中線權重滲色 (cross_bleed)',
+            '腿間中軸實體壁 (center_wall)'
+          ].map(wrapChartLabel),
+          datasets: [
+            {
+              label: '當前測試角色實測值 (%)',
+              data: [29.75, 15.55, 10.28],
+              backgroundColor: '#B45309',
+              borderRadius: 4
+            },
+            {
+              label: '自動分流警報門檻 (%)',
+              data: [8.0, 5.0, 8.0],
+              backgroundColor: '#0F766E',
+              borderRadius: 4
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', labels: { font: { size: 11 } } },
+            tooltip: {
+              callbacks: {
+                label: (ctx) => `${ctx.dataset.label}: ${ctx.parsed.y}%`
+              }
+            }
+          },
+          scales: {
+            y: {
+              beginAtZero: true,
+              max: 35,
+              grid: { color: '#E2DFD7' },
+              ticks: { callback: (v) => v + '%' }
+            },
+            x: {
+              grid: { display: false },
+              ticks: { font: { size: 11 } }
+            }
+          }
+        }
+      });
+
+      const ctxRadar = document.getElementById('motionRadarChart').getContext('2d');
+      motionRadarInstance = new Chart(ctxRadar, {
+        type: 'radar',
+        data: {
+          labels: [
+            '防滑步分數',
+            '低滑步幀率',
+            '零穿地深度',
+            '零異常懸空',
+            '低急動平滑度',
+            '關節零反折',
+            '肢體零穿模',
+            '循環與 XCoM 平衡'
+          ],
+          datasets: [
+            {
+              label: '修復後軌跡 (Foot-IK + Swing-Twist)',
+              data: [93, 96, 100, 95, 92, 100, 100, 94],
+              borderColor: '#0F766E',
+              backgroundColor: 'rgba(15, 118, 110, 0.18)',
+              pointBackgroundColor: '#0F766E',
+              borderWidth: 2
+            },
+            {
+              label: '未緩衝合成步態 (離地加速脈衝)',
+              data: [82.7, 88, 100, 94, 90, 100, 100, 90],
+              borderColor: '#D97706',
+              backgroundColor: 'rgba(217, 119, 6, 0.12)',
+              pointBackgroundColor: '#D97706',
+              borderWidth: 2
+            },
+            {
+              label: '未修復原始 AI 動作',
+              data: [42, 48, 55, 60, 50, 40, 62, 58],
+              borderColor: '#B91C1C',
+              backgroundColor: 'rgba(185, 28, 28, 0.10)',
+              pointBackgroundColor: '#B91C1C',
+              borderWidth: 1.5
+            }
+          ]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: { position: 'top', labels: { font: { size: 11 } } }
+          },
+          scales: {
+            r: {
+              min: 0,
+              max: 100,
+              ticks: { stepSize: 25, backdropColor: 'transparent', font: { size: 10 } },
+              grid: { color: '#E2DFD7' },
+              angleLines: { color: '#E2DFD7' },
+              pointLabels: { font: { size: 11 } }
+            }
+          }
+        }
+      });
+    }
+
+    function setLicenseProfile(profile) {
+      appState.licenseProfile = profile;
+      const btnComm = document.getElementById('btn-profile-commercial');
+      const btnPers = document.getElementById('btn-profile-personal');
+      const banner = document.getElementById('profile-banner');
+
+      if (profile === 'commercial_clean') {
+        btnComm.className = 'px-3 py-1 text-xs font-semibold rounded-md transition bg-teal-700 text-white shadow-sm';
+        btnPers.className = 'px-3 py-1 text-xs font-semibold rounded-md transition text-stone-700 hover:bg-stone-200/70';
+        banner.className = 'p-3 rounded-lg bg-teal-50 border border-teal-200 text-xs text-teal-900 lg:max-w-xs shrink-0';
+        banner.innerHTML = '<div class="font-bold flex items-center gap-1.5"><span>🛡</span> 目前模式：commercial_clean</div><p class="mt-1 leading-relaxed">嚴格排除具騰訊混元社群條款、SMPL-X 學術限制、nvdiffrast 與 Audi ADPNCL 1.0 非商用依賴之模組，確保產出資產 100% 可商用。</p>';
+      } else {
+        btnPers.className = 'px-3 py-1 text-xs font-semibold rounded-md transition bg-amber-700 text-white shadow-sm';
+        btnComm.className = 'px-3 py-1 text-xs font-semibold rounded-md transition text-stone-700 hover:bg-stone-200/70';
+        banner.className = 'p-3 rounded-lg bg-amber-50 border border-amber-200 text-xs text-amber-900 lg:max-w-xs shrink-0';
+        banner.innerHTML = '<div class="font-bold flex items-center gap-1.5"><span>🔬</span> 目前模式：personal_unrestricted</div><p class="mt-1 leading-relaxed">解鎖 HY-Motion 1.0-Lite、GVHMR 單目動捕、MIA v2、TriFlow 與 Marigold-v2 等非商用研究模型（仍受 16 GB VRAM 紅線保護）。</p>';
+      }
+
+      document.querySelectorAll('[data-license-only="personal_unrestricted"]').forEach((el) => {
+        if (profile === 'commercial_clean') {
+          el.classList.add('opacity-55');
+        } else {
+          el.classList.remove('opacity-55');
+        }
+      });
+
+      renderRigTable();
+      renderSpellcastTable();
+    }
+
+    function selectHwNode(nodeKey) {
+      appState.selectedHw = nodeKey;
+      document.querySelectorAll('.hw-node-btn').forEach((btn) => {
+        btn.className = 'hw-node-btn w-full text-left p-3.5 rounded-lg border border-[#E2DFD7] bg-white hover:border-teal-600 transition';
+      });
+      const activeBtn = document.getElementById('hw-btn-' + nodeKey);
+      if (activeBtn) {
+        activeBtn.className = 'hw-node-btn w-full text-left p-3.5 rounded-lg border-2 border-teal-700 bg-teal-50/40 transition';
+      }
+      const d = hwNodesData[nodeKey];
+      document.getElementById('hw-detail-box').innerHTML = `
+        <div class="font-bold text-sm text-teal-800">${d.title}</div>
+        <p class="text-[#1E242B] leading-relaxed">${d.desc}</p>
+        <div class="text-[#525D6B] pt-1 border-t border-[#E2DFD7]">${d.guard}</div>
+      `;
+    }
+
+    function selectLadder(level) {
+      appState.selectedLadder = level;
+      document.querySelectorAll('.ladder-btn').forEach((btn) => {
+        btn.className = 'ladder-btn p-3 rounded-lg border border-[#E2DFD7] bg-white hover:border-teal-600 text-left transition';
+      });
+      const active = document.getElementById('lad-' + level);
+      if (active) {
+        active.className = 'ladder-btn p-3 rounded-lg border-2 border-teal-700 bg-teal-50 text-left transition';
+      }
+      const d = ladderData[level];
+      document.getElementById('ladder-detail').innerHTML = `
+        <div>
+          <div class="font-bold text-teal-800">觸發條件與核心演算法</div>
+          <p class="mt-1 text-[#1E242B] leading-relaxed">${d.algo}</p>
+        </div>
+        <div>
+          <div class="font-bold text-teal-800">權重、貼圖與授權狀態</div>
+          <p class="mt-1 text-[#1E242B] leading-relaxed">${d.impact}</p>
+        </div>
+        <div class="bg-white p-3 rounded border border-[#E2DFD7]">
+          <div class="font-bold text-emerald-700">${d.caseTitle}</div>
+          <p class="mt-1 text-[#525D6B] leading-relaxed">${d.caseDesc}</p>
+        </div>
+      `;
+    }
+
+    function selectRigScenario(scKey) {
+      appState.selectedRigScenario = scKey;
+      document.querySelectorAll('.rig-sc-btn').forEach((btn) => {
+        btn.className = 'rig-sc-btn px-2.5 py-1 text-xs font-semibold rounded bg-stone-200 text-stone-700 hover:bg-stone-300';
+      });
+      const activeBtn = document.getElementById('rig-sc-' + scKey);
+      if (activeBtn) {
+        activeBtn.className = 'rig-sc-btn px-2.5 py-1 text-xs font-semibold rounded bg-teal-700 text-white';
+      }
+
+      const sc = rigScenarios[scKey];
+      if (robeChartInstance) {
+        robeChartInstance.data.datasets[0].data = sc.values;
+        robeChartInstance.update();
+      }
+
+      const listHtml = sc.steps.map((s) => `<li>${s}</li>`).join('');
+      document.getElementById('rig-rescue-output').className = `p-4 rounded-lg border space-y-2.5 text-xs ${sc.boxClass}`;
+      document.getElementById('rig-rescue-output').innerHTML = `
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <span class="font-bold text-sm ${sc.titleClass}">${sc.title}</span>
+          <span class="px-2 py-0.5 rounded font-mono ${sc.badgeClass}">${sc.badge}</span>
+        </div>
+        <p class="text-[#1E242B] leading-relaxed">${sc.summary}</p>
+        <ul class="space-y-1 text-[#1E242B] list-disc list-inside">${listHtml}</ul>
+        <div class="pt-2 border-t border-black/10 text-teal-800 font-semibold">
+          ✓ 出廠統一閘門：執行 skinning_harden.py（1 ≤ k ≤ 4 骨上限、|Σw - 1.0| &lt; 1e-4、關閉 Preserve Volume）
+        </div>
+      `;
+    }
+
+    function renderRigTable() {
+      const tbody = document.getElementById('rig-table-body');
+      tbody.innerHTML = rigModels.map((m) => {
+        const blocked = appState.licenseProfile === 'commercial_clean' && !m.commercialOk;
+        const badge = m.commercialOk
+          ? '<span class="px-2 py-0.5 rounded bg-teal-100 text-teal-800 font-semibold">✓ 商用可用</span>'
+          : (blocked
+              ? '<span class="px-2 py-0.5 rounded bg-red-100 text-red-800 font-semibold">✕ 商用模式已隔離</span>'
+              : '<span class="px-2 py-0.5 rounded bg-amber-100 text-amber-800 font-semibold">⚠ 僅限研究模式</span>');
+        return `
+          <tr class="${blocked ? 'bg-stone-100/80 text-stone-400' : 'bg-white'}">
+            <td class="py-2.5 px-3 font-bold ${blocked ? 'text-stone-500' : 'text-[#1E242B]'}">${m.name}</td>
+            <td class="py-2.5 px-3">${m.tech}</td>
+            <td class="py-2.5 px-3">${m.compat}</td>
+            <td class="py-2.5 px-3">${m.license}</td>
+            <td class="py-2.5 px-3 whitespace-nowrap">${badge}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function renderMotionQaTable() {
+      const tbody = document.getElementById('motion-qa-tbody');
+      tbody.innerHTML = motionQaRows.map((r) => `
+        <tr class="bg-white">
+          <td class="py-2 px-3 font-mono font-bold text-teal-800">${r.metric}</td>
+          <td class="py-2 px-3 text-[#525D6B]">${r.desc}</td>
+          <td class="py-2 px-3 font-semibold text-emerald-700">${r.pass}</td>
+          <td class="py-2 px-3 text-amber-700">${r.warn}</td>
+          <td class="py-2 px-3 text-red-700">${r.fix}</td>
+        </tr>
+      `).join('');
+    }
+
+    function renderSpellcastTable() {
+      const tbody = document.getElementById('spellcast-tbody');
+      tbody.innerHTML = spellcastTools.map((t) => {
+        const blocked = appState.licenseProfile === 'commercial_clean' && !t.commercialOk;
+        return `
+          <tr class="${blocked ? 'bg-stone-100/80 text-stone-400' : 'bg-white'}">
+            <td class="py-2.5 px-3 font-bold ${blocked ? 'text-stone-500' : 'text-[#1E242B]'}">${t.name}</td>
+            <td class="py-2.5 px-3">${t.spec}</td>
+            <td class="py-2.5 px-3">${t.deploy}</td>
+            <td class="py-2.5 px-3">${t.license}</td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function selectMcpTool(toolName) {
+      appState.selectedMcpTool = toolName;
+      document.querySelectorAll('.mcp-btn').forEach((btn) => {
+        btn.className = 'mcp-btn px-3 py-1.5 text-xs font-mono font-semibold rounded bg-stone-200 text-stone-700 hover:bg-stone-300';
+      });
+      const active = document.getElementById('mcp-btn-' + toolName);
+      if (active) {
+        active.className = 'mcp-btn px-3 py-1.5 text-xs font-mono font-semibold rounded bg-teal-700 text-white';
+      }
+      document.getElementById('mcp-schema-display').textContent = JSON.stringify(mcpSchemas[toolName], null, 2);
+    }
+
+    function toggleRoadmapPhase(idx) {
+      appState.roadmapDone[idx] = !appState.roadmapDone[idx];
+      renderRoadmap();
+    }
+
+    function renderRoadmap() {
+      const grid = document.getElementById('roadmap-grid');
+      const doneCount = appState.roadmapDone.filter(Boolean).length;
+      document.getElementById('roadmap-progress-text').textContent = `${doneCount} / ${roadmapPhases.length} 階段完成`;
+
+      grid.innerHTML = roadmapPhases.map((p, idx) => {
+        const checked = appState.roadmapDone[idx];
+        return `
+          <div onclick="toggleRoadmapPhase(${idx})"
+            class="cursor-pointer p-4 rounded-lg border transition ${checked ? 'bg-emerald-50/70 border-emerald-300' : 'bg-white border-[#E2DFD7] hover:border-teal-600'}">
+            <div class="flex items-start justify-between gap-2">
+              <div class="font-bold text-sm ${checked ? 'text-emerald-900' : 'text-[#1E242B]'}">${p.phase}</div>
+              <span class="px-2 py-0.5 text-xs font-bold rounded ${checked ? 'bg-emerald-700 text-white' : 'bg-stone-200 text-stone-700'}">
+                ${checked ? '✓ 已驗收' : '待驗收'}
+              </span>
+            </div>
+            <p class="text-xs text-[#525D6B] mt-2 leading-relaxed"><strong>實作範圍：</strong>${p.modules}</p>
+            <p class="text-xs text-teal-900 mt-1.5 leading-relaxed bg-[#F8F7F4] p-2 rounded border border-[#E2DFD7]">
+              <strong>真機門檻：</strong>${p.gate}
+            </p>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function setupNavHighlight() {
+      const navLinks = document.querySelectorAll('nav a.nav-pill');
+      const sections = Array.from(navLinks).map((a) => document.querySelector(a.getAttribute('href')));
+
+      window.addEventListener('scroll', () => {
+        const scrollPos = window.scrollY + 150;
+        let currentIdx = 0;
+        sections.forEach((sec, idx) => {
+          if (sec && sec.offsetTop <= scrollPos) {
+            currentIdx = idx;
+          }
+        });
+        navLinks.forEach((link, idx) => {
+          if (idx === currentIdx) {
+            link.classList.add('active');
+          } else {
+            link.classList.remove('active');
+          }
+        });
+      }, { passive: true });
+    }
+
+    document.addEventListener('DOMContentLoaded', () => {
+      initCharts();
+      renderRigTable();
+      renderMotionQaTable();
+      renderSpellcastTable();
+      selectMcpTool('diagnose_asset');
+      renderRoadmap();
+      setupNavHighlight();
+    });
+  </script>
+</body>
+</html>

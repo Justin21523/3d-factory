@@ -84,7 +84,7 @@ cam_d = bpy.data.cameras.new("SnapCam")
 cam_o = bpy.data.objects.new("SnapCam", cam_d)
 scene.collection.objects.link(cam_o)
 scene.camera = cam_o
-cam_o.location = center + Vector((rad * 1.8, -rad * 2.0, rad * 0.9))
+cam_o.location = center + Vector((rad * 2.3, -rad * 2.5, rad * 0.7))
 cam_o.rotation_euler = (center - cam_o.location).normalized().to_track_quat("-Z", "Y").to_euler()
 scene.render.filepath = {os.path.abspath(out_jpg)!r}
 bpy.ops.render.render(write_still=True)

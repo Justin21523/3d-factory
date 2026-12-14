@@ -1,0 +1,1359 @@
+<!DOCTYPE html>
+<html lang="zh-Hant" class="scroll-smooth">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Spoke B M-D｜商用 3D 程序化大世界生成管線深度工程架構</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <style>
+    body {
+      background-color: #F7F5F0;
+      color: #1E242B;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans TC", "PingFang TC", "Microsoft JhengHei", sans-serif;
+    }
+    .chart-container {
+      position: relative;
+      width: 100%;
+      max-width: 680px;
+      margin-left: auto;
+      margin-right: auto;
+      height: 310px;
+      max-height: 400px;
+    }
+    @media (min-width: 768px) {
+      .chart-container {
+        height: 350px;
+      }
+    }
+    .blueprint-canvas-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 540px;
+      margin-left: auto;
+      margin-right: auto;
+      aspect-ratio: 1 / 1;
+      max-height: 540px;
+    }
+    .code-panel {
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace;
+    }
+    .tab-active {
+      background-color: #2B5B6C;
+      color: #FFFFFF;
+      border-color: #2B5B6C;
+    }
+    .tab-inactive {
+      background-color: #FFFFFF;
+      color: #3A434E;
+      border-color: #D8D2C7;
+    }
+    .tab-inactive:hover {
+      background-color: #EFECE6;
+    }
+  </style>
+</head>
+<body class="antialiased overflow-x-hidden selection:bg-[#2B5B6C] selection:text-white">
+
+  <!-- Chosen Palette: Warm Architectural Stone & Blueprint Slate (#F7F5F0 warm neutral canvas, #FFFFFF elevated cards, #E5E0D8 hairline borders, #2B5B6C deep blueprint teal primary accent, #3D7A5D verified sage green, #B85D3B terracotta alert/threshold accent) -->
+
+  <!-- Application Structure Plan: Designed as a 5-workspace interactive engineering architecture workbench rather than a linear chapter dump. (1) Executive & Heterogeneous Hardware Matrix: establishes the core neuro-symbolic decoupling thesis (WorldCoder-Bench 45.6% pure-VLM failure rate), 4 key simulation KPIs, and an interactive 4-Stage Workstation Channel Matrix with a live Single-GPU (RTX 5080 16GB) vs. Dual-GPU (+ RTX 3090 24GB) toggle. (2) Deterministic Terrain, Road Grade & Spatial Grounding Lab: pairs an interactive Chart.js before/after verification chart with a custom HTML5 Canvas 512m x 512m world blueprint & exclusion-mask inspector so engineers can toggle 64m chunks, biomes, Lipschitz-constrained roads, 3-stage flattening pads, and 2,500 Poisson trees. (3) Metric Scale Registry & 2025-2026 SOTA Benchmark Explorer: combines a filterable Metric Scale table, a live Doorway vs. Recast Voxel Erosion Clearance Calculator, and a filterable SOTA literature comparison matrix. (4) Asset RAG, Tiled NavMesh & Cross-Engine Parity Lab: features a live Chart.js Exponential Fog Density Simulator (Godot linear-exp vs. Three.js FogExp2), a multi-tab cross-engine compatibility matrix (glTF dual-track, colliders, tiled NavMesh, AgX), and a live JSON schema viewer. (5) W1-W6 Quality Gates, Headless iGPU Capture & FastMCP Contract: provides interactive W1-W6 gate cards, engine-specific headless CLI/pipe capture guides, and the :8770 /mcp/world tool registry. -->
+
+  <!-- Visualization & Content Choices: (1) Stage 1-4 Hardware Channel Matrix -> Goal: Organize & Inform -> Interactive HTML/CSS Grid + Detail Inspector -> Click stage cards to inspect hardware lanes, concurrency caps, and artifact contracts -> Pure HTML/Tailwind, no SVG/Mermaid. (2) Simulation & Resource Budget Chart -> Goal: Compare -> Grouped Bar Chart -> Toggle between Geometric Accuracy and Parametric Resource Budget -> Chart.js Canvas with maintainAspectRatio: false and 16-char label wrapping. (3) 512m x 512m World Blueprint & Exclusion Mask Explorer -> Goal: Relationships & Organize -> Interactive 2D Schematic Map -> Layer toggles and clickable landmarks showing exact coordinates, pad Z-lock, and mask rules -> Custom HTML5 Canvas. (4) Doorway & Recast Voxel Erosion Calculator -> Goal: Inform & Validate -> Interactive Range Sliders + Live Status Card -> Adjust door width and voxel size cs to compute real-time navigable clearance -> Vanilla JS + HTML/CSS. (5) Cross-Engine Exponential Fog Parity Simulator -> Goal: Change & Compare -> Dual-Line Attenuation Curve -> Drag 2% transmittance visibility slider D_vis to update Godot rho_exp and Three.js rho_exp2 formulas and curves -> Chart.js Canvas. (6) W1-W6 Gate Inspector & Cross-Engine Contract Tabs -> Goal: Organize -> Interactive Tab & Card Selectors -> Click to inspect exact CLI commands, bug workarounds, and FastMCP endpoints -> Vanilla JS + HTML/CSS. -->
+
+  <!-- CONFIRMATION: NO SVG graphics used. NO Mermaid JS used. -->
+
+  <header class="sticky top-0 z-40 bg-[#F7F5F0]/95 backdrop-blur border-b border-[#E5E0D8]">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+      <div class="flex items-center gap-3 min-w-0">
+        <span class="inline-flex items-center justify-center w-9 h-9 rounded-lg bg-[#2B5B6C] text-white font-bold text-base shrink-0">⬡</span>
+        <div class="truncate">
+          <div class="text-sm sm:text-base font-bold tracking-tight text-[#1E242B] truncate">Spoke B M-D｜商用 3D 程序化大世界生成管線</div>
+          <div class="text-xs text-[#525B66] hidden sm:block">2025–2026 開源確定性架構基準 · Blender 4.5.17 LTS ＋ LanceDB ＋ 三引擎部署</div>
+        </div>
+      </div>
+
+      <nav class="hidden lg:flex items-center gap-1 text-xs font-medium">
+        <a href="#sec-overview" class="px-3 py-1.5 rounded-md text-[#3A434E] hover:bg-[#EFECE6] transition">總覽與四層通道</a>
+        <a href="#sec-terrain" class="px-3 py-1.5 rounded-md text-[#3A434E] hover:bg-[#EFECE6] transition">地形整平與空間模擬</a>
+        <a href="#sec-scale" class="px-3 py-1.5 rounded-md text-[#3A434E] hover:bg-[#EFECE6] transition">公制契約與前沿基準</a>
+        <a href="#sec-crossengine" class="px-3 py-1.5 rounded-md text-[#3A434E] hover:bg-[#EFECE6] transition">RAG、NavMesh 與光影</a>
+        <a href="#sec-qc" class="px-3 py-1.5 rounded-md text-[#3A434E] hover:bg-[#EFECE6] transition">W1–W6 品管與 MCP</a>
+      </nav>
+
+      <div class="flex items-center gap-2 shrink-0">
+        <button id="gpuModeToggle" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold border border-[#2B5B6C] bg-[#2B5B6C] text-white hover:bg-[#214856] transition cursor-pointer">
+          ⚡ 現有單卡：RTX 5080 16GB
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-14">
+
+    <section id="sec-overview" class="space-y-6">
+      <div class="bg-white rounded-2xl border border-[#E5E0D8] p-6 sm:p-8 shadow-sm">
+        <div class="flex flex-wrap items-center gap-2 mb-3">
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#2B5B6C]/10 text-[#2B5B6C]">Spoke B M-D 工程基準</span>
+          <span class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#3D7A5D]/10 text-[#3D7A5D]">100% 離線開源可商用</span>
+          <span id="hwStatusBadge" class="px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#B85D3B]/10 text-[#B85D3B]">【RTX 5080 16GB 現在可做】</span>
+        </div>
+        <h1 class="text-2xl sm:text-3xl font-extrabold text-[#1E242B] tracking-tight leading-snug mb-4">
+          徹底剝離「語意規劃」與「空間幾何計算」的商用 3D 大世界確定性管線
+        </h1>
+        <p class="text-sm sm:text-base text-[#3A434E] leading-relaxed max-w-4xl">
+          2026 年 NeurIPS 論文 <em>WorldCoder-Bench</em>（<code class="text-xs bg-[#EFECE6] px-1.5 py-0.5 rounded">arXiv:2606.01869</code>）實證指出，單靠純視覺檢查代理審核 3D 場景，會將高達 <strong>45.6%</strong> 具嚴重缺陷的產出誤判為通過。本架構於單機 Linux 工作站（<code class="text-xs bg-[#EFECE6] px-1.5 py-0.5 rounded">/mnt/c/ai_projects/3d-factory</code>）建立四層確定性生成管線：由 <strong>R9700 32GB</strong> 專責自然語言藍圖編譯，<strong>Ryzen 9 9950X</strong> 執行純 CPU 限坡路網與無頭 <strong>Blender 4.5.17 LTS Geometry Nodes</strong> 地形整平分塊，<strong>LanceDB</strong> 與 <strong>RTX 5080 16GB</strong> 執行先檢索後生成資產裝配，最後部署至 <strong>Godot 4.7.2</strong>、<strong>Three.js 0.187.0</strong> 與 <strong>Unity 6000.4.9f1</strong> 並由 <strong>AMD iGPU</strong> 完成無頭漫遊見證。
+        </p>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mt-6">
+          <div class="bg-[#F7F5F0] rounded-xl border border-[#E5E0D8] p-4">
+            <div class="text-xs font-semibold text-[#525B66]">主幹道最大縱坡壓限</div>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span class="text-2xl font-extrabold text-[#3D7A5D]">8.0000%</span>
+              <span class="text-xs line-through text-[#B85D3B]">原始 25.09%</span>
+            </div>
+            <div class="mt-1 text-xs text-[#525B66]">雙向 Lipschitz 縱坡包絡投影精準收斂</div>
+          </div>
+
+          <div class="bg-[#F7F5F0] rounded-xl border border-[#E5E0D8] p-4">
+            <div class="text-xs font-semibold text-[#525B66]">建築地基四角最大高差</div>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span class="text-2xl font-extrabold text-[#3D7A5D]">0.000000 m</span>
+              <span class="text-xs line-through text-[#B85D3B]">原始 2.411 m</span>
+            </div>
+            <div class="mt-1 text-xs text-[#525B66]">三階覆寫墊層，路面最大擾動僅 0.055 mm</div>
+          </div>
+
+          <div class="bg-[#F7F5F0] rounded-xl border border-[#E5E0D8] p-4">
+            <div class="text-xs font-semibold text-[#525B66]">相鄰 64m 區塊法線接縫誤差</div>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span class="text-2xl font-extrabold text-[#3D7A5D]">0.000001°</span>
+              <span class="text-xs line-through text-[#B85D3B]">原始 8.1833°</span>
+            </div>
+            <div class="mt-1 text-xs text-[#525B66]">切塊前 Blender 4.5 GN 凍結全域法線</div>
+          </div>
+
+          <div class="bg-[#F7F5F0] rounded-xl border border-[#E5E0D8] p-4">
+            <div class="text-xs font-semibold text-[#525B66]">同屏 Draw Calls 優化〔推估〕</div>
+            <div class="mt-1 flex items-baseline gap-2">
+              <span class="text-2xl font-extrabold text-[#2B5B6C]">115</span>
+              <span class="text-xs text-[#3D7A5D] font-semibold">降幅 98.0%</span>
+            </div>
+            <div class="mt-1 text-xs text-[#525B66]">由 5,706 降至 115；KTX2 VRAM 1.37 GB</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-[#E5E0D8] p-6 shadow-sm space-y-5">
+        <div class="flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div>
+            <h2 class="text-lg sm:text-xl font-bold text-[#1E242B]">四層管線與工作站四條異質運算通道隔離矩陣</h2>
+            <p class="text-xs sm:text-sm text-[#525B66] mt-1">點擊任一管線層級，檢視專屬硬體通道、記憶體保護紅線與標準化檔案契約，確保 LLM 推論、3D 資產生成與離屏錄影零搶佔。</p>
+          </div>
+          <span class="text-xs font-mono bg-[#EFECE6] text-[#3A434E] px-3 py-1.5 rounded-lg self-start">MAX_CONCURRENT_HEAVY_STAGES &lt;= 2 (64GB RAM)</span>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-4 gap-3" id="stageCardsGrid">
+          <button type="button" data-stage="0" class="stage-btn text-left p-4 rounded-xl border-2 border-[#2B5B6C] bg-[#2B5B6C]/5 transition cursor-pointer">
+            <div class="flex items-center justify-between text-xs font-bold text-[#2B5B6C]">
+              <span>STAGE 1</span>
+              <span>R9700 ＋ 9950X</span>
+            </div>
+            <div class="font-bold text-sm text-[#1E242B] mt-1">語意世界規劃與拓撲實例化</div>
+            <div class="text-xs text-[#525B66] mt-1">雙代理藍圖編譯 · 坡度 A* · OBB 切分</div>
+          </button>
+
+          <button type="button" data-stage="1" class="stage-btn text-left p-4 rounded-xl border border-[#E5E0D8] bg-white hover:bg-[#EFECE6] transition cursor-pointer">
+            <div class="flex items-center justify-between text-xs font-bold text-[#525B66]">
+              <span>STAGE 2</span>
+              <span>9950X 純 CPU</span>
+            </div>
+            <div class="font-bold text-sm text-[#1E242B] mt-1">地形整平、分塊與空間貼地</div>
+            <div class="text-xs text-[#525B66] mt-1">Blender 4.5 GN · 三階覆寫 · CoACD</div>
+          </button>
+
+          <button type="button" data-stage="2" class="stage-btn text-left p-4 rounded-xl border border-[#E5E0D8] bg-white hover:bg-[#EFECE6] transition cursor-pointer">
+            <div class="flex items-center justify-between text-xs font-bold text-[#525B66]">
+              <span>STAGE 3</span>
+              <span>LanceDB ＋ RTX 5080</span>
+            </div>
+            <div class="font-bold text-sm text-[#1E242B] mt-1">資產 RAG 裝配與批次補件</div>
+            <div class="text-xs text-[#525B66] mt-1">相似度 ≥0.82 復用 · 雙軌 GLB · Impostor</div>
+          </button>
+
+          <button type="button" data-stage="3" class="stage-btn text-left p-4 rounded-xl border border-[#E5E0D8] bg-white hover:bg-[#EFECE6] transition cursor-pointer">
+            <div class="flex items-center justify-between text-xs font-bold text-[#525B66]">
+              <span>STAGE 4</span>
+              <span>iGPU renderD129 ＋ 5080</span>
+            </div>
+            <div class="font-bold text-sm text-[#1E242B] mt-1">多引擎部署與無頭見證品管</div>
+            <div class="text-xs text-[#525B66] mt-1">分塊 NavMesh · W1–W6 · 1080p MP4</div>
+          </button>
+        </div>
+
+        <div id="stageDetailBox" class="bg-[#F7F5F0] rounded-xl border border-[#E5E0D8] p-5 grid grid-cols-1 lg:grid-cols-3 gap-5">
+          <div class="lg:col-span-2 space-y-2">
+            <div class="flex items-center gap-2">
+              <span id="stageDetailTag" class="px-2.5 py-0.5 rounded text-xs font-bold bg-[#2B5B6C] text-white">Stage 1</span>
+              <h3 id="stageDetailTitle" class="text-base font-bold text-[#1E242B]">語意世界規劃與拓撲實例化</h3>
+            </div>
+            <p id="stageDetailDesc" class="text-xs sm:text-sm text-[#3A434E] leading-relaxed"></p>
+            <div class="pt-2">
+              <div class="text-xs font-bold text-[#1E242B] mb-1">關鍵工程護欄與避坑規則：</div>
+              <ul id="stageDetailRules" class="text-xs text-[#3A434E] space-y-1 list-disc list-inside"></ul>
+            </div>
+          </div>
+          <div class="bg-white rounded-lg border border-[#E5E0D8] p-4 flex flex-col justify-between space-y-3">
+            <div>
+              <div class="text-xs font-bold text-[#525B66] uppercase tracking-wider">專屬硬體與排程通道</div>
+              <div id="stageDetailHw" class="text-sm font-bold text-[#2B5B6C] mt-1"></div>
+            </div>
+            <div>
+              <div class="text-xs font-bold text-[#525B66] uppercase tracking-wider">標準化產物契約</div>
+              <div id="stageDetailArtifacts" class="text-xs font-mono text-[#1E242B] bg-[#F7F5F0] p-2 rounded mt-1"></div>
+            </div>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-3 pt-1">
+          <div class="p-3.5 rounded-xl bg-[#B85D3B]/5 border border-[#B85D3B]/25 text-xs">
+            <div class="font-bold text-[#B85D3B]">⚠ 邊界 1：騰訊 WorldClaw 無開源權重</div>
+            <div class="text-[#3A434E] mt-1 leading-relaxed"><em>WorldClaw</em>（<code class="text-[11px]">arXiv:2608.05248</code>）截至 2026 年 8 月仍未釋出程式碼或權重，本管線僅汲取其雙代理與四通道審計架構，執行層 100% 採離線開源實作。</div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#B85D3B]/5 border border-[#B85D3B]/25 text-xs">
+            <div class="font-bold text-[#B85D3B]">⚠ 邊界 2：Godot 4.7.2 glTF 壓縮拒收紅線</div>
+            <div class="text-[#3A434E] mt-1 leading-relaxed">Godot 4.7.2 原生仍拒收 Draco 與 Meshopt 幾何壓縮且無內建 <code class="text-[11px]">KHR_materials_variants</code>，全線強制雙軌交付：<code class="text-[11px]">master.glb</code> ＋ <code class="text-[11px]">web.glb</code>。</div>
+          </div>
+          <div class="p-3.5 rounded-xl bg-[#B85D3B]/5 border border-[#B85D3B]/25 text-xs">
+            <div class="font-bold text-[#B85D3B]">⚠ 邊界 3：Unity 6000.4.9f1 URP AgX 缺口</div>
+            <div class="text-[#3A434E] mt-1 leading-relaxed">Unity 6000.4.9f1 URP 尚未內建原生 AgX 色調映射（直至 6.7 Beta 才合入），跨引擎光影一致須以 Full Screen AgX LUT Renderer Feature 補齊。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-terrain" class="space-y-6">
+      <div class="border-l-4 border-[#2B5B6C] pl-4">
+        <h2 class="text-xl sm:text-2xl font-extrabold text-[#1E242B]">一、確定性地形整平、64m 分塊與空間貼地模擬實驗室</h2>
+        <p class="text-xs sm:text-sm text-[#525B66] mt-1 leading-relaxed">
+          本區展示 Stage 1 至 Stage 2 如何以純 CPU 演算法與無頭 Blender 4.5.17 LTS Geometry Nodes 取代不可靠的 LLM 座標猜測：透過坡度懲罰 A* 尋路、雙向 Lipschitz 縱坡包絡投影、三階覆寫建築整平墊層，以及切塊前凍結全域法線，達成零建築懸空、零區塊接縫斷裂與零植被違規。您可以切換下方圖表模式檢視數值模擬驗證，並互動探索 512 m × 512 m 合成城鎮藍圖。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-[#E5E0D8] p-6 shadow-sm flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <h3 class="text-base sm:text-lg font-bold text-[#1E242B]">512m × 512m 合成地形數值驗證與資源預算</h3>
+              <div class="inline-flex rounded-lg border border-[#D8D2C7] overflow-hidden text-xs font-semibold">
+                <button id="chartModeGeom" type="button" class="px-3 py-1.5 tab-active cursor-pointer">幾何與物理精準度</button>
+                <button id="chartModeBudget" type="button" class="px-3 py-1.5 tab-inactive cursor-pointer">資源預算〔推估〕</button>
+              </div>
+            </div>
+            <p id="chartContextText" class="text-xs text-[#525B66] leading-relaxed">
+              比較未經確定性求解的原始合成地形與導入本管線後的四項關鍵物理幾何指標（數值越低代表越貼近商用遊戲零缺陷契約；懸停長條可檢視精確物理量測值）。
+            </p>
+          </div>
+
+          <div class="chart-container">
+            <canvas id="metricsChart"></canvas>
+          </div>
+
+          <div class="bg-[#F7F5F0] rounded-xl p-3.5 border border-[#E5E0D8] text-xs text-[#3A434E] space-y-1">
+            <div class="font-bold text-[#1E242B]">關鍵演算法方程式與實測摘要：</div>
+            <div>• 坡度懲罰 A* 代價：<code class="font-mono text-[#2B5B6C]">C(u,v) = d_uv · (1 + λ_s · tan²θ_uv + λ_w · I_water)</code></div>
+            <div>• 墊層基準高程鎖定：<code class="font-mono text-[#2B5B6C]">z_pad = z_road + 0.12 m</code>，向下 Raycast 微嵌 <code class="font-mono">0.01 m</code> 防透光</div>
+            <div>• 雙工頭無頭建置尖峰系統記憶體：<strong>26.3 GB / 64.0 GB</strong>（保留 37.7 GB 安全餘裕）</div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-[#E5E0D8] p-6 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base sm:text-lg font-bold text-[#1E242B]">512m × 512m 世界藍圖與植被排除遮罩互動圖</h3>
+              <p class="text-xs text-[#525B66]">點擊地圖上地標（中央廣場、鐵匠鋪、主幹道、松林區）或開關圖層檢視空間契約</p>
+            </div>
+            <span class="text-xs font-mono bg-[#3D7A5D]/10 text-[#3D7A5D] font-bold px-2.5 py-1 rounded">2,500 棵喬木 · 0 違規</span>
+          </div>
+
+          <div class="flex flex-wrap gap-2 text-xs">
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F7F5F0] border border-[#E5E0D8] cursor-pointer">
+              <input type="checkbox" id="layerChunks" checked class="accent-[#2B5B6C]" />
+              <span>64m Chunks (8×8)</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F7F5F0] border border-[#E5E0D8] cursor-pointer">
+              <input type="checkbox" id="layerBiomes" checked class="accent-[#2B5B6C]" />
+              <span>生物群落分區</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F7F5F0] border border-[#E5E0D8] cursor-pointer">
+              <input type="checkbox" id="layerRoads" checked class="accent-[#2B5B6C]" />
+              <span>限坡路網與 2.5m 路肩</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F7F5F0] border border-[#E5E0D8] cursor-pointer">
+              <input type="checkbox" id="layerBuildings" checked class="accent-[#2B5B6C]" />
+              <span>三階墊層與門廊禁區</span>
+            </label>
+            <label class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-[#F7F5F0] border border-[#E5E0D8] cursor-pointer">
+              <input type="checkbox" id="layerTrees" checked class="accent-[#2B5B6C]" />
+              <span>藍噪聲植被散佈</span>
+            </label>
+          </div>
+
+          <div class="blueprint-canvas-wrap bg-[#EFECE6] rounded-xl border border-[#D8D2C7] overflow-hidden">
+            <canvas id="worldCanvas" width="540" height="540" class="w-full h-full block cursor-pointer"></canvas>
+          </div>
+
+          <div id="mapInspector" class="bg-[#F7F5F0] rounded-xl border border-[#E5E0D8] p-3.5 text-xs space-y-1">
+            <div class="flex items-center justify-between">
+              <span id="mapInspectTitle" class="font-bold text-[#2B5B6C]">⌖ 已選取：中央廣場 (central_plaza)</span>
+              <span id="mapInspectCoord" class="font-mono text-[#525B66]">center_xy: [256.0, 256.0]</span>
+            </div>
+            <p id="mapInspectDesc" class="text-[#3A434E] leading-relaxed">
+              半徑 22.0 m（直徑 44 m）基準整平平台，衰減邊緣 10.0 m，鎖定高程 target_z_m = 14.20 m。外圍自動施加 2.0 m 植被排除緩衝帶，確保 NPC 巡邏與任務集會動線完全暢通。
+            </p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-scale" class="space-y-6">
+      <div class="border-l-4 border-[#2B5B6C] pl-4">
+        <h2 class="text-xl sm:text-2xl font-extrabold text-[#1E242B]">二、統一公制尺度契約（Metric Scale Registry）與 2025–2026 前沿基準評析</h2>
+        <p class="text-xs sm:text-sm text-[#525B66] mt-1 leading-relaxed">
+          為杜絕跨批次 AI 資產並排時發生「寶箱比門大」或貼圖銳利度突變，本管線在 <code class="text-xs bg-[#EFECE6] px-1.5 py-0.5 rounded">metric_registry.json</code> 鎖定全專案公制尺度、樞軸規則與紋素密度公差。下方提供分類尺度檢索、門廊與 Recast 體素侵蝕淨空計算機，以及六大 2025–2026 開源前沿基準對照。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-8 bg-white rounded-2xl border border-[#E5E0D8] p-6 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <h3 class="text-base sm:text-lg font-bold text-[#1E242B]">統一公制尺度契約（metric_registry.json）</h3>
+            <div id="scaleFilters" class="flex flex-wrap gap-1.5 text-xs">
+              <button type="button" data-cat="all" class="scale-filter-btn px-2.5 py-1 rounded-md border tab-active cursor-pointer">全部類別</button>
+              <button type="button" data-cat="角色" class="scale-filter-btn px-2.5 py-1 rounded-md border tab-inactive cursor-pointer">角色與 NPC</button>
+              <button type="button" data-cat="建築" class="scale-filter-btn px-2.5 py-1 rounded-md border tab-inactive cursor-pointer">模組化建築</button>
+              <button type="button" data-cat="門廊" class="scale-filter-btn px-2.5 py-1 rounded-md border tab-inactive cursor-pointer">門廊與道路</button>
+              <button type="button" data-cat="道具" class="scale-filter-btn px-2.5 py-1 rounded-md border tab-inactive cursor-pointer">道具與 PBR</button>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b-2 border-[#E5E0D8] text-[#525B66]">
+                  <th class="py-2.5 pr-3 font-bold">空間／資產類別</th>
+                  <th class="py-2.5 px-3 font-bold">強制公制尺度基準</th>
+                  <th class="py-2.5 px-3 font-bold">網格對齊與樞軸規則</th>
+                  <th class="py-2.5 pl-3 font-bold">物理與導航保護意圖</th>
+                </tr>
+              </thead>
+              <tbody id="scaleTableBody" class="divide-y divide-[#E5E0D8] text-[#1E242B]"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div class="lg:col-span-4 bg-white rounded-2xl border border-[#E5E0D8] p-6 shadow-sm flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <span class="px-2.5 py-0.5 rounded text-xs font-bold bg-[#2B5B6C]/10 text-[#2B5B6C]">互動物理計算器</span>
+            <h3 class="text-base sm:text-lg font-bold text-[#1E242B]">門洞淨寬 vs. Recast 體素侵蝕驗證</h3>
+            <p class="text-xs text-[#525B66] leading-relaxed">
+              人形 NPC 膠囊半徑鎖定 <strong>0.45 m</strong>。Recast 烘焙時會將半徑無條件進位為整數體素並在門洞兩側同時侵蝕。調整參數驗證為何單開門必須 ≥ 1.25 m：
+            </p>
+
+            <div class="space-y-3 pt-2">
+              <div>
+                <div class="flex justify-between text-xs font-semibold mb-1">
+                  <span>門洞淨寬 (Door Clear Width)</span>
+                  <span id="doorWidthVal" class="font-mono text-[#2B5B6C]">1.25 m</span>
+                </div>
+                <input id="doorWidthSlider" type="range" min="0.90" max="2.80" step="0.05" value="1.25" class="w-full accent-[#2B5B6C] cursor-pointer" />
+              </div>
+
+              <div>
+                <div class="flex justify-between text-xs font-semibold mb-1">
+                  <span>Recast 水平體素大小 (cs)</span>
+                  <span id="voxelCsVal" class="font-mono text-[#2B5B6C]">0.25 m</span>
+                </div>
+                <input id="voxelCsSlider" type="range" min="0.15" max="0.40" step="0.05" value="0.25" class="w-full accent-[#2B5B6C] cursor-pointer" />
+              </div>
+            </div>
+          </div>
+
+          <div id="erosionResultBox" class="rounded-xl p-4 border border-[#3D7A5D]/30 bg-[#3D7A5D]/10 space-y-1.5 text-xs">
+            <div id="erosionStatusTitle" class="font-bold text-sm text-[#3D7A5D]">✓ 通過導航連通驗證（保留 0.25 m 連通縫）</div>
+            <div id="erosionFormulaText" class="font-mono text-[#1E242B]">單側侵蝕：ceil(0.45 / 0.25) × 0.25 = 0.50 m</div>
+            <div id="erosionGapText" class="text-[#3A434E]">雙側總侵蝕 1.00 m → 剩餘有效導航寬度：<strong>0.25 m</strong>（≥ 1 體素）</div>
+          </div>
+        </div>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-[#E5E0D8] p-6 shadow-sm space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <div>
+            <h3 class="text-base sm:text-lg font-bold text-[#1E242B]">2025–2026 開源大世界與佈局前沿基準評析</h3>
+            <p class="text-xs text-[#525B66]">逐一核對開源授權、硬體可行性與本管線實際汲取之設計模式</p>
+          </div>
+          <div class="inline-flex rounded-lg border border-[#D8D2C7] overflow-hidden text-xs font-semibold">
+            <button type="button" data-lit="all" class="lit-filter-btn px-3 py-1.5 tab-active cursor-pointer">全部 6 項基準</button>
+            <button type="button" data-lit="cpu" class="lit-filter-btn px-3 py-1.5 tab-inactive cursor-pointer">純 CPU 現在可做</button>
+            <button type="button" data-lit="pattern" class="lit-filter-btn px-3 py-1.5 tab-inactive cursor-pointer">僅汲取架構模式</button>
+          </div>
+        </div>
+
+        <div class="overflow-x-auto">
+          <table class="w-full text-left border-collapse text-xs">
+            <thead>
+              <tr class="border-b-2 border-[#E5E0D8] text-[#525B66]">
+                <th class="py-2.5 pr-3 font-bold">參考基準與時間</th>
+                <th class="py-2.5 px-3 font-bold">開放原始碼／硬體可行性</th>
+                <th class="py-2.5 px-3 font-bold">本管線直接汲取之設計模式</th>
+                <th class="py-2.5 pl-3 font-bold">關鍵限制與工程規避策略</th>
+              </tr>
+            </thead>
+            <tbody id="litTableBody" class="divide-y divide-[#E5E0D8] text-[#1E242B]"></tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-crossengine" class="space-y-6">
+      <div class="border-l-4 border-[#2B5B6C] pl-4">
+        <h2 class="text-xl sm:text-2xl font-extrabold text-[#1E242B]">三、LanceDB 資產 RAG、分塊 NavMesh 與跨引擎光影對齊</h2>
+        <p class="text-xs sm:text-sm text-[#525B66] mt-1 leading-relaxed">
+          透過嵌入式 <strong>LanceDB 0.42.1</strong>（<code class="text-xs bg-[#EFECE6] px-1.5 py-0.5 rounded">assets_3d.lance</code>）執行授權與公制前置過濾（相似度 <strong>≥ 0.82</strong> 直接零秒復用），缺件則交由 RTX 5080 <code class="text-xs bg-[#EFECE6] px-1.5 py-0.5 rounded">gpu-lease</code> 階段式批次補件。下方提供跨引擎指數霧效密度換算模擬器，以及 Godot 4.7.2、Three.js 0.187.0 與 Unity 6000.4.9f1 的雙軌格式、碰撞體與分塊 NavMesh 契約對照。
+        </p>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-[#E5E0D8] p-6 shadow-sm space-y-4">
+          <div class="space-y-2">
+            <div class="flex items-center justify-between gap-2">
+              <h3 class="text-base sm:text-lg font-bold text-[#1E242B]">跨引擎指數霧效衰減換算模擬器</h3>
+              <span class="text-xs font-mono bg-[#2B5B6C]/10 text-[#2B5B6C] px-2 py-0.5 rounded font-semibold">2% 透射率母數對齊</span>
+            </div>
+            <p class="text-xs text-[#525B66] leading-relaxed">
+              Godot 4.7 深度霧採一次指數衰減 <code class="font-mono">1 - exp(-d · ρ_exp)</code>，而 Three.js <code class="font-mono">FogExp2</code> 採二次指數平方衰減 <code class="font-mono">1 - exp(-(d · ρ_exp2)²)</code>。拖曳能見度距離 <code class="font-mono">D_vis</code> 檢視兩引擎如何在目標距離精準收斂於 98% 霧濃：
+            </p>
+          </div>
+
+          <div class="bg-[#F7F5F0] rounded-xl p-4 border border-[#E5E0D8] space-y-3">
+            <div>
+              <div class="flex justify-between text-xs font-bold mb-1">
+                <span>2% 透射率能見度距離 (visibility_2pct_m / D_vis)</span>
+                <span id="fogDistVal" class="font-mono text-[#2B5B6C] text-sm">400 m</span>
+              </div>
+              <input id="fogDistSlider" type="range" min="150" max="800" step="10" value="400" class="w-full accent-[#2B5B6C] cursor-pointer" />
+            </div>
+
+            <div class="grid grid-cols-2 gap-3 text-xs">
+              <div class="bg-white p-2.5 rounded-lg border border-[#E5E0D8]">
+                <div class="text-[#525B66]">Godot 4.7 (<code class="font-mono">godot_exp_density</code>)</div>
+                <div id="godotRhoVal" class="font-mono font-bold text-sm text-[#2B5B6C] mt-0.5">0.009780</div>
+                <div class="text-[11px] text-[#525B66] mt-0.5">ρ_exp = ln(50) / D_vis</div>
+              </div>
+              <div class="bg-white p-2.5 rounded-lg border border-[#E5E0D8]">
+                <div class="text-[#525B66]">Three.js (<code class="font-mono">threejs_exp2_density</code>)</div>
+                <div id="threeRhoVal" class="font-mono font-bold text-sm text-[#B85D3B] mt-0.5">0.004945</div>
+                <div class="text-[11px] text-[#525B66] mt-0.5">ρ_exp2 = √ln(50) / D_vis</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="chart-container">
+            <canvas id="fogChart"></canvas>
+          </div>
+        </div>
+
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-[#E5E0D8] p-6 shadow-sm flex flex-col justify-between space-y-4">
+          <div class="space-y-3">
+            <h3 class="text-base sm:text-lg font-bold text-[#1E242B]">跨引擎技術契約與 JSON 設定檔檢視器</h3>
+            <div class="flex flex-wrap gap-1.5 text-xs font-semibold">
+              <button type="button" data-cetab="gltf" class="ce-tab-btn px-3 py-1.5 rounded-lg border tab-active cursor-pointer">glTF 2.0 雙軌與貼圖</button>
+              <button type="button" data-cetab="collider" class="ce-tab-btn px-3 py-1.5 rounded-lg border tab-inactive cursor-pointer">三軌碰撞與引擎紅線</button>
+              <button type="button" data-cetab="navmesh" class="ce-tab-btn px-3 py-1.5 rounded-lg border tab-inactive cursor-pointer">64m 分塊 NavMesh</button>
+              <button type="button" data-cetab="json" class="ce-tab-btn px-3 py-1.5 rounded-lg border tab-inactive cursor-pointer">JSON 契約原始碼</button>
+            </div>
+          </div>
+
+          <div id="ceTabContent" class="flex-1 overflow-y-auto"></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="sec-qc" class="space-y-6">
+      <div class="border-l-4 border-[#2B5B6C] pl-4">
+        <h2 class="text-xl sm:text-2xl font-extrabold text-[#1E242B]">四、W1–W6 確定性品管閘門、iGPU 無頭漫遊錄影與 FastMCP 契約</h2>
+        <p class="text-xs sm:text-sm text-[#525B66] mt-1 leading-relaxed">
+          為根除純 VLM 審計高達 45.6% 的漏判率，所有大世界產出在交付前必須通過六道確定性閘門（W1–W6），並將 1080p 漫遊錄影完全隔離至 <strong>AMD iGPU (<code class="text-xs bg-[#EFECE6] px-1 py-0.5 rounded">renderD129</code>)</strong> 執行（RTX 5080 負載 0%），最終透過 FastMCP (<code class="text-xs bg-[#EFECE6] px-1 py-0.5 rounded">:8770 /mcp/world</code>) 供本地 Coding Agents 確定性呼叫。
+        </p>
+      </div>
+
+      <div class="bg-white rounded-2xl border border-[#E5E0D8] p-6 shadow-sm space-y-5">
+        <div class="flex flex-wrap items-center justify-between gap-2">
+          <h3 class="text-base sm:text-lg font-bold text-[#1E242B]">六道確定性品管閘門（W1–W6）互動檢查器</h3>
+          <span class="text-xs text-[#525B66]">點擊任一閘門檢視自動化通過門檻與執行引擎</span>
+        </div>
+
+        <div class="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5" id="gateButtonsGrid"></div>
+
+        <div id="gateDetailCard" class="bg-[#F7F5F0] rounded-xl border border-[#E5E0D8] p-4 grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+          <div class="md:col-span-2 space-y-1.5">
+            <div class="flex items-center gap-2">
+              <span id="gateBadge" class="px-2 py-0.5 rounded bg-[#3D7A5D] text-white font-bold">W1</span>
+              <span id="gateTitle" class="font-bold text-sm text-[#1E242B]"></span>
+            </div>
+            <p id="gateDesc" class="text-[#3A434E] leading-relaxed"></p>
+          </div>
+          <div class="bg-white rounded-lg border border-[#E5E0D8] p-3 space-y-1">
+            <div class="font-bold text-[#525B66]">確定性數值門檻</div>
+            <div id="gateThreshold" class="font-mono text-[#2B5B6C] font-semibold"></div>
+            <div class="font-bold text-[#525B66] pt-1">執行平面</div>
+            <div id="gateRunner" class="text-[#1E242B]"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-[#E5E0D8] p-6 shadow-sm space-y-4">
+          <div class="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base sm:text-lg font-bold text-[#1E242B]">AMD iGPU 無頭確定性漫遊錄影管線</h3>
+              <p class="text-xs text-[#525B66]">鎖定 <code class="font-mono">renderD129</code>，RTX 5080 0% 負載，避開瀏覽器與引擎無頭陷阱</p>
+            </div>
+            <div class="inline-flex rounded-lg border border-[#D8D2C7] overflow-hidden text-xs font-semibold">
+              <button type="button" data-rec="godot" class="rec-tab-btn px-2.5 py-1.5 tab-active cursor-pointer">Godot 4.7.2</button>
+              <button type="button" data-rec="threejs" class="rec-tab-btn px-2.5 py-1.5 tab-inactive cursor-pointer">Three.js 0.187</button>
+              <button type="button" data-rec="unity" class="rec-tab-btn px-2.5 py-1.5 tab-inactive cursor-pointer">Unity 6000.4</button>
+            </div>
+          </div>
+
+          <div id="recEngineContent" class="space-y-3 text-xs"></div>
+        </div>
+
+        <div class="lg:col-span-6 bg-white rounded-2xl border border-[#E5E0D8] p-6 shadow-sm space-y-4">
+          <div class="flex items-center justify-between gap-2">
+            <div>
+              <h3 class="text-base sm:text-lg font-bold text-[#1E242B]">FastMCP (<code class="font-mono">:8770 /mcp/world</code>) 落地契約</h3>
+              <p class="text-xs text-[#525B66]">供 OpenCode / Pi / Hermes 主腦與 Web App (:8790) 確定性呼叫</p>
+            </div>
+            <span id="roadmapTag" class="px-2.5 py-1 rounded-md text-xs font-bold bg-[#3D7A5D]/10 text-[#3D7A5D]">現有 5080 16GB 全線可做</span>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse text-xs">
+              <thead>
+                <tr class="border-b-2 border-[#E5E0D8] text-[#525B66]">
+                  <th class="py-2 pr-2 font-bold">FastMCP 工具端點</th>
+                  <th class="py-2 px-2 font-bold">對應模組路徑</th>
+                  <th class="py-2 pl-2 font-bold">核心職責</th>
+                </tr>
+              </thead>
+              <tbody id="mcpTableBody" class="divide-y divide-[#E5E0D8] text-[#1E242B]"></tbody>
+            </table>
+          </div>
+
+          <div id="gpuEvolutionBox" class="bg-[#F7F5F0] rounded-xl border border-[#E5E0D8] p-3.5 text-xs space-y-1.5">
+            <div class="font-bold text-[#1E242B]">雙卡演進分工（加裝第三張 RTX 3090 24GB 擴充策略）：</div>
+            <div class="text-[#3A434E]">• <strong class="text-[#3D7A5D]">【RTX 5080 16GB 現在可做】</strong>：512m×512m 全套管線（TRELLIS.2 FP8 ＋ SkinTokens ＋ Kimodo ＋ OptiX 烘焙 ＋ Impostor ＋ 三引擎部署與 iGPU 錄影），尖峰 RAM 26.3 GB。</div>
+            <div class="text-[#3A434E]">• <strong class="text-[#B85D3B]">【需 RTX 3090 24GB 擴充】</strong>：1024 BF16 高解析地標建築生成、VoxHammer 原生 3D 局部遮罩編輯、重型非人形生物綁骨，以及 <code class="font-mono">personal_unrestricted</code> 高解析 HunyuanWorld-1.0 360° 全景重建。</div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="border-t border-[#E5E0D8] bg-white mt-12 py-6">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#525B66]">
+      <div>Spoke B｜3D Factory：跨引擎 3D 資產與 AI 遊戲系統（工單 P3-4B / 模組 M-D）</div>
+      <div>基準版本：Blender 4.5.17 LTS · Godot 4.7.2 · Three.js 0.187.0 · Unity 6000.4.9f1 · LanceDB 0.42.1</div>
+    </div>
+  </footer>
+
+  <script>
+    const stageData = [
+      {
+        tag: "Stage 1",
+        title: "語意世界規劃與拓撲實例化",
+        hw: "AMD R9700 32GB (:8082 LLM) ＋ Ryzen 9 9950X CPU",
+        artifacts: "world_blueprint.json\nkit_manifest.json\nlighting_preset.json",
+        desc: "由 R9700 常駐 Qwen3.8-27B 執行雙階段意圖抽取（temperature=0.1）與 JSON Schema 約束藍圖規劃，嚴格剝奪 LLM 輸出任何 3D 絕對座標 (x, y, z) 的權限；隨後由 9950X 純 CPU 生成 513×513 基礎高度場、執行坡度懲罰 A* 最小代價路網搜尋與沿路 OBB 地塊切分。",
+        rules: [
+          "HOG-Layout / GTA 原則：LLM 僅輸出相對語意與拓撲關係，高程 100% 委由整平墊層與 Raycast 鎖定。",
+          "道路兩側強制預留 2.5 m 路肩緩衝帶，門前標記獨立 door_apron 禁區 OBB（退縮 2.5–3.5 m）。",
+          "凍結 world_blueprint.json 並計算 SHA-256 雜湊簽章作為下游單一真相來源。"
+        ]
+      },
+      {
+        tag: "Stage 2",
+        title: "地形整平、分塊與空間貼地",
+        hw: "Ryzen 9 9950X ＋ 64GB DDR5 RAM（純 CPU，上限 2 重型並發）",
+        artifacts: "64 塊 chunk_*.glb\nterrain_height_rf.exr\n-colonly 碰撞體\nscatter_instances.json",
+        desc: "在無頭 Blender 4.5.17 LTS 中執行雙向 Lipschitz 道路限坡投影與三階覆寫建築整平墊層；於切塊前透過 Geometry Nodes 儲存全域連續 unified_normal 屬性再切分為 64 塊 64 m × 64 m Chunks；接著以 spatial_solver（OR-Tools/Z3 ＋ SciPy SLSQP）與 BVH Raycast 完成建築、街道道具與 2,500 棵植被的精準貼地。",
+        rules: [
+          "切塊前凍結全域法線，使相鄰區塊法線接縫誤差從 8.1833° 降至 0.000001°。",
+          "Godot Issue #115869 紅線：-colonly / -convcolonly 後綴必須掛在 MeshObject 節點名稱（忽略 MeshData 名稱）。",
+          "CoACD 凸分解（threshold=0.05，上限 32 凸包）僅在 Tier-1 水密流形檢核通過後執行。"
+        ]
+      },
+      {
+        tag: "Stage 3",
+        title: "資產 RAG 裝配與批次補件",
+        hw: "9950X (LanceDB 嵌入式) ＋ RTX 5080 16GB (gpu-lease 獨佔排程)",
+        artifacts: "master.glb (未壓縮幾何)\nweb.glb (Meshopt + KTX2)\nOctahedral Impostor 圖集\n56 骨綁骨 NPC 庫",
+        desc: "呼叫本地嵌入式 LanceDB 0.42.1（assets_3d.lance）執行授權與公制前置過濾（相似度 ≥ 0.82 直接零秒復用，縮放微調鎖於 [0.85, 1.15]）。缺件彙整至 kit_manifest.json 並透過 gpu-lease 獨佔 RTX 5080 執行同階段集中批次補件（FLUX.2-klein-4B-NVFP4 → TRELLIS.2-4B-FP8 → Cycles OptiX 烘焙 → SkinTokens/Kimodo）。",
+        rules: [
+          "commercial_clean 模式下硬鎖 SQL Prefilter，徹底隔離 CC-BY-NC 權重產物。",
+          "KTX2 貼圖壓縮（Albedo 採 ETC1S、Normal/ORM 採 UASTC+Zstd）可省約 79.2% 貼圖 VRAM。",
+          "有機角色重拓撲強制先經 bmesh 清碎片與 Voxel Remesh 封孔再行 QuadriFlow，杜絕非流形邊。"
+        ]
+      },
+      {
+        tag: "Stage 4",
+        title: "多引擎部署與無頭見證品管",
+        hw: "AMD iGPU renderD129（離屏錄影/QA）＋ RTX 5080（60fps 壓測）",
+        artifacts: "Godot 4.7.2 / Three.js 0.187 / Unity 6000.4 專案\n1080p 漫遊見證 MP4\nSHA-256 審計憑證",
+        desc: "以單一體素數學基準（cs=0.25 m, tileSize=64 voxels = 16.0 m）同步產出三引擎分塊 NavMesh 與 lighting_preset.json 光影設定；執行 W1–W6 六道確定性品管閘門，並由 AMD iGPU renderD129 錄製雙引擎 1080p 漫遊影片，全程不佔用 RTX 5080。",
+        rules: [
+          "Godot 4.7.2 必設 Iteration-Zero 守衛（等待 map_get_iteration_id > 0）與 66.00 m 外擴烘焙 AABB。",
+          "Three.js 0.187.0 捨棄 Playwright record_video_dir（25fps 上限陷阱），改用 renderFrame(t) ＋ image2pipe。",
+          "Unity 6000.4.9f1 執行 UTF 測試嚴禁加 -quit，OnDestroy() 必呼 AsyncGPUReadback.WaitAllRequests()。"
+        ]
+      }
+    ];
+
+    const scaleRegistry = [
+      { cat: "角色", name: "玩家／人形 NPC 基準", spec: "身高 1.70–1.80 m（標準 1.80 m）、膠囊半徑 0.45 m、視點高 1.50–1.70 m", pivot: "腳底中心 min_y = 0.0（Blender min_z = 0.0），面向標準前向", intent: "作為全場景比例尺與所有門洞、街道及 Recast NavMesh 侵蝕半徑的唯一母數" },
+      { cat: "建築", name: "模組化建築系統", spec: "4.0 m（寬）× 3.0 m（高）牆段模數（次級 0.5 m），牆厚 0.25–0.30 m，樓層淨高 3.0–4.0 m", pivot: "模組牆件樞軸於底面同側角點；獨立建築地基中心 z=0 並下延 0.8–1.5 m 基礎裙牆", intent: "確保不同批次產出之牆、窗、屋頂無縫拼接，且地形微坡邊緣絕不漏縫懸空" },
+      { cat: "門廊", name: "門廊、階梯與淨空", spec: "單開門 ≥ 1.25 m × 2.20 m（主入口雙開 ≥ 2.50 m × 2.60 m）；階梯踏高 ≤ 0.18 m、踏深 ≥ 0.30 m；門前退縮 ≥ 3.0–3.5 m", pivot: "門檻與墊層高差 ≤ 0.12 m（超過自動補階），門前標記獨立 door_apron 禁區 OBB", intent: "Recast cs=0.25 m 兩側各侵蝕 0.50 m 後，1.25 m 門洞仍保有 ≥ 0.25 m 連通縫" },
+      { cat: "門廊", name: "城鎮道路與廣場", spec: "主幹道寬 6.0–8.0 m（最大縱坡 ≤ 8%）；支道寬 3.5–4.5 m（最大縱坡 ≤ 14%）；中央廣場直徑 36–48 m；淨空高 ≥ 3.2 m", pivot: "樣條控制點採公制世界座標，兩側預留 2.5 m 路肩排除緩衝帶（路燈與長椅僅置於路緣外側）", intent: "徹底杜絕狹窄死路與角色會車卡死，建立清晰視覺動線層級" },
+      { cat: "道具", name: "街道與互動道具／植被", spec: "路燈高 3.2–4.0 m；寶箱 0.9×0.6×0.65 m；木桶 0.65–1.0 m；長椅座高 0.45 m；喬木高 6.0–14.0 m、最小間距 6.0 m", pivot: "底面中心樞軸 min_z = 0.0；禁止非均勻縮放，等比微調嚴鎖於 [0.85, 1.15]", intent: "徹底消除 AI 資產「寶箱比門大」或「矮樹放大十倍貼圖糊化」的比例失真" },
+      { cat: "道具", name: "紋素密度與 PBR 契約", spec: "環境與建築鎖定 10.24 px/cm（1024 px/m，公差 ±15%），主角與近距道具 20.48 px/cm；ORM 打包（R=AO, G=Rough, B=Metal）", pivot: "UV0 零重疊（2048 px 貼圖 padding=6 px），OpenGL Y+ 法線，Albedo sRGB / Normal & ORM Linear", intent: "消除相鄰建築貼圖銳利度突變，統一三大引擎著色器物理光照反應" }
+    ];
+
+    const literatureBenchmarks = [
+      { type: "cpu", name: "Infinigen / Indoors ＋ ProcFunc (2023–2026)", status: "BSD 開源【純 CPU 現在可做】", adopt: "汲取階層式約束求解順序（地塊規劃 → 大型結構 → 細節道具）與五類空間約束 DSL 思維。", limit: "原生面向靜態合成資料集，缺乏遊戲級碰撞體、LOD 與 Draw Call 預算控管，須另接 CoACD 與 GPU Instancing。" },
+      { type: "pattern", name: "InfiniDream (arXiv:2610.26853, 2026-10)", status: "GitHub 開源（Qwen 後端屬實驗性）", adopt: "借鏡符號化參數接口（避免 LLM 直接重寫龐大節點程式碼導致精確度崩壞）與 STRICT=1 放置門禁。", limit: "單場景線上重寫節點耗時 1.5–4 小時且依賴雲端 Claude；改以預封裝 Blender 穩定節點群組供本地模型填寫 JSON。" },
+      { type: "pattern", name: "WorldClaw (騰訊 Hunyuan3D, arXiv:2608.05248)", status: "僅論文與展示頁（無開源程式碼或權重）", adopt: "採納意圖抽取 vs. 規劃代理雙分離、散佈植被走程式碼／關鍵地標走資產庫分流，以及四通道診斷渲染契約。", limit: "無法直接部署運行；改由 R9700 Qwen3.8-27B、Blender 4.5 GN 與 LanceDB 自研等價確定性管線。" },
+      { type: "pattern", name: "SceneOrchestra (ECCV 2026, arXiv:2604.19907)", status: "專案頁與 GitHub 倉庫已建立", adopt: "汲取單趟完整軌跡規劃（One Planned Rollout）哲學，一次輸出完整世界藍圖，免除逐件渲染審查高延遲迴圈。", limit: "訓練集中於室內房間場景；戶外大世界須將工具軌跡改接地形整平、道路樣條與分區求解器。" },
+      { type: "pattern", name: "HOG-Layout (CVPR 2026) & GTA (arXiv:2611.23727)", status: "CVPR 2026 公開論文，架構模組化高", adopt: "強制貫徹「LLM/VLM 禁止輸出絕對 Z 軸高度」原則，所有建築與道具高程 100% 委由整平墊層與向下 Raycast 鎖定。", limit: "HOG-Layout 預設平地室內地板；戶外起伏地形須將父平面升級為三階覆寫整平墊層與高度場表面。" },
+      { type: "cpu", name: "MajutsuCity (CVPR 2026) & 遊戲業 PCG 標準", status: "100% 純 CPU 確定性開源實作【純 CPU 現在可做】", adopt: "作為幾何骨幹：坡度懲罰 A* 生成主幹道／支道、沿路切分 OBB 建築地塊、4m×3m 模組網格與門廊退縮鎖定。", limit: "需將自然地形坡度與地塊深度耦合，避免在過陡斜坡硬切大墊層導致失真填挖土方。" }
+    ];
+
+    const ceTabsData = {
+      gltf: `
+        <div class="space-y-3 text-xs">
+          <div class="p-3 rounded-xl bg-[#F7F5F0] border border-[#E5E0D8]">
+            <div class="font-bold text-[#2B5B6C]">雙軌資產交付契約（解決 Godot 4.7.2 壓縮拒收）</div>
+            <p class="text-[#3A434E] mt-1 leading-relaxed">• <code class="font-mono font-bold">master.glb</code>：未壓縮幾何網格，專供 <strong>Godot 4.7.2</strong>（原生拒收 Draco/Meshopt）、<strong>Unity 6000.4.9f1</strong> 與長期封存。<br>• <code class="font-mono font-bold">web.glb</code>：經 <code class="font-mono">gltf-transform</code> 壓縮 <code class="font-mono">EXT_meshopt_compression</code> ＋ KTX2，專供 <strong>Three.js 0.187.0</strong>（支援動畫骨架壓縮）。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-[#F7F5F0] border border-[#E5E0D8]">
+            <div class="font-bold text-[#3D7A5D]">KTX2 紋理壓縮與材質變體（省 79.2% VRAM）</div>
+            <p class="text-[#3A434E] mt-1 leading-relaxed">• Albedo 貼圖採 <strong>ETC1S (sRGB)</strong>；Normal 與 ORM 採 <strong>UASTC ＋ Zstd (Linear)</strong> 防止法線塊狀失真。<br>• 材質變體同時寫入 <code class="font-mono">KHR_materials_variants</code> 與 <code class="font-mono">variants_map.json</code>，Godot 4.7.2 以客製 <code class="font-mono">GLTFDocumentExtension</code> 呼叫 <code class="font-mono">set_surface_override_material()</code> 切換。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-[#B85D3B]/10 border border-[#B85D3B]/30">
+            <div class="font-bold text-[#B85D3B]">Unity gltfast#63 切線鏡像 Bug 修正</div>
+            <p class="text-[#3A434E] mt-1 leading-relaxed">Blender 強制 <code class="font-mono">export_tangents=True</code>；Unity 匯入器 <code class="font-mono">CrossEngineGlbImporter.cs</code> 必須翻轉切線 <code class="font-mono">(-x, y, -z, -w)</code> 以免法線凹凸反轉。</p>
+          </div>
+        </div>
+      `,
+      collider: `
+        <div class="space-y-3 text-xs">
+          <div class="p-3 rounded-xl bg-[#F7F5F0] border border-[#E5E0D8]">
+            <div class="font-bold text-[#2B5B6C]">軌道 1：連續地形高度場碰撞</div>
+            <p class="text-[#3A434E] mt-1 leading-relaxed">• <strong>Godot 4.7.2</strong>：<code class="font-mono">HeightMapShape3D</code> 載入 32-bit <code class="font-mono">FORMAT_RF</code> EXR（257×257 建置僅 <strong>0.8 ms</strong>，誤差 0.004 m）。呼叫 <code class="font-mono">update_map_data_from_image(img, 0.0, 1.0)</code> 固定傳 <code class="font-mono">(0.0, 1.0)</code>（誤傳 -1000..1000 會放大 19,000 m）。<br>• <strong>Three.js</strong>：Rapier3D WASM <code class="font-mono">ColliderDesc.heightfield</code> 強制<strong>列主序 (Column-Major)</strong>，匯入必做陣列轉置防地形旋轉 90°。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-[#B85D3B]/10 border border-[#B85D3B]/30">
+            <div class="font-bold text-[#B85D3B]">軌道 2：靜態建築碰撞與 Godot Issue #115869 紅線</div>
+            <p class="text-[#3A434E] mt-1 leading-relaxed">Godot glTF 匯入器對 <code class="font-mono">-colonly</code> / <code class="font-mono">-convcolonly</code> <strong>僅識別 MeshObject 節點名稱，完全忽略 MeshData 名稱</strong>！Tier-1 Lint 強制檢查 <code class="font-mono">obj.name</code> 後綴；Jolt 需開啟 <code class="font-mono">enable_ray_cast_face_index</code>。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-[#F7F5F0] border border-[#E5E0D8]">
+            <div class="font-bold text-[#2B5B6C]">軌道 3：可動道具 CoACD 凸分解</div>
+            <p class="text-[#3A434E] mt-1 leading-relaxed">純 CPU 呼叫 <strong>CoACD</strong>（<code class="font-mono">threshold=0.05</code>、上限 32 凸包）輸出 <code class="font-mono">*_hull_00-convcolonly</code>。依據 <em>I2CD</em> (arXiv:2610.03453)，必須在 Tier-1 水密流形檢核通過後執行，避免非流形網格導致單件耗時飆升至 6.1–13.8 秒。</p>
+          </div>
+        </div>
+      `,
+      navmesh: `
+        <div class="space-y-3 text-xs">
+          <div class="p-3 rounded-xl bg-[#F7F5F0] border border-[#E5E0D8]">
+            <div class="font-bold text-[#2B5B6C]">三引擎統一體素數學基準（消除 64m 區塊接縫鴻溝）</div>
+            <p class="text-[#3A434E] mt-1 leading-relaxed">區塊邊長 <strong>64.0 m</strong>，水平體素 <code class="font-mono">cs = 0.25 m</code>（每塊精確 256×256 體素零餘數），垂直體素 <code class="font-mono">ch = 0.20 m</code>，Agent 半徑 0.45 m（侵蝕 2 格 = 0.50 m）、身高 1.80 m、最大爬階 0.45 m、最大坡度 42°。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-[#F7F5F0] border border-[#E5E0D8]">
+            <div class="font-bold text-[#3D7A5D]">Godot 4.7.2 NavigationServer3D 縫合與 Iteration-Zero 守衛</div>
+            <p class="text-[#3A434E] mt-1 leading-relaxed">• 設定 <code class="font-mono">border_size = 4 × 0.25 = 1.00 m</code>，將 <code class="font-mono">filter_baking_aabb</code> 外擴至 <strong>66.00 m × 66.00 m</strong>，並設 <code class="font-mono">edge_connection_margin = 0.35 m</code>。<br>• 首幀地圖尚未同步完成，所有 NPC 必等 <code class="font-mono">map_get_iteration_id(map_rid) &gt; 0</code> 方可派發路徑。</p>
+          </div>
+          <div class="p-3 rounded-xl bg-[#F7F5F0] border border-[#E5E0D8]">
+            <div class="font-bold text-[#2B5B6C]">Three.js (recast-navigation WASM) & Unity 6000.4</div>
+            <p class="text-[#3A434E] mt-1 leading-relaxed">• Three.js 採 <code class="font-mono">recast-navigation</code> WASM (<code class="font-mono">tileSize = 64</code> 體素 = 16.0 m，精準 4×4 子瓦片)，離線輸出二進位 <code class="font-mono">world_navmesh.bin</code> 毫秒級載入。<br>• Unity 各區塊掛載 <code class="font-mono">NavMeshSurface</code>（<code class="font-mono">voxelSize=0.25f, tileSize=64</code>）＋ <code class="font-mono">NavMeshLink</code>。</p>
+          </div>
+        </div>
+      `,
+      json: `
+        <pre class="code-panel text-[11px] leading-relaxed bg-[#1E242B] text-[#E5E0D8] p-3.5 rounded-xl overflow-x-auto max-h-80">{
+  "schema_version": "world_blueprint.v1.0",
+  "world_id": "embervale_crossroads_01",
+  "metric_grid": { "world_size_m": [512.0, 512.0], "chunk_size_m": 64.0, "chunk_grid": [8, 8] },
+  "roads": [{
+    "id": "main_east_west", "tier": "main", "width_m": 6.0,
+    "max_grade_pct": 8.0, "shoulder_keepout_m": 2.5
+  }],
+  "building_parcels": [{
+    "parcel_id": "bldg_blacksmith_01", "footprint_m": [10.0, 8.0],
+    "pad_z_m": 13.22, "pad_flat_margin_m": 1.2, "pad_falloff_m": 2.3,
+    "doorway_apron_m": [2.5, 3.0], "require_foundation_skirt": true
+  }],
+  "lighting_preset": {
+    "tonemapper": "AgX", "unity_6000_4_fallback": "urp_agx_lut_feature",
+    "visibility_2pct_m": 400.0,
+    "godot_exp_density": 0.009780, "threejs_exp2_density": 0.004945
+  }
+}</pre>
+      `
+    };
+
+    const gatesData = [
+      { id: "W1", title: "地形與路網幾何確定性閘門", threshold: "縱坡 ≤ 8.0000% · 地基高差 ≤ 0.001 m · 法線接縫 ≤ 0.01°", runner: "9950X 純 CPU ＋ Blender 4.5.17 LTS 預檢", desc: "驗證雙向 Lipschitz 縱坡投影與三階覆寫墊層是否精準收斂，確認切塊後 64 塊 Chunk 邊界法線無斷裂且 EXR 高度圖無 NaN。" },
+      { id: "W2", title: "空間貼地與排除遮罩零違規閘門", threshold: "互穿 = 0 · 道路/門廊/屋簷植被違規 = 0 · 比例縮放 ∈ [0.85, 1.15]", runner: "9950X BVH Raycast ＋ spatial_solver 審計器", desc: "逐棟檢查建築地基五點貼地與裙牆深度，並對 2,500 棵散佈喬木與街道道具執行布林禁區遮罩與 OBB 碰撞穿透全檢。" },
+      { id: "W3", title: "跨引擎全域分塊 NavMesh 連通證明", threshold: "出生點 ↔ 廣場 ↔ 全建築門廊 ↔ 任務寶箱 100% 路徑可達", runner: "Node.js recast-navigation WASM ＋ Godot NavigationServer3D", desc: "驗證 64 m 區塊邊界 1.00 m 外擴縫合無斷裂，並在 Godot 4.7.2 通過 Iteration-Zero 守衛後實測全圖關鍵節點尋路連通。" },
+      { id: "W4", title: "執行期效能與雙重記憶體預算閘門", threshold: "Draw Calls ≤ 150 · KTX2 VRAM ≤ 1.8 GB · 主機 RAM < 32 GB", runner: "RTX 5080 16GB (60fps 壓測) ＋ 9950X 記憶體監控", desc: "確認 GPU Instancing 與 Octahedral Impostor 批次生效，監測無頭建置尖峰系統記憶體（基準 26.3 GB / 64.0 GB）與執行期幀率穩定度。" },
+      { id: "W5", title: "三引擎零報錯匯入與光影一致性閘門", threshold: "Console / Script / Shader 錯誤 = 0 · 雙軌 GLB 與切線驗證通過", runner: "Godot 4.7.2 · Three.js 0.187.0 · Unity 6000.4.9f1 無頭檢查", desc: "確認 Godot 正常載入 master.glb 與 -colonly 節點、Three.js 正常解碼 web.glb Meshopt/KTX2、Unity 完成切線翻轉與 AgX LUT 掛載。" },
+      { id: "W6", title: "四通道視覺見證審計與 SHA-256 憑證", threshold: "RGB / Instance / Normal / Depth 四通道閉環 PASS ＋ 900 幀完整 MP4", runner: "AMD iGPU renderD129 ＋ R9700 Qwen3.8-27B VLM", desc: "由 AMD iGPU 離屏錄製 1080p 漫遊見證影片（RTX 5080 0% 負載），輸出四通道診斷圖交由 R9700 VLM 複核並封存 SHA-256 審計憑證。" }
+    ];
+
+    const recTabsData = {
+      godot: `
+        <div class="p-3 rounded-xl bg-[#F7F5F0] border border-[#E5E0D8] space-y-1.5">
+          <div class="font-bold text-[#2B5B6C]">Godot 4.7.2：RADV Vulkan ＋ Xvfb 確定性 Movie Maker</div>
+          <p class="text-[#3A434E] leading-relaxed">透過 <code class="font-mono">MESA_VK_DEVICE_SELECT</code> 強制鎖定 AMD iGPU (<code class="font-mono">renderD129</code>)，以 <code class="font-mono">--write-movie --fixed-fps 30 --quit-after 900</code> 產出零掉幀 900 幀影片並以 <code class="font-mono">ffprobe</code> 驗證幀數：</p>
+        </div>
+        <pre class="code-panel text-[11px] leading-relaxed bg-[#1E242B] text-[#E5E0D8] p-3 rounded-xl overflow-x-auto">MESA_VK_DEVICE_SELECT="\${IGPU_PCI_ID}!" xvfb-run -a -s "-screen 0 1920x1080x24" \\
+  godot --path artifacts/worlds/\${WORLD_ID}/godot_proj \\
+  --rendering-driver vulkan --resolution 1920x1080 \\
+  --write-movie /tmp/\${WORLD_ID}_walkthrough.avi \\
+  --fixed-fps 30 --quit-after 900 res://scenes/world_walkthrough_qa.tscn</pre>
+      `,
+      threejs: `
+        <div class="p-3 rounded-xl bg-[#B85D3B]/10 border border-[#B85D3B]/30 space-y-1.5">
+          <div class="font-bold text-[#B85D3B]">避開 chrome-headless-shell 與 Playwright 25fps 錄影陷阱</div>
+          <p class="text-[#3A434E] leading-relaxed">Playwright 內建 <code class="font-mono">record_video_dir</code> 寫死 25 FPS 上限且關閉時卡頓 7–20.5 秒（<em>chrome-capture</em> 實測）。改用 <code class="font-mono">channel: "chromium"</code>（<code class="font-mono">--headless=new</code>），停用 <code class="font-mono">requestAnimationFrame</code>，呼叫 <code class="font-mono">window.__WORLD_QA__.renderFrame(t)</code> 同步讀回 Canvas 並以 <code class="font-mono">image2pipe</code> 串流 FFmpeg：</p>
+        </div>
+        <pre class="code-panel text-[11px] leading-relaxed bg-[#1E242B] text-[#E5E0D8] p-3 rounded-xl overflow-x-auto">ffmpeg -y -f image2pipe -vcodec png -framerate 30 -i - \\
+  -c:v libx264 -preset medium -crf 20 -pix_fmt yuv420p -colorspace bt709 \\
+  -movflags +faststart artifacts/worlds/\${WORLD_ID}/walkthrough_threejs.mp4</pre>
+      `,
+      unity: `
+        <div class="p-3 rounded-xl bg-[#F7F5F0] border border-[#E5E0D8] space-y-1.5">
+          <div class="font-bold text-[#2B5B6C]">Unity 6000.4.9f1：雙平面控制與 UUM-143136 崩潰根治</div>
+          <p class="text-[#3A434E] leading-relaxed">• 編輯器匯入與建置走官方 <strong>Unity CLI (1.0.0-beta.17)</strong>（執行 Unity Test Framework 嚴禁加 <code class="font-mono">-quit</code>）。<br>• 漫遊錄影移去 <code class="font-mono">-nographics</code>，於 Xvfb ＋ <code class="font-mono">MESA_VK_DEVICE_SELECT</code> 下以 <code class="font-mono">SimulationMode.Script</code> 鎖步推進並以 <code class="font-mono">AsyncGPUReadback</code> 串流 FFmpeg。<br>• 必於 <code class="font-mono">OnDestroy()</code> 呼叫 <code class="font-mono">AsyncGPUReadback.WaitAllRequests()</code> 根治 Unity 6 PlayMode 退出崩潰（<code class="font-mono">UUM-143136</code>）。</p>
+        </div>
+      `
+    };
+
+    const mcpToolsData = [
+      { tool: "plan_world_blueprint()", path: "world_planner.py", desc: "呼叫 R9700 雙階段藍圖編譯 ＋ 純 CPU A* 路網與 OBB 地塊切分，產出不可變 JSON 契約。" },
+      { tool: "build_terrain_and_pads()", path: "blender_terrain_gn.py", desc: "無頭 Blender 4.5.17 LTS 三階覆寫整平、統一法線 64m 分塊、碰撞體與植被散佈。" },
+      { tool: "assemble_world_rag()", path: "rag_world_assembler.py", desc: "LanceDB 先檢索後生成裝配（≥0.82 復用），缺件批次派發 RTX 5080 補件與雙軌 GLB。" },
+      { tool: "bake_and_export_world()", path: "navmesh_and_engines.py", desc: "離線 recast-navigation WASM 分塊烘焙與 W3 連通證明，同步匯出三引擎大世界專案。" },
+      { tool: "verify_world_walkthrough()", path: "world_qc_runner.py", desc: "執行 W1–W6 閘門、AMD iGPU 1080p 漫遊錄影、R9700 四通道 VLM 審計與見證畫廊。" }
+    ];
+
+    function wrapLabel(str, maxLen = 16) {
+      if (str.length <= maxLen) return str;
+      const lines = [];
+      for (let i = 0; i < str.length; i += maxLen) {
+        lines.push(str.slice(i, i + maxLen));
+      }
+      return lines;
+    }
+
+    let isDualGpu = false;
+    const gpuModeToggle = document.getElementById("gpuModeToggle");
+    const hwStatusBadge = document.getElementById("hwStatusBadge");
+    const roadmapTag = document.getElementById("roadmapTag");
+
+    gpuModeToggle.addEventListener("click", () => {
+      isDualGpu = !isDualGpu;
+      if (isDualGpu) {
+        gpuModeToggle.textContent = "🚀 雙卡擴充：5080 ＋ RTX 3090 24GB";
+        gpuModeToggle.classList.remove("bg-[#2B5B6C]", "border-[#2B5B6C]");
+        gpuModeToggle.classList.add("bg-[#B85D3B]", "border-[#B85D3B]");
+        hwStatusBadge.textContent = "【已啟用 RTX 3090 24GB 重型地標／全景擴充通道】";
+        roadmapTag.textContent = "雙卡並行：5080 FP8 補件 ＋ 3090 24GB 重型生成";
+        roadmapTag.className = "px-2.5 py-1 rounded-md text-xs font-bold bg-[#B85D3B]/10 text-[#B85D3B]";
+      } else {
+        gpuModeToggle.textContent = "⚡ 現有單卡：RTX 5080 16GB";
+        gpuModeToggle.classList.remove("bg-[#B85D3B]", "border-[#B85D3B]");
+        gpuModeToggle.classList.add("bg-[#2B5B6C]", "border-[#2B5B6C]");
+        hwStatusBadge.textContent = "【RTX 5080 16GB 現在可做】";
+        roadmapTag.textContent = "現有 5080 16GB 全線可做";
+        roadmapTag.className = "px-2.5 py-1 rounded-md text-xs font-bold bg-[#3D7A5D]/10 text-[#3D7A5D]";
+      }
+    });
+
+    function selectStage(idx) {
+      const s = stageData[idx];
+      document.getElementById("stageDetailTag").textContent = s.tag;
+      document.getElementById("stageDetailTitle").textContent = s.title;
+      document.getElementById("stageDetailDesc").textContent = s.desc;
+      document.getElementById("stageDetailHw").textContent = s.hw;
+      document.getElementById("stageDetailArtifacts").textContent = s.artifacts;
+      const ul = document.getElementById("stageDetailRules");
+      ul.innerHTML = s.rules.map(r => `<li>${r}</li>`).join("");
+
+      document.querySelectorAll(".stage-btn").forEach((btn, i) => {
+        if (i === idx) {
+          btn.className = "stage-btn text-left p-4 rounded-xl border-2 border-[#2B5B6C] bg-[#2B5B6C]/5 transition cursor-pointer";
+        } else {
+          btn.className = "stage-btn text-left p-4 rounded-xl border border-[#E5E0D8] bg-white hover:bg-[#EFECE6] transition cursor-pointer";
+        }
+      });
+    }
+
+    document.querySelectorAll(".stage-btn").forEach(btn => {
+      btn.addEventListener("click", () => selectStage(Number(btn.dataset.stage)));
+    });
+    selectStage(0);
+
+    const metricsCtx = document.getElementById("metricsChart").getContext("2d");
+    const geomChartConfig = {
+      labels: [
+        wrapLabel("主幹道最大縱坡 (%)", 14),
+        wrapLabel("建築地基四角高差 (m)", 14),
+        wrapLabel("區塊法線接縫誤差 (°)", 14),
+        wrapLabel("植被遮罩違規率 (%)", 14)
+      ],
+      rawDisplay: [25.09, 2.411, 8.1833, 18.4],
+      optDisplay: [8.0000, 0.000001, 0.000001, 0.0],
+      rawLabels: ["25.09% (超標 3.1 倍)", "2.411 m (嚴重懸空)", "8.1833° (明顯接縫)", "未設遮罩高風險〔推估〕"],
+      optLabels: ["8.0000% (精準壓限)", "0.000000 m (零高差)", "0.000001° (無縫連續)", "0 違規 (2,500 棵全檢通過)"]
+    };
+
+    const budgetChartConfig = {
+      labels: [
+        wrapLabel("同屏 Draw Calls (百次)", 14),
+        wrapLabel("貼圖 VRAM 佔用 (GB)", 14),
+        wrapLabel("雙工頭建置 RAM (GB)", 14),
+        wrapLabel("主機可用安全餘裕 (GB)", 14)
+      ],
+      rawDisplay: [57.06, 6.75, 64.0, 64.0],
+      optDisplay: [1.15, 1.405, 26.3, 37.7],
+      rawLabels: ["5,706 Draw Calls (未批次)", "~6.75 GB 未壓縮貼圖〔推估〕", "64.0 GB 系統總記憶體上限", "64.0 GB 系統總記憶體上限"],
+      optLabels: ["115 Draw Calls (降幅 98.0%)", "1,405 MB / 1.37 GB (KTX2 省 79.2%)", "26.3 GB 尖峰佔用〔推估〕", "37.7 GB 保留安全餘裕〔推估〕"]
+    };
+
+    let currentChartMode = "geom";
+    const metricsChart = new Chart(metricsCtx, {
+      type: "bar",
+      data: {
+        labels: geomChartConfig.labels,
+        datasets: [
+          {
+            label: "未處理基準 / 資源上限",
+            data: geomChartConfig.rawDisplay,
+            backgroundColor: "#B85D3B",
+            borderRadius: 6
+          },
+          {
+            label: "本管線確定性輸出",
+            data: geomChartConfig.optDisplay,
+            backgroundColor: "#2B5B6C",
+            borderRadius: 6
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: "top",
+            labels: { color: "#1E242B", font: { size: 12, weight: "600" } }
+          },
+          tooltip: {
+            callbacks: {
+              label: function(ctx) {
+                const cfg = currentChartMode === "geom" ? geomChartConfig : budgetChartConfig;
+                const exact = ctx.datasetIndex === 0 ? cfg.rawLabels[ctx.dataIndex] : cfg.optLabels[ctx.dataIndex];
+                return `${ctx.dataset.label}：${exact}`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            ticks: { color: "#3A434E", font: { size: 11 } },
+            grid: { display: false }
+          },
+          y: {
+            beginAtZero: true,
+            ticks: { color: "#525B66", font: { size: 11 } },
+            grid: { color: "#E5E0D8" }
+          }
+        }
+      }
+    });
+
+    document.getElementById("chartModeGeom").addEventListener("click", function() {
+      currentChartMode = "geom";
+      this.className = "px-3 py-1.5 tab-active cursor-pointer";
+      document.getElementById("chartModeBudget").className = "px-3 py-1.5 tab-inactive cursor-pointer";
+      document.getElementById("chartContextText").textContent = "比較未經確定性求解的原始合成地形與導入本管線後的四項關鍵物理幾何指標（數值越低代表越貼近商用遊戲零缺陷契約；懸停長條可檢視精確物理量測值）。";
+      metricsChart.data.labels = geomChartConfig.labels;
+      metricsChart.data.datasets[0].label = "原始未處理地形";
+      metricsChart.data.datasets[0].data = geomChartConfig.rawDisplay;
+      metricsChart.data.datasets[1].label = "本管線確定性修正後";
+      metricsChart.data.datasets[1].data = geomChartConfig.optDisplay;
+      metricsChart.update();
+    });
+
+    document.getElementById("chartModeBudget").addEventListener("click", function() {
+      currentChartMode = "budget";
+      this.className = "px-3 py-1.5 tab-active cursor-pointer";
+      document.getElementById("chartModeGeom").className = "px-3 py-1.5 tab-inactive cursor-pointer";
+      document.getElementById("chartContextText").textContent = "依據本報告針對 512m×512m 城鎮（64 Chunks、8 棟建築、2,500 棵林木）所建構之參數化資源預算模型〔推估〕。";
+      metricsChart.data.labels = budgetChartConfig.labels;
+      metricsChart.data.datasets[0].label = "未優化基準 / 系統上限";
+      metricsChart.data.datasets[0].data = budgetChartConfig.rawDisplay;
+      metricsChart.data.datasets[1].label = "批次化與 KTX2 優化後";
+      metricsChart.data.datasets[1].data = budgetChartConfig.optDisplay;
+      metricsChart.update();
+    });
+
+    const worldCanvas = document.getElementById("worldCanvas");
+    const wCtx = worldCanvas.getContext("2d");
+
+    const buildings = [
+      { id: "bldg_blacksmith_01", name: "鐵匠鋪 (Blacksmith)", x: 162.4, y: 294.8, w: 18, h: 14, z: 13.22, role: "blacksmith_shop · 門前退縮 3.5 m · 地基四角高差 0.000000 m" },
+      { id: "bldg_tavern_02", name: "旅人酒館 (Tavern)", x: 205.0, y: 215.0, w: 20, h: 15, z: 13.85, role: "tavern_hub · 雙開主入口 ≥2.50 m · 基礎裙牆 1.2 m" },
+      { id: "bldg_temple_03", name: "高地神殿 (Temple)", x: 312.0, y: 298.0, w: 22, h: 18, z: 14.55, role: "sanctuary_landmark · 階梯踏高 ≤0.18 m · 任務終點" },
+      { id: "bldg_market_04", name: "東市集貨棧 (Market)", x: 345.0, y: 202.0, w: 16, h: 13, z: 13.48, role: "merchant_stall · 門廊禁區 door_apron [2.5, 3.0] m" },
+      { id: "bldg_guardhouse_05", name: "西門哨所 (West Gate)", x: 96.0, y: 232.0, w: 14, h: 12, z: 11.95, role: "west_gate_post · 守衛 NPC 巡邏起點" },
+      { id: "bldg_guild_06", name: "工匠公會 (Guild)", x: 256.0, y: 316.0, w: 19, h: 14, z: 14.32, role: "crafter_guild · 4m×3m 模組網格對齊" },
+      { id: "bldg_inn_07", name: "南巷客棧 (South Inn)", x: 236.0, y: 175.0, w: 16, h: 13, z: 13.60, role: "residential_inn · 支道退縮 2.5 m" },
+      { id: "bldg_watch_08", name: "東門烽火台 (East Post)", x: 422.0, y: 234.0, w: 14, h: 12, z: 12.68, role: "east_gate_post · 出口傳送錨點" }
+    ];
+
+    const roadPts = [
+      { x: 40, y: 256 },
+      { x: 148, y: 284 },
+      { x: 256, y: 256 },
+      { x: 364, y: 228 },
+      { x: 472, y: 256 }
+    ];
+
+    const branchPts = [
+      { x: 256, y: 256 },
+      { x: 248, y: 185 },
+      { x: 262, y: 115 }
+    ];
+
+    const sampleTrees = [];
+    let seed = 20261214;
+    function pseudoRand() {
+      seed = (seed * 1664525 + 1013904223) % 4294967296;
+      return seed / 4294967296;
+    }
+
+    for (let i = 0; i < 420; i++) {
+      const tx = 18 + pseudoRand() * 476;
+      const ty = 18 + pseudoRand() * 476;
+      const distPlaza = Math.hypot(tx - 256, ty - 256);
+      if (distPlaza < 34) continue;
+      let nearRoad = false;
+      for (let k = 0; k < roadPts.length - 1; k++) {
+        const ax = roadPts[k].x, ay = roadPts[k].y, bx = roadPts[k + 1].x, by = roadPts[k + 1].y;
+        const t = Math.max(0, Math.min(1, ((tx - ax) * (bx - ax) + (ty - ay) * (by - ay)) / Math.hypot(bx - ax, by - ay) ** 2));
+        const px = ax + t * (bx - ax), py = ay + t * (by - ay);
+        if (Math.hypot(tx - px, ty - py) < 16) nearRoad = true;
+      }
+      if (nearRoad) continue;
+      let nearBldg = false;
+      for (const b of buildings) {
+        if (Math.abs(tx - b.x) < b.w + 10 && Math.abs(ty - b.y) < b.h + 10) nearBldg = true;
+      }
+      if (nearBldg) continue;
+      sampleTrees.push({ x: tx, y: ty, r: 2.2 + pseudoRand() * 1.4 });
+    }
+
+    function toCanvas(wx, wy) {
+      return { cx: (wx / 512) * 540, cy: 540 - (wy / 512) * 540 };
+    }
+
+    function drawWorldMap() {
+      wCtx.clearRect(0, 0, 540, 540);
+      wCtx.fillStyle = "#F4F1EA";
+      wCtx.fillRect(0, 0, 540, 540);
+
+      if (document.getElementById("layerBiomes").checked) {
+        const biomes = [
+          { x: 140, y: 380, r: 195, color: "rgba(61, 122, 93, 0.14)", label: "pine_forest (粗糙度 0.45)" },
+          { x: 420, y: 120, r: 155, color: "rgba(184, 93, 59, 0.12)", label: "rocky_ridge (粗糙度 0.78)" },
+          { x: 256, y: 256, r: 115, color: "rgba(43, 91, 108, 0.10)", label: "town_core (粗糙度 0.15)" }
+        ];
+        biomes.forEach(bm => {
+          const p = toCanvas(bm.x, bm.y);
+          const rad = (bm.r / 512) * 540;
+          wCtx.beginPath();
+          wCtx.arc(p.cx, p.cy, rad, 0, Math.PI * 2);
+          wCtx.fillStyle = bm.color;
+          wCtx.fill();
+        });
+      }
+
+      if (document.getElementById("layerChunks").checked) {
+        wCtx.strokeStyle = "rgba(30, 36, 43, 0.12)";
+        wCtx.lineWidth = 1;
+        const step = 540 / 8;
+        for (let i = 1; i < 8; i++) {
+          wCtx.beginPath();
+          wCtx.moveTo(i * step, 0);
+          wCtx.lineTo(i * step, 540);
+          wCtx.stroke();
+          wCtx.beginPath();
+          wCtx.moveTo(0, i * step);
+          wCtx.lineTo(540, i * step);
+          wCtx.stroke();
+        }
+        wCtx.fillStyle = "rgba(82, 91, 102, 0.7)";
+        wCtx.font = "10px monospace";
+        wCtx.fillText("64m×64m Chunk [0,7]", 8, 14);
+        wCtx.fillText("512m × 512m (64 Chunks)", 392, 530);
+      }
+
+      if (document.getElementById("layerRoads").checked) {
+        wCtx.lineCap = "round";
+        wCtx.lineJoin = "round";
+
+        wCtx.beginPath();
+        roadPts.forEach((pt, idx) => {
+          const p = toCanvas(pt.x, pt.y);
+          if (idx === 0) wCtx.moveTo(p.cx, p.cy);
+          else wCtx.lineTo(p.cx, p.cy);
+        });
+        wCtx.strokeStyle = "rgba(184, 93, 59, 0.22)";
+        wCtx.lineWidth = 22;
+        wCtx.stroke();
+
+        wCtx.strokeStyle = "#525B66";
+        wCtx.lineWidth = 9;
+        wCtx.stroke();
+
+        wCtx.beginPath();
+        branchPts.forEach((pt, idx) => {
+          const p = toCanvas(pt.x, pt.y);
+          if (idx === 0) wCtx.moveTo(p.cx, p.cy);
+          else wCtx.lineTo(p.cx, p.cy);
+        });
+        wCtx.strokeStyle = "rgba(184, 93, 59, 0.18)";
+        wCtx.lineWidth = 14;
+        wCtx.stroke();
+        wCtx.strokeStyle = "#6E7782";
+        wCtx.lineWidth = 5;
+        wCtx.stroke();
+      }
+
+      const plazaP = toCanvas(256, 256);
+      wCtx.beginPath();
+      wCtx.arc(plazaP.cx, plazaP.cy, (24 / 512) * 540, 0, Math.PI * 2);
+      wCtx.fillStyle = "rgba(43, 91, 108, 0.22)";
+      wCtx.fill();
+      wCtx.strokeStyle = "#2B5B6C";
+      wCtx.lineWidth = 2;
+      wCtx.stroke();
+      wCtx.fillStyle = "#1E242B";
+      wCtx.font = "bold 10px sans-serif";
+      wCtx.fillText("中央廣場", plazaP.cx - 20, plazaP.cy + 3);
+
+      if (document.getElementById("layerBuildings").checked) {
+        buildings.forEach(b => {
+          const p = toCanvas(b.x, b.y);
+          const bw = (b.w / 512) * 540;
+          const bh = (b.h / 512) * 540;
+
+          wCtx.fillStyle = "rgba(184, 93, 59, 0.20)";
+          wCtx.fillRect(p.cx - bw / 2 - 4, p.cy - bh / 2 - 4, bw + 8, bh + 8);
+
+          wCtx.fillStyle = "#2B5B6C";
+          wCtx.fillRect(p.cx - bw / 2, p.cy - bh / 2, bw, bh);
+          wCtx.strokeStyle = "#FFFFFF";
+          wCtx.lineWidth = 1;
+          wCtx.strokeRect(p.cx - bw / 2, p.cy - bh / 2, bw, bh);
+        });
+      }
+
+      if (document.getElementById("layerTrees").checked) {
+        sampleTrees.forEach(tr => {
+          const p = toCanvas(tr.x, tr.y);
+          wCtx.beginPath();
+          wCtx.arc(p.cx, p.cy, tr.r, 0, Math.PI * 2);
+          wCtx.fillStyle = "#3D7A5D";
+          wCtx.fill();
+        });
+      }
+    }
+
+    ["layerChunks", "layerBiomes", "layerRoads", "layerBuildings", "layerTrees"].forEach(id => {
+      document.getElementById(id).addEventListener("change", drawWorldMap);
+    });
+
+    worldCanvas.addEventListener("click", (e) => {
+      const rect = worldCanvas.getBoundingClientRect();
+      const scaleX = 540 / rect.width;
+      const scaleY = 540 / rect.height;
+      const cx = (e.clientX - rect.left) * scaleX;
+      const cy = (e.clientY - rect.top) * scaleY;
+      const wx = (cx / 540) * 512;
+      const wy = ((540 - cy) / 540) * 512;
+
+      const titleEl = document.getElementById("mapInspectTitle");
+      const coordEl = document.getElementById("mapInspectCoord");
+      const descEl = document.getElementById("mapInspectDesc");
+      coordEl.textContent = `world_xy: [${wx.toFixed(1)}, ${wy.toFixed(1)}]`;
+
+      let hitBldg = null;
+      for (const b of buildings) {
+        if (Math.hypot(wx - b.x, wy - b.y) < 22) {
+          hitBldg = b;
+          break;
+        }
+      }
+
+      if (hitBldg) {
+        titleEl.textContent = `⌖ 已選取建築地塊：${hitBldg.name} (${hitBldg.id})`;
+        descEl.textContent = `三階覆寫整平墊層鎖定高程 pad_z_m = ${hitBldg.z.toFixed(2)} m，${hitBldg.role}。植被排除遮罩已自動封鎖屋簷外擴 2.0 m 與門廊禁區。`;
+      } else if (Math.hypot(wx - 256, wy - 256) < 30) {
+        titleEl.textContent = "⌖ 已選取：中央廣場 (central_plaza)";
+        descEl.textContent = "半徑 22.0 m（直徑 44 m）基準整平平台，衰減邊緣 10.0 m，鎖定高程 target_z_m = 14.20 m。外圍自動施加 2.0 m 植被排除緩衝帶。";
+      } else if (Math.abs(wy - 256) < 32) {
+        titleEl.textContent = "⌖ 已選取：東西向主幹道 (main_east_west)";
+        descEl.textContent = "道路寬度 6.0 m，雙向 Lipschitz 縱坡包絡投影將最大縱坡由 25.09% 壓限至 8.0000%，兩側預留 2.5 m 路肩緩衝帶。";
+      } else {
+        titleEl.textContent = "⌖ 已選取：生態植被散佈區 (Bridson Poisson-Disk)";
+        descEl.textContent = "喬木高 6.0–14.0 m，最小間距 6.0 m，最大允許坡度 30°。512m×512m 模擬放置 2,500 棵喬木，道路、門廊與建築侵佔違規皆為 0。";
+      }
+    });
+    drawWorldMap();
+
+    function renderScaleTable(filterCat) {
+      const tbody = document.getElementById("scaleTableBody");
+      const rows = filterCat === "all" ? scaleRegistry : scaleRegistry.filter(r => r.cat === filterCat);
+      tbody.innerHTML = rows.map(r => `
+        <tr class="hover:bg-[#F7F5F0]/70">
+          <td class="py-3 pr-3 font-bold text-[#2B5B6C] align-top whitespace-nowrap">${r.name}</td>
+          <td class="py-3 px-3 align-top leading-relaxed">${r.spec}</td>
+          <td class="py-3 px-3 align-top text-[#3A434E] leading-relaxed">${r.pivot}</td>
+          <td class="py-3 pl-3 align-top text-[#525B66] leading-relaxed">${r.intent}</td>
+        </tr>
+      `).join("");
+    }
+
+    document.querySelectorAll(".scale-filter-btn").forEach(btn => {
+      btn.addEventListener("click", function() {
+        document.querySelectorAll(".scale-filter-btn").forEach(b => b.className = "scale-filter-btn px-2.5 py-1 rounded-md border tab-inactive cursor-pointer");
+        this.className = "scale-filter-btn px-2.5 py-1 rounded-md border tab-active cursor-pointer";
+        renderScaleTable(this.dataset.cat);
+      });
+    });
+    renderScaleTable("all");
+
+    const doorWidthSlider = document.getElementById("doorWidthSlider");
+    const voxelCsSlider = document.getElementById("voxelCsSlider");
+
+    function updateErosionCalc() {
+      const w = parseFloat(doorWidthSlider.value);
+      const cs = parseFloat(voxelCsSlider.value);
+      document.getElementById("doorWidthVal").textContent = `${w.toFixed(2)} m`;
+      document.getElementById("voxelCsVal").textContent = `${cs.toFixed(2)} m`;
+
+      const agentRadius = 0.45;
+      const voxelsPerSide = Math.ceil(agentRadius / cs - 1e-9);
+      const erosionPerSide = voxelsPerSide * cs;
+      const totalErosion = erosionPerSide * 2;
+      const gap = w - totalErosion;
+
+      document.getElementById("erosionFormulaText").textContent = `單側侵蝕：ceil(0.45 / ${cs.toFixed(2)}) × ${cs.toFixed(2)} = ${erosionPerSide.toFixed(2)} m（${voxelsPerSide} 體素）`;
+      const box = document.getElementById("erosionResultBox");
+      const title = document.getElementById("erosionStatusTitle");
+      const gapEl = document.getElementById("erosionGapText");
+
+      if (gap >= cs - 1e-6) {
+        box.className = "rounded-xl p-4 border border-[#3D7A5D]/30 bg-[#3D7A5D]/10 space-y-1.5 text-xs";
+        title.className = "font-bold text-sm text-[#3D7A5D]";
+        title.textContent = `✓ 通過導航連通驗證（保留 ${gap.toFixed(2)} m 連通縫）`;
+        gapEl.innerHTML = `雙側總侵蝕 ${totalErosion.toFixed(2)} m → 剩餘有效導航寬度：<strong>${gap.toFixed(2)} m</strong>（NPC 可順暢通過）`;
+      } else {
+        box.className = "rounded-xl p-4 border border-[#B85D3B]/40 bg-[#B85D3B]/10 space-y-1.5 text-xs";
+        title.className = "font-bold text-sm text-[#B85D3B]";
+        title.textContent = "✕ 導航截斷警告（NavMesh 門洞完全閉合）";
+        gapEl.innerHTML = `雙側總侵蝕 ${totalErosion.toFixed(2)} m ≥ 門寬 ${w.toFixed(2)} m → <strong>剩餘縫隙 ${Math.max(0, gap).toFixed(2)} m</strong>，NPC 將卡死於門外！`;
+      }
+    }
+
+    doorWidthSlider.addEventListener("input", updateErosionCalc);
+    voxelCsSlider.addEventListener("input", updateErosionCalc);
+    updateErosionCalc();
+
+    function renderLitTable(filterType) {
+      const tbody = document.getElementById("litTableBody");
+      const rows = filterType === "all" ? literatureBenchmarks : literatureBenchmarks.filter(r => r.type === filterType);
+      tbody.innerHTML = rows.map(r => `
+        <tr class="hover:bg-[#F7F5F0]/70">
+          <td class="py-3 pr-3 font-bold text-[#1E242B] align-top">${r.name}</td>
+          <td class="py-3 px-3 align-top">
+            <span class="inline-block px-2 py-0.5 rounded font-semibold ${r.type === "cpu" ? "bg-[#3D7A5D]/10 text-[#3D7A5D]" : "bg-[#2B5B6C]/10 text-[#2B5B6C]"}">${r.status}</span>
+          </td>
+          <td class="py-3 px-3 align-top text-[#3A434E] leading-relaxed">${r.adopt}</td>
+          <td class="py-3 pl-3 align-top text-[#525B66] leading-relaxed">${r.limit}</td>
+        </tr>
+      `).join("");
+    }
+
+    document.querySelectorAll(".lit-filter-btn").forEach(btn => {
+      btn.addEventListener("click", function() {
+        document.querySelectorAll(".lit-filter-btn").forEach(b => b.className = "lit-filter-btn px-3 py-1.5 tab-inactive cursor-pointer");
+        this.className = "lit-filter-btn px-3 py-1.5 tab-active cursor-pointer";
+        renderLitTable(this.dataset.lit);
+      });
+    });
+    renderLitTable("all");
+
+    const fogCtx = document.getElementById("fogChart").getContext("2d");
+    const distances = [0, 50, 100, 150, 200, 250, 300, 350, 400, 450, 500, 550, 600];
+
+    function calcFogSeries(dVis) {
+      const rhoExp = Math.log(50) / dVis;
+      const rhoExp2 = Math.sqrt(Math.log(50)) / dVis;
+      const godotSeries = distances.map(d => Number(((1 - Math.exp(-d * rhoExp)) * 100).toFixed(2)));
+      const threeSeries = distances.map(d => Number(((1 - Math.exp(-Math.pow(d * rhoExp2, 2))) * 100).toFixed(2)));
+      return { rhoExp, rhoExp2, godotSeries, threeSeries };
+    }
+
+    const initFog = calcFogSeries(400);
+    const fogChart = new Chart(fogCtx, {
+      type: "line",
+      data: {
+        labels: distances.map(d => `${d}m`),
+        datasets: [
+          {
+            label: "Godot 4.7 深度霧 (一次指數)",
+            data: initFog.godotSeries,
+            borderColor: "#2B5B6C",
+            backgroundColor: "rgba(43, 91, 108, 0.1)",
+            borderWidth: 2.5,
+            tension: 0.25,
+            pointRadius: 2.5
+          },
+          {
+            label: "Three.js FogExp2 (二次指數平方)",
+            data: initFog.threeSeries,
+            borderColor: "#B85D3B",
+            backgroundColor: "rgba(184, 93, 59, 0.1)",
+            borderWidth: 2.5,
+            borderDash: [5, 4],
+            tension: 0.25,
+            pointRadius: 2.5
+          }
+        ]
+      },
+      options: {
+        responsive: true,
+        maintainAspectRatio: false,
+        plugins: {
+          legend: {
+            position: "top",
+            labels: { color: "#1E242B", font: { size: 11, weight: "600" } }
+          },
+          tooltip: {
+            callbacks: {
+              label: function(ctx) {
+                return `${ctx.dataset.label}：霧濃 ${ctx.parsed.y}%`;
+              }
+            }
+          }
+        },
+        scales: {
+          x: {
+            ticks: { color: "#525B66", font: { size: 10 } },
+            grid: { display: false }
+          },
+          y: {
+            min: 0,
+            max: 100,
+            ticks: {
+              color: "#525B66",
+              font: { size: 10 },
+              callback: v => `${v}%`
+            },
+            grid: { color: "#E5E0D8" }
+          }
+        }
+      }
+    });
+
+    document.getElementById("fogDistSlider").addEventListener("input", function() {
+      const dVis = Number(this.value);
+      document.getElementById("fogDistVal").textContent = `${dVis} m`;
+      const res = calcFogSeries(dVis);
+      document.getElementById("godotRhoVal").textContent = res.rhoExp.toFixed(6);
+      document.getElementById("threeRhoVal").textContent = res.rhoExp2.toFixed(6);
+      fogChart.data.datasets[0].data = res.godotSeries;
+      fogChart.data.datasets[1].data = res.threeSeries;
+      fogChart.update();
+    });
+
+    const ceTabContent = document.getElementById("ceTabContent");
+    document.querySelectorAll(".ce-tab-btn").forEach(btn => {
+      btn.addEventListener("click", function() {
+        document.querySelectorAll(".ce-tab-btn").forEach(b => b.className = "ce-tab-btn px-3 py-1.5 rounded-lg border tab-inactive cursor-pointer");
+        this.className = "ce-tab-btn px-3 py-1.5 rounded-lg border tab-active cursor-pointer";
+        ceTabContent.innerHTML = ceTabsData[this.dataset.cetab];
+      });
+    });
+    ceTabContent.innerHTML = ceTabsData.gltf;
+
+    const gateButtonsGrid = document.getElementById("gateButtonsGrid");
+    gateButtonsGrid.innerHTML = gatesData.map((g, i) => `
+      <button type="button" data-gate="${i}" class="gate-btn p-3 rounded-xl border text-left transition cursor-pointer ${i === 0 ? "tab-active font-bold" : "tab-inactive"}">
+        <div class="text-xs font-mono opacity-80">${g.id}</div>
+        <div class="text-xs font-bold mt-0.5 truncate">${g.title.slice(0, 7)}</div>
+      </button>
+    `).join("");
+
+    function selectGate(idx) {
+      const g = gatesData[idx];
+      document.getElementById("gateBadge").textContent = g.id;
+      document.getElementById("gateTitle").textContent = g.title;
+      document.getElementById("gateDesc").textContent = g.desc;
+      document.getElementById("gateThreshold").textContent = g.threshold;
+      document.getElementById("gateRunner").textContent = g.runner;
+      document.querySelectorAll(".gate-btn").forEach((btn, i) => {
+        btn.className = `gate-btn p-3 rounded-xl border text-left transition cursor-pointer ${i === idx ? "tab-active font-bold" : "tab-inactive"}`;
+      });
+    }
+
+    document.querySelectorAll(".gate-btn").forEach(btn => {
+      btn.addEventListener("click", () => selectGate(Number(btn.dataset.gate)));
+    });
+    selectGate(0);
+
+    const recEngineContent = document.getElementById("recEngineContent");
+    document.querySelectorAll(".rec-tab-btn").forEach(btn => {
+      btn.addEventListener("click", function() {
+        document.querySelectorAll(".rec-tab-btn").forEach(b => b.className = "rec-tab-btn px-2.5 py-1.5 tab-inactive cursor-pointer");
+        this.className = "rec-tab-btn px-2.5 py-1.5 tab-active cursor-pointer";
+        recEngineContent.innerHTML = recTabsData[this.dataset.rec];
+      });
+    });
+    recEngineContent.innerHTML = recTabsData.godot;
+
+    document.getElementById("mcpTableBody").innerHTML = mcpToolsData.map(m => `
+      <tr class="hover:bg-[#F7F5F0]/70">
+        <td class="py-2.5 pr-2 font-mono font-bold text-[#2B5B6C] align-top whitespace-nowrap">${m.tool}</td>
+        <td class="py-2.5 px-2 font-mono text-[#525B66] align-top whitespace-nowrap">${m.path}</td>
+        <td class="py-2.5 pl-2 text-[#3A434E] align-top leading-relaxed">${m.desc}</td>
+      </tr>
+    `).join("");
+  </script>
+</body>
+</html>

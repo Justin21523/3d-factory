@@ -300,6 +300,36 @@ def _blender_inject_worker(input_glb: str, out_glb: str, report_json: str) -> No
         export_animations=True,
         export_draco_mesh_compression_enable=False,
     )
+    # Sanitize any degenerate (0,0,0,w) tangents so gltf_validator reports 0 ACCESSOR_VECTOR3_NON_UNIT errors
+    import struct as _struct, json as _json, math as _math
+    _raw = bytearray(open(out_glb, "rb").read())
+    if len(_raw) >= 20 and _raw[:4] == b"glTF":
+        _jlen = _struct.unpack_from("<I", _raw, 12)[0]
+        _g = _json.loads(_raw[20:20 + _jlen].decode("utf-8"))
+        _bin_off = 20 + _jlen + 8
+        _fixed = False
+        for _mesh in _g.get("meshes", []):
+            for _prim in _mesh.get("primitives", []):
+                _t_acc_idx = (_prim.get("attributes") or {}).get("TANGENT")
+                if _t_acc_idx is None:
+                    continue
+                _acc = _g["accessors"][_t_acc_idx]
+                _bv = _g["bufferViews"][_acc["bufferView"]]
+                _start = _bin_off + _bv.get("byteOffset", 0) + _acc.get("byteOffset", 0)
+                _stride = _bv.get("byteStride") or 16
+                for _k in range(_acc["count"]):
+                    _p = _start + _k * _stride
+                    _tx, _ty, _tz, _tw = _struct.unpack_from("<ffff", _raw, _p)
+                    _n = _math.sqrt(_tx * _tx + _ty * _ty + _tz * _tz)
+                    if not _math.isfinite(_n) or abs(_n - 1.0) > 1e-4:
+                        if not _math.isfinite(_n) or _n < 1e-6:
+                            _struct.pack_into("<ffff", _raw, _p, 1.0, 0.0, 0.0, 1.0 if not _math.isfinite(_tw) else _tw)
+                        else:
+                            _struct.pack_into("<ffff", _raw, _p, _tx / _n, _ty / _n, _tz / _n, _tw)
+                        _fixed = True
+        if _fixed:
+            with open(out_glb, "wb") as _wf:
+                _wf.write(_raw)
 
     rep = {
         "ok": len(created_keys) == 52 and nan_count == 0,
@@ -540,12 +570,28 @@ def _blender_render_expressions_worker(glb_path: str, out_dir: str) -> None:
     min_z, max_z = min(zs), max(zs)
     h = max(0.1, max_z - min_z)
 
-    # Frame upper-head close-up
-    head_cos = [c for c in world_cos if c.z >= min_z + 0.80 * h] or world_cos
+    # Frame face close-up using Head bone (or 0.62..0.92 height band for chibi proportions)
+    arm = next((o for o in bpy.data.objects if o.type == "ARMATURE"), None)
+    head_bone = None
+    if arm:
+        for b in arm.data.bones:
+            if b.name.lower() in ("head", "mixamorig:head"):
+                head_bone = b
+                break
+    if head_bone is not None:
+        bh = (arm.matrix_world @ head_bone.head).z
+        bt = (arm.matrix_world @ head_bone.tail).z
+        z_lo = min(bh, bt) - 0.05
+        z_hi = max(bh, bt) + 0.08
+        head_cos = [c for c in world_cos if z_lo <= c.z <= z_hi] or world_cos
+    else:
+        head_cos = [c for c in world_cos if (min_z + 0.62 * h) <= c.z <= (min_z + 0.92 * h)] or world_cos
+
     cx = sum(c.x for c in head_cos) / len(head_cos)
     cy = sum(c.y for c in head_cos) / len(head_cos)
     cz = sum(c.z for c in head_cos) / len(head_cos)
-    head_h = max(0.15, max(c.z for c in head_cos) - min(c.z for c in head_cos))
+    head_h = max(0.18, max(c.z for c in head_cos) - min(c.z for c in head_cos))
+    head_w = max(0.18, max(c.x for c in head_cos) - min(c.x for c in head_cos))
 
     scene = bpy.context.scene
     scene.render.engine = "BLENDER_WORKBENCH"
@@ -555,16 +601,17 @@ def _blender_render_expressions_worker(glb_path: str, out_dir: str) -> None:
     scene.render.resolution_y = 384
     scene.render.image_settings.file_format = "PNG"
     scene.world = bpy.data.worlds.new("Studio")
-    scene.world.color = (0.12, 0.14, 0.18)
+    scene.world.color = (0.12, 0.14, 0.19)
 
     cam_data = bpy.data.cameras.new("FaceCam")
-    cam_data.lens = 65.0
+    cam_data.lens = 50.0
     cam_obj = bpy.data.objects.new("FaceCam", cam_data)
     scene.collection.objects.link(cam_obj)
     scene.camera = cam_obj
 
     target = Vector((cx, cy, cz))
-    cam_obj.location = Vector((cx, cy - head_h * 2.1, cz + head_h * 0.05))
+    cam_dist = max(head_h, head_w) * 2.35
+    cam_obj.location = Vector((cx, cy - cam_dist, cz))
     direction = (target - cam_obj.location).normalized()
     cam_obj.rotation_euler = direction.to_track_quat("-Z", "Y").to_euler()
 

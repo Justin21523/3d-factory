@@ -86,6 +86,13 @@ class TestAssetRagAndKitBatch(unittest.TestCase):
         self.assertEqual(rw.status_code, 202)
         self.assertTrue(rw.json()["ok"])
 
+    def test_zh_synonym_rag_treasure_chest(self) -> None:
+        res_zh = create_server.search_3d_assets("寶箱", top_k=3)
+        self.assertTrue(res_zh["ok"])
+        hits = res_zh.get("hits") or []
+        self.assertGreaterEqual(len(hits), 1)
+        self.assertEqual(hits[0]["asset_id"], "iron_chest_smoke")
+
 
 if __name__ == "__main__":
     unittest.main()

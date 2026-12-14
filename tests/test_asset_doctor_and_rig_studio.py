@@ -92,6 +92,22 @@ class TestAssetDoctorAndRigStudio(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertTrue(out["ok"])
 
+    def test_preview_video_pixel_std_and_xray_filmstrip(self) -> None:
+        from src.asset_factory.preview_video import render_preview_video, render_rig_xray_and_filmstrip
+
+        with tempfile.TemporaryDirectory() as tmp:
+            mp4 = os.path.join(tmp, "preview.mp4")
+            xray_mp4 = os.path.join(tmp, "rig_xray.mp4")
+            film = os.path.join(tmp, "motion_filmstrip.jpg")
+            r1 = render_preview_video(HERO_GLB, mp4)
+            self.assertTrue(r1["ok"], r1)
+            self.assertGreater(r1.get("pixel_std", 0.0), 12.0)
+
+            r2 = render_rig_xray_and_filmstrip(HERO_GLB, xray_mp4, film)
+            self.assertTrue(r2["ok"], r2)
+            self.assertGreater(r2.get("pixel_std_min", 0.0), 12.0)
+            self.assertTrue(os.path.isfile(film))
+
 
 if __name__ == "__main__":
     unittest.main()

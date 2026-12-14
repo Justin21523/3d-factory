@@ -766,12 +766,12 @@ def _keyword_route_intent(text: str, has_attachments: bool = False) -> tuple[str
     if any(k in low for k in ("修復", "自癒", "repair", "heal", "fix")):
         aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("repair", "heal", "fix")), "chibifox_v23")
         return "repair", {"asset_id": aid}
-    if any(k in low for k in ("診斷", "檢查", "體檢", "diagnose", "doctor")):
-        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("diagnose", "doctor")), "iron_chest_smoke")
-        return "diagnose", {"asset_id": aid}
     if any(k in low for k in ("骨架", "motion qa", "rig_qa", "滑步")):
         aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("rig", "rig_qa", "motion")), "hero_m12d_upgraded")
         return "rig_qa", {"asset_id": aid}
+    if any(k in low for k in ("診斷", "檢查", "體檢", "diagnose", "doctor")):
+        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("diagnose", "doctor")), "iron_chest_smoke")
+        return "diagnose", {"asset_id": aid}
     if any(k in low for k in ("qc", "品質", "拼圖")):
         aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() != "qc"), "iron_chest_smoke")
         return "qc", {"asset_id": aid}
@@ -797,8 +797,9 @@ def _llm_route_intent(
 
     sys_prompt = (
         "You are an intent router for 3D Factory. Map the user message to ONE JSON object: "
-        '{"intent":"<search|status|qc|gen3d|animate|variant|export_stl|face_vrm|destructible|spellcast|gen_kit>", "args":{...}}. '
-        "Return ONLY valid JSON."
+        '{"intent":"<search|status|qc|gen3d|animate|variant|export_stl|face_vrm|destructible|spellcast|gen_kit|diagnose|repair|rig_qa|motion_edit>", "args":{...}}. '
+        "If an asset_id (e.g. chibifox_v23, wizard_v23, hero_m12d_upgraded, iron_chest_smoke, stone_wall_arch) appears in the message, "
+        "always set args.asset_id to that exact token. Return ONLY valid JSON."
     )
     payload = json.dumps(
         {
@@ -827,8 +828,23 @@ def _llm_route_intent(
         parsed = json.loads(m.group(0))
         intent = str(parsed.get("intent") or "").strip()
         args = parsed.get("args") if isinstance(parsed.get("args"), dict) else {}
-        valid = {"search", "status", "qc", "gen3d", "animate", "variant", "export_stl", "face_vrm", "destructible", "spellcast", "gen_kit", "diagnose", "repair", "rig_qa"}
+        valid = {
+            "search", "status", "qc", "gen3d", "animate", "variant", "export_stl",
+            "face_vrm", "destructible", "spellcast", "gen_kit",
+            "diagnose", "repair", "rig_qa", "motion_edit",
+        }
         if intent in valid:
+            explicit_aids = [
+                tok for tok in re.findall(r"\b[a-z][a-z0-9]*(?:_[a-z0-9]+)+\b", text)
+                if tok not in {"battle_damaged", "motion_qa", "rig_qa", "gen_kit", "export_stl", "face_vrm", "motion_edit"}
+            ]
+            if explicit_aids and intent in {
+                "qc", "animate", "variant", "export_stl", "face_vrm",
+                "destructible", "diagnose", "repair", "rig_qa", "motion_edit",
+            }:
+                args.setdefault("asset_id", explicit_aids[0])
+                if not args.get("asset_id"):
+                    args["asset_id"] = explicit_aids[0]
             return intent, args
     except Exception:
         return None

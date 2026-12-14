@@ -28,7 +28,7 @@ DEFAULT_TABLE_NAME = "assets_3d"
 RAG_VENV_PY = os.environ.get("RAG_VENV_PYTHON", "/mnt/c/ai_tools/rag/venv/bin/python")
 EMBED_DIM = 128
 
-# Lightweight domain synonym expansion so queries like "treasure chest" match "iron_chest_smoke"
+# Lightweight domain synonym expansion so queries like "treasure chest" or "寶箱" match "iron_chest_smoke"
 _SYNONYMS: dict[str, tuple[str, ...]] = {
     "treasure": ("chest", "box", "crate", "iron", "loot", "prop"),
     "chest": ("treasure", "box", "iron", "loot", "prop"),
@@ -40,6 +40,26 @@ _SYNONYMS: dict[str, tuple[str, ...]] = {
     "knight": ("hero", "character", "armor", "npc"),
     "animated": ("rigged", "motion", "walk", "idle", "nla"),
     "rigged": ("hero", "animated", "skeleton", "humanoid"),
+    "fox": ("chibifox", "chibi", "hero", "character"),
+    "wizard": ("mage", "hero", "character", "robe"),
+}
+
+_ZH_SYNONYMS: dict[str, tuple[str, ...]] = {
+    "寶箱": ("treasure", "chest", "iron", "box", "prop"),
+    "箱子": ("chest", "box", "iron", "prop"),
+    "鐵箱": ("iron", "chest", "prop"),
+    "拱門": ("arch", "stone", "wall", "modular"),
+    "石牆": ("stone", "wall", "arch", "modular"),
+    "牆": ("wall", "arch", "stone", "modular"),
+    "狐狸": ("chibifox", "fox", "chibi", "hero", "character"),
+    "法師": ("wizard", "hero", "character"),
+    "巫師": ("wizard", "hero", "character"),
+    "騎士": ("knight", "hero", "character"),
+    "角色": ("hero", "character", "npc", "rigged", "humanoid"),
+    "人物": ("hero", "character", "npc", "rigged"),
+    "道具": ("prop", "chest", "item"),
+    "環境": ("modular", "arch", "wall"),
+    "雪地": ("snow", "chibifox", "fox"),
 }
 
 try:
@@ -60,6 +80,10 @@ def _tokenize(text: str) -> list[str]:
             out.append(p)
             for syn in _SYNONYMS.get(p, ()):
                 out.append(syn)
+            for zh_k, zh_syns in _ZH_SYNONYMS.items():
+                if zh_k in p:
+                    out.append(zh_k)
+                    out.extend(zh_syns)
     return out
 
 

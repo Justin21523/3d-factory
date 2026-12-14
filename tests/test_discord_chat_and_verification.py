@@ -78,6 +78,18 @@ class TestDiscordChatAnd12Commands(unittest.TestCase):
             self.assertFalse(handle_export_stl(user_id=999, allowed_ids=self.wl, asset_id="iron_chest_smoke")["ok"])
             self.assertFalse(handle_face_vrm(user_id=999, allowed_ids=self.wl, asset_id="hero_m12d_upgraded")["ok"])
 
+    def test_diagnose_repair_rig_qa_chat_routing(self) -> None:
+        r_diag = handle_chat_message(user_id=123456, allowed_ids=self.wl, content="幫我診斷 chibifox_v23 的品質問題", use_llm=False)
+        self.assertEqual(r_diag["intent"], "diagnose")
+        self.assertIn("chibifox_v23", r_diag["reply"])
+
+        r_rig = handle_chat_message(user_id=123456, allowed_ids=self.wl, content="檢查 hero_m12d_upgraded 的骨架與滑步", use_llm=False)
+        self.assertEqual(r_rig["intent"], "rig_qa")
+        self.assertIn("hero_m12d_upgraded", r_rig["reply"])
+
+        r_rep = handle_chat_message(user_id=123456, allowed_ids=self.wl, content="幫我自動修復 wizard_v23 網格", use_llm=False)
+        self.assertEqual(r_rep["intent"], "repair")
+
 
 if __name__ == "__main__":
     unittest.main()
