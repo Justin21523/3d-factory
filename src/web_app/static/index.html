@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>3D Factory Local Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261214v8" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261214v9" />
   <script type="importmap">
   {
     "imports": {
@@ -230,6 +230,7 @@
         <button class="tab active" data-tab="preview">3D Preview</button>
         <button class="tab" data-tab="qc">6-View QC Sheet</button>
         <button class="tab" data-tab="video">Preview Video</button>
+        <button class="tab" data-tab="doctor">AI Doctor &amp; Rig Studio</button>
         <span class="active-asset" id="activeAssetLabel">尚未選擇資產</span>
       </div>
 
@@ -352,6 +353,49 @@
           <p class="hint">此資產尚無轉盤／動作預覽影片（preview.mp4）。</p>
         </div>
       </div>
+
+      <div id="tab-doctor" class="tab-content">
+        <div class="qc-scroll">
+          <div style="display:flex;gap:8px;align-items:center;margin-bottom:10px;flex-wrap:wrap;">
+            <button type="button" class="btn small" id="doctorDiagnoseBtn">Run Diagnosis</button>
+            <button type="button" class="btn primary small" id="doctorAutoRepairBtn">One-Click Auto Repair</button>
+            <button type="button" class="btn small" id="rigStudioRefreshBtn">Inspect Rig &amp; Motion QA</button>
+            <label class="inline" style="margin-left:auto;font-size:11px;">
+              Workflow:
+              <select id="workflowModeSelect" style="padding:2px 6px;font-size:11px;">
+                <option value="full" selected>Full Pipeline</option>
+                <option value="single">Single-Step Tool</option>
+              </select>
+            </label>
+          </div>
+          <div class="qc-grid">
+            <div class="qc-card">
+              <h3>Asset Doctor Diagnosis</h3>
+              <div id="doctorReportBox" class="hint">點選資產或按 Run Diagnosis 檢視主動診斷報告。</div>
+            </div>
+            <div class="qc-card">
+              <h3>Rig &amp; Motion QA Studio</h3>
+              <div id="rigStudioBox" class="hint">載入骨架覆蓋率與逐條動作 Motion QA 評分卡…</div>
+              <div style="margin-top:8px;border-top:1px solid var(--border);padding-top:8px;display:flex;flex-direction:column;gap:6px;">
+                <div class="row2">
+                  <label>Speed Scale <input type="number" id="meSpeedScale" value="1.0" step="0.1" min="0.2" max="3.0" /></label>
+                  <label>Arm Spread (deg) <input type="number" id="meArmSpread" value="0" step="5" min="-45" max="45" /></label>
+                </div>
+                <div class="row2">
+                  <label>Loop Blend (frames) <input type="number" id="meLoopFrames" value="6" min="0" max="24" /></label>
+                  <label>Target Clip (optional) <input type="text" id="meClipName" placeholder="all clips" /></label>
+                </div>
+                <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;">
+                  <label class="inline"><input type="checkbox" id="meCleanFootChk" checked /> Clean Foot Sliding</label>
+                  <label class="inline"><input type="checkbox" id="meMirrorChk" /> Mirror L/R</label>
+                  <button type="button" class="btn small" id="meApplyBtn">Apply Motion Edit</button>
+                </div>
+                <div id="meStatusMsg" class="hint" style="margin:0;"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
     </section>
 
     <!-- Right: Jobs & Asset Library -->
@@ -369,6 +413,6 @@
     </section>
   </main>
 
-  <script type="module" src="/static/app.js?v=20261214v8"></script>
+  <script type="module" src="/static/app.js?v=20261214v9"></script>
 </body>
 </html>

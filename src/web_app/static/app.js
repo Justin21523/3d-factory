@@ -991,6 +991,7 @@ for (const btn of document.querySelectorAll(".tab")) {
     btn.classList.add("active");
     document.getElementById(`tab-${btn.dataset.tab}`).classList.add("active");
     if (btn.dataset.tab === "preview") resizeViewer();
+    if (btn.dataset.tab === "doctor" && typeof loadDoctorAndRigStudio === "function") loadDoctorAndRigStudio();
   });
 }
 
@@ -1518,6 +1519,121 @@ if (exportStlBtn) {
       viewerHint.textContent = `STL 匯出失敗：${err.message}`;
     } finally {
       exportStlBtn.disabled = false;
+    }
+  });
+}
+
+// --- AI Doctor & Rig Studio (P3-4A-Plus) ---
+const doctorReportBox = document.getElementById("doctorReportBox");
+const rigStudioBox = document.getElementById("rigStudioBox");
+const doctorDiagnoseBtn = document.getElementById("doctorDiagnoseBtn");
+const doctorAutoRepairBtn = document.getElementById("doctorAutoRepairBtn");
+const rigStudioRefreshBtn = document.getElementById("rigStudioRefreshBtn");
+const meApplyBtn = document.getElementById("meApplyBtn");
+const meStatusMsg = document.getElementById("meStatusMsg");
+
+async function loadDoctorAndRigStudio() {
+  if (!selectedJobId) return;
+  if (doctorReportBox) {
+    doctorReportBox.textContent = "診斷中…";
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/diagnose`);
+      const d = await r.json();
+      if (!r.ok) {
+        doctorReportBox.textContent = `診斷失敗：${d.detail || r.status}`;
+      } else {
+        const acts = (d.recommended_actions || []).join(", ") || "無需修復";
+        doctorReportBox.innerHTML = `
+          <div>狀態：<strong>${d.healthy ? "HEALTHY" : "NEEDS_REPAIR"}</strong></div>
+          <div>建議修復：<code>${acts}</code></div>
+          <div style="margin-top:4px;">Mesh: ${(d.issues?.mesh_topology || []).join("; ") || "OK"}</div>
+          <div>UV/Tex: ${(d.issues?.uv_texture || []).join("; ") || "OK"}</div>
+          <div>Rig: ${(d.issues?.rigging || []).join("; ") || "OK"}</div>
+        `;
+      }
+    } catch (err) {
+      doctorReportBox.textContent = `診斷錯誤：${err}`;
+    }
+  }
+  if (rigStudioBox) {
+    rigStudioBox.textContent = "讀取骨架與 Motion QA 中…";
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/rig_studio`);
+      const s = await r.json();
+      if (!r.ok) {
+        rigStudioBox.textContent = `讀取失敗：${s.detail || r.status}`;
+      } else {
+        const rows = (s.clips || [])
+          .map((c) => `<div class="gate-row"><span>${c.clip_name} (${c.duration_s}s)</span><span class="badge ${c.grade === "PASS" ? "PASS" : "WARN"}">${c.grade} | slide:${c.slide_m}m</span></div>`)
+          .join("");
+        rigStudioBox.innerHTML = `
+          <div>骨骼：<strong>${s.bone_count}</strong>（Humanoid 覆蓋 ${s.humanoid_coverage_pct}%）｜G7 max_inf: ${s.g7_max_influences}</div>
+          <div style="margin-top:6px;">${rows || "無動作軌"}</div>
+        `;
+      }
+    } catch (err) {
+      rigStudioBox.textContent = `讀取錯誤：${err}`;
+    }
+  }
+}
+
+if (doctorDiagnoseBtn) doctorDiagnoseBtn.addEventListener("click", loadDoctorAndRigStudio);
+if (rigStudioRefreshBtn) rigStudioRefreshBtn.addEventListener("click", loadDoctorAndRigStudio);
+if (doctorAutoRepairBtn) {
+  doctorAutoRepairBtn.addEventListener("click", async () => {
+    if (!selectedJobId) return;
+    doctorAutoRepairBtn.disabled = true;
+    if (doctorReportBox) doctorReportBox.textContent = "執行自癒修復與 Tier-1 複驗中…";
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/auto_repair`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: "{}",
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      viewerHint.textContent = `自癒修復完成：Tier-1 ${d.tier1_passed ? "PASS" : "FAIL"}`;
+      if (d.repaired_glb_url) loadGlb(d.repaired_glb_url, `${selectedJobId}/repaired`);
+      await loadDoctorAndRigStudio();
+    } catch (err) {
+      if (doctorReportBox) doctorReportBox.textContent = `修復失敗：${err.message}`;
+    } finally {
+      doctorAutoRepairBtn.disabled = false;
+    }
+  });
+}
+if (meApplyBtn) {
+  meApplyBtn.addEventListener("click", async () => {
+    if (!selectedJobId) return;
+    meApplyBtn.disabled = true;
+    if (meStatusMsg) meStatusMsg.textContent = "套用動作編修與重算 Motion QA 中…";
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/motion_edit`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          clip_name: document.getElementById("meClipName")?.value || "",
+          speed_scale: parseFloat(document.getElementById("meSpeedScale")?.value || "1.0"),
+          arm_spread_deg: parseFloat(document.getElementById("meArmSpread")?.value || "0"),
+          loop_blend_frames: parseInt(document.getElementById("meLoopFrames")?.value || "6", 10),
+          clean_foot_sliding: document.getElementById("meCleanFootChk")?.checked ?? true,
+          mirror_lr: document.getElementById("meMirrorChk")?.checked ?? false,
+          render_video: false,
+        }),
+      });
+      const d = await r.json();
+      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      if (meStatusMsg) meStatusMsg.textContent = `已完成動作編修（動作數 ${d.after?.clip_count ?? "-"}）`;
+      await loadDoctorAndRigStudio();
+      if (loadedUrl) {
+        const prev = loadedUrl;
+        loadedUrl = "";
+        loadGlb(prev, activeAssetLabel?.textContent || "model");
+      }
+    } catch (err) {
+      if (meStatusMsg) meStatusMsg.textContent = `編修失敗：${err.message}`;
+    } finally {
+      meApplyBtn.disabled = false;
     }
   });
 }

@@ -213,6 +213,10 @@ class TestDagAndMcpServers(unittest.TestCase):
             "create_destructible_asset",
             "attach_socket_prop",
             "export_3d_print_stl",
+            "diagnose_asset",
+            "auto_repair_asset",
+            "inspect_rig_and_motions",
+            "edit_character_motion",
         }
         expected_game = {
             "export_validate_glb",

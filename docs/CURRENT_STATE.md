@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-14（P3-4A Spoke B 全系統無人值守自動化總驗收完成）  
-- **目前階段**：**Spoke B v2.3（P3-4A 完成；全專案 116 項測試：115 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-14（P3-4A-Plus：主動式診斷自癒引擎＋骨架動作評估工作台＋雙角色救活＋完整見證畫廊）  
+- **目前階段**：**Spoke B v2.3（P3-4A-Plus 完成；全專案 120 項測試：119 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -129,6 +129,12 @@
   - **全品類後處理＋Spellcast3D＋Web App Playwright**：M-C（8 塊水密 `-convcol`）、M-E（`snow`/`moss`/`battle_damaged`＋`back_socket`）、M-G（`anime_npr`、`LOD0–LOD2`、120mm `.stl`）、M-F/M-H 全數完成；Spellcast3D `:8795` 實機 HTTP 200＋Playwright 截圖＋接力 `PUBLISHED`＋安全關閉釋放 VRAM；Web App Playwright 零外連零錯誤且 `vp-toolbar` 單行（`toolbar_single_row: true`）；FastMCP 19 工具＋Hermes CLI `all_ok: true`。
   - **可視化總見證畫廊**：`artifacts/verification_v23/index.html`（可由 `http://127.0.0.1:8790/api/assets/verification_v23/index.html` 檢視）。
   - **總測試**：新增 `tests/test_discord_chat_and_verification.py`（3/3），全專案 **116 項測試（115 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **P3-4A-Plus（2026-12-14，主動式診斷自癒＋骨架動作工作台＋雙角色救活＋4 區塊見證畫廊）**：
+  - **主動診斷與自癒引擎（`src/asset_factory/asset_doctor.py`）**：`diagnose_asset()` 產出 `diagnosis_report.json`；`auto_repair_asset()` 自動焊縫／補洞／UV 夾制／切線匯出；`rescue_difficult_character_rig()` 針對寬長袍／Q 版角色建立 22 骨 Humanoid 骨架與距離衰減 LBS 權重並附帶 `idle-loop` / `walk-loop`；已接線進 `dag_orchestrator.py` 自動自癒重試。
+  - **骨架與動作評估工作台（`src/asset_factory/rig_motion_studio.py`）**：`inspect_rig_and_motions()` 產出逐條動作 Motion QA 評分卡（`slide_m`、`min_foot_z_m`、`loop_delta`、`grade`）；`edit_or_add_motion()` 支援 `speed_scale`、`arm_spread_deg`、`mirror_lr`、`clean_foot_sliding`、`loop_blend_frames`。
+  - **四端主動顧問升級**：Web App 新增 `AI Doctor & Rig Studio` 分頁（`?v=20261214v9`）；Discord Bot 新增 `/diagnose`、`/repair`、`/rig_qa`（`.venv-bot` 實測 `BOT_BUILD_OK Client`）；FastMCP `create_server.py` 擴充至 17 工具（[verify_tool_call_surfaces.py](file:///mnt/c/ai_projects/3d-factory/scripts/verify_tool_call_surfaces.py) 23 工具 `all_ok: true`）；Hermes CLI 補齊 `diagnose` / `repair` / `rig-qa` / `motion-edit`。
+  - **真機救活雙角色與見證畫廊**：`chibifox_v23`（6 軌 NLA、52 ARKit 鍵、16.9 MB VRM 1.0、`G6/G7/G9` PASS、僅餘 `G1` 細微非流形）與 `wizard_v23`（自 `m12d rc=3` 無骨架救活為 22 骨 Humanoid＋2 軌 NLA＋52 ARKit 鍵＋17.5 MB VRM 1.0、`G1–G8` 全 PASS、僅餘 `G9` 1 處零長度切線）皆已產出 `preview.mp4`／6 視角拼圖／9 格表情拼圖並入庫 LanceDB RAG（8 筆）；升級版 4 區塊見證畫廊位於 `artifacts/verification_v23/index.html`（含 6 張 Web App 截圖、14 Slash＋6 則 `:8082` 對話紀錄、Spellcast3D 子工具盤點）。
+  - **總測試**：新增 `tests/test_asset_doctor_and_rig_studio.py`（4/4），全專案 **120 項測試（119 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
 - **下一步**：銜接下一順位共用底座 **`M18｜agent-autonomy-lab`**。
 
 ## Unity 驗收（2026-12-13）

@@ -403,29 +403,53 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
                 state["stages"]["generate"]["elapsed_s"] = round(time.monotonic() - t0, 2)
                 state["stages"]["generate"]["rc"] = proc.returncode
                 if proc.returncode != 0:
-                    state["stages"]["generate"]["passed"] = False
-                    state["status"] = "FAILED"
-                    state["last_error"] = f"m12d_hero_failed rc={proc.returncode}: {(proc.stderr or proc.stdout)[-800:]}"
-                    _write_job_state(root, state)
-                    return state
-                # Locate rigged GLB produced by asset3d.py (prefer *_rigged.glb / rigged.glb / largest .glb)
-                candidates: list[str] = []
-                for dp, _, fns in os.walk(m12d_out):
-                    for fn in fns:
-                        if fn.lower().endswith(".glb"):
-                            candidates.append(os.path.join(dp, fn))
-                if not candidates:
-                    state["stages"]["generate"]["passed"] = False
-                    state["status"] = "FAILED"
-                    state["last_error"] = "m12d_hero_failed: no .glb produced under m12d_out"
-                    _write_job_state(root, state)
-                    return state
-                candidates.sort(key=lambda p: (
-                    0 if "rigged" in os.path.basename(p).lower() else 1,
-                    -os.path.getsize(p),
-                ))
-                master_glb = candidates[0]
-                state["input_path"] = master_glb
+                    # Attempt proactive M12d rig rescue if a raw/clean mesh GLB already exists
+                    raw_candidates: list[str] = []
+                    for dp, _, fns in os.walk(m12d_out):
+                        for fn in fns:
+                            if fn.lower() in ("clean.glb", "split.glb", "raw_trellis.glb"):
+                                raw_candidates.append(os.path.join(dp, fn))
+                    rescued = False
+                    if raw_candidates:
+                        raw_candidates.sort(key=lambda p: (0 if "clean" in os.path.basename(p).lower() else 1, -os.path.getsize(p)))
+                        rescue_out = os.path.join(staging_dir, "asset_rescued_rig.glb")
+                        try:
+                            from .asset_doctor import rescue_difficult_character_rig
+
+                            r_res = rescue_difficult_character_rig(raw_candidates[0], rescue_out)
+                            if r_res.get("ok") and os.path.isfile(rescue_out):
+                                rescued = True
+                                state["stages"]["generate"]["passed"] = True
+                                state["stages"]["generate"]["rescued_by_doctor"] = True
+                                master_glb = rescue_out
+                                state["input_path"] = master_glb
+                        except Exception:
+                            rescued = False
+                    if not rescued:
+                        state["stages"]["generate"]["passed"] = False
+                        state["status"] = "FAILED"
+                        state["last_error"] = f"m12d_hero_failed rc={proc.returncode}: {(proc.stderr or proc.stdout)[-800:]}"
+                        _write_job_state(root, state)
+                        return state
+                if proc.returncode == 0:
+                    # Locate rigged GLB produced by asset3d.py (prefer *_rigged.glb / rigged.glb / largest .glb)
+                    candidates: list[str] = []
+                    for dp, _, fns in os.walk(m12d_out):
+                        for fn in fns:
+                            if fn.lower().endswith(".glb"):
+                                candidates.append(os.path.join(dp, fn))
+                    if not candidates:
+                        state["stages"]["generate"]["passed"] = False
+                        state["status"] = "FAILED"
+                        state["last_error"] = "m12d_hero_failed: no .glb produced under m12d_out"
+                        _write_job_state(root, state)
+                        return state
+                    candidates.sort(key=lambda p: (
+                        0 if "rigged" in os.path.basename(p).lower() else 1,
+                        -os.path.getsize(p),
+                    ))
+                    master_glb = candidates[0]
+                    state["input_path"] = master_glb
                 state["current_stage"] = "SKINNING_HARDEN"
                 _write_job_state(root, state)
             else:
@@ -586,6 +610,22 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
         t1_path = os.path.join(staging_dir, "tier1_qc_report.json")
         t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master")
         t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
+        if not t1_ok and t1_rep:
+            failed_gates = (t1_rep.get("gate_summary") or {}).get("failed_gates") or []
+            healable = {"G1_manifold_topology", "G2_normal_orientation", "G3_degenerate_geometry", "G4_floating_fragments", "G6_uv_integrity_and_utilization", "G9_gltf2_spec_and_extension_contract"}
+            if any(fg in healable for fg in failed_gates):
+                healed_glb = os.path.join(staging_dir, "asset_healed.glb")
+                try:
+                    from .asset_doctor import auto_repair_asset
+
+                    h_res = auto_repair_asset(master_glb, healed_glb)
+                    if h_res.get("ok") and os.path.isfile(healed_glb):
+                        master_glb = healed_glb
+                        t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master")
+                        t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
+                        state["stages"]["auto_repair"] = {"attempted": True, "healed_ok": t1_ok, **h_res}
+                except Exception as exc:
+                    state["stages"]["auto_repair"] = {"attempted": True, "healed_ok": False, "error": str(exc)}
         state["stages"]["tier1_qc"] = {"passed": t1_ok, "rc": t1_rc, "report": t1_path}
         update_manifest_section(
             manifest,

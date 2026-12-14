@@ -290,6 +290,63 @@ def export_3d_print_stl(
     return export_3d_print(input_path, out_stl, target_height_mm=target_height_mm)
 
 
+def diagnose_asset(
+    asset_dir: str,
+    use_llm: bool = False,
+) -> dict[str, Any]:
+    """Run proactive 3D Asset Doctor diagnosis on a staging/published directory."""
+    from src.asset_factory.asset_doctor import diagnose_asset as _diagnose
+
+    return _diagnose(asset_dir, use_llm=use_llm)
+
+
+def auto_repair_asset(
+    input_path: str,
+    out_path: str,
+    actions: list[str] | None = None,
+) -> dict[str, Any]:
+    """Run headless Blender 4.5 self-healing repair (manifold, UV clamp/repack, Z=0, tangents)."""
+    from src.asset_factory.asset_doctor import auto_repair_asset as _repair
+
+    return _repair(input_path, out_path, actions=actions)
+
+
+def inspect_rig_and_motions(glb_path: str) -> dict[str, Any]:
+    """Inspect skeleton hierarchy, Humanoid coverage, G7 weights & per-clip Motion QA Scorecards."""
+    from src.asset_factory.rig_motion_studio import inspect_rig_and_motions as _inspect
+
+    return _inspect(glb_path)
+
+
+def edit_character_motion(
+    glb_path: str,
+    out_glb: str,
+    asset_id: str = "hero",
+    motion_prompt: str = "",
+    clip_name: str = "",
+    speed_scale: float = 1.0,
+    arm_spread_deg: float = 0.0,
+    mirror_lr: bool = False,
+    clean_foot_sliding: bool = True,
+    loop_blend_frames: int = 6,
+) -> dict[str, Any]:
+    """Add or procedurally edit character motion with before/after Motion QA Scorecards."""
+    from src.asset_factory.rig_motion_studio import edit_or_add_motion
+
+    return edit_or_add_motion(
+        glb_path,
+        out_glb,
+        asset_id=asset_id,
+        motion_prompt=motion_prompt,
+        clip_name=clip_name,
+        speed_scale=speed_scale,
+        arm_spread_deg=arm_spread_deg,
+        mirror_lr=mirror_lr,
+        clean_foot_sliding=clean_foot_sliding,
+        loop_blend_frames=loop_blend_frames,
+    )
+
+
 TOOL_REGISTRY: dict[str, Any] = {
     "submit_asset_job": submit_asset_job,
     "get_asset_job_status": get_asset_job_status,
@@ -304,6 +361,10 @@ TOOL_REGISTRY: dict[str, Any] = {
     "create_destructible_asset": create_destructible_asset,
     "attach_socket_prop": attach_socket_prop,
     "export_3d_print_stl": export_3d_print_stl,
+    "diagnose_asset": diagnose_asset,
+    "auto_repair_asset": auto_repair_asset,
+    "inspect_rig_and_motions": inspect_rig_and_motions,
+    "edit_character_motion": edit_character_motion,
 }
 
 

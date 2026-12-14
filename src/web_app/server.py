@@ -735,6 +735,86 @@ def create_app() -> FastAPI:
         res = export_3d_print(src_glb, out_stl, target_height_mm=height_mm)
         return {**res, "stl_url": _to_asset_url(out_stl)}
 
+    @app.get("/api/jobs/{job_id}/diagnose")
+    def diagnose_job(job_id: str, use_llm: bool = False) -> dict[str, Any]:
+        rec = next((j for j in _collect_all_jobs() if j.get("job_id") == job_id or j.get("asset_id") == job_id), None)
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+        base_dir = rec.get("published_dir") or rec.get("staging_dir")
+        if not base_dir or not os.path.isdir(base_dir):
+            raise HTTPException(status_code=400, detail="Job has no artifact directory")
+        from src.asset_factory.asset_doctor import diagnose_asset
+
+        return diagnose_asset(base_dir, use_llm=bool(use_llm))
+
+    @app.post("/api/jobs/{job_id}/auto_repair")
+    def auto_repair_job(job_id: str, payload: dict[str, Any] | None = None) -> dict[str, Any]:
+        rec = next((j for j in _collect_all_jobs() if j.get("job_id") == job_id or j.get("asset_id") == job_id), None)
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+        base_dir = rec.get("published_dir") or rec.get("staging_dir")
+        if not base_dir or not os.path.isdir(base_dir):
+            raise HTTPException(status_code=400, detail="Job has no artifact directory")
+        src_glb = os.path.join(base_dir, rec.get("original_glb_name") or "asset_master.glb")
+        if not os.path.isfile(src_glb):
+            raise HTTPException(status_code=404, detail=f"Base GLB not found: {src_glb}")
+        from src.asset_factory.asset_doctor import auto_repair_asset
+        from src.asset_factory.qc_cli import run_qc
+
+        repaired_glb = os.path.join(base_dir, "asset_repaired.glb")
+        actions = (payload or {}).get("actions")
+        rep = auto_repair_asset(src_glb, repaired_glb, actions=actions)
+        qc_rc, qc_rep, _, _ = run_qc(repaired_glb, os.path.join(base_dir, "tier1_qc_repaired.json"), profile=rec.get("category") or "prop")
+        return {
+            **rep,
+            "repaired_glb_url": _to_asset_url(repaired_glb),
+            "tier1_passed": bool(qc_rc == 0 and qc_rep and qc_rep.get("passed")),
+            "tier1_failed_gates": (qc_rep.get("gate_summary") or {}).get("failed_gates") if qc_rep else None,
+        }
+
+    @app.get("/api/jobs/{job_id}/rig_studio")
+    def rig_studio_job(job_id: str) -> dict[str, Any]:
+        rec = next((j for j in _collect_all_jobs() if j.get("job_id") == job_id or j.get("asset_id") == job_id), None)
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+        base_dir = rec.get("published_dir") or rec.get("staging_dir")
+        if not base_dir or not os.path.isdir(base_dir):
+            raise HTTPException(status_code=400, detail="Job has no artifact directory")
+        src_glb = os.path.join(base_dir, rec.get("original_glb_name") or "asset_master.glb")
+        if not os.path.isfile(src_glb):
+            raise HTTPException(status_code=404, detail=f"Base GLB not found: {src_glb}")
+        from src.asset_factory.rig_motion_studio import inspect_rig_and_motions
+
+        return inspect_rig_and_motions(src_glb)
+
+    @app.post("/api/jobs/{job_id}/motion_edit")
+    def motion_edit_job(job_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        rec = next((j for j in _collect_all_jobs() if j.get("job_id") == job_id or j.get("asset_id") == job_id), None)
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+        base_dir = rec.get("published_dir") or rec.get("staging_dir")
+        if not base_dir or not os.path.isdir(base_dir):
+            raise HTTPException(status_code=400, detail="Job has no artifact directory")
+        src_glb = os.path.join(base_dir, rec.get("original_glb_name") or "asset_master.glb")
+        if not os.path.isfile(src_glb):
+            raise HTTPException(status_code=404, detail=f"Base GLB not found: {src_glb}")
+        from src.asset_factory.rig_motion_studio import edit_or_add_motion
+
+        res = edit_or_add_motion(
+            src_glb,
+            src_glb,
+            asset_id=rec.get("asset_id") or job_id,
+            motion_prompt=str(payload.get("motion_prompt") or ""),
+            clip_name=str(payload.get("clip_name") or ""),
+            speed_scale=float(payload.get("speed_scale", 1.0)),
+            arm_spread_deg=float(payload.get("arm_spread_deg", 0.0)),
+            mirror_lr=bool(payload.get("mirror_lr", False)),
+            clean_foot_sliding=bool(payload.get("clean_foot_sliding", True)),
+            loop_blend_frames=int(payload.get("loop_blend_frames", 6)),
+            render_video=bool(payload.get("render_video", True)),
+        )
+        return {**res, "preview_mp4_url": _to_asset_url(res.get("preview_mp4"))}
+
     @app.post("/api/jobs/{job_id}/export")
     def export_job(job_id: str, req: ExportRequest) -> dict[str, Any]:
         rec = None

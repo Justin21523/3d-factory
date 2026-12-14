@@ -24,12 +24,16 @@ from src.asset_factory.dag_orchestrator import DEFAULT_ARTIFACTS_ROOT
 from src.discord_bot.handlers import (
     handle_attach_socket,
     handle_destructible,
+    handle_diagnose,
     handle_export,
     handle_export_stl,
     handle_face_vrm,
     handle_gen3d,
     handle_mocap,
+    handle_motion_edit,
     handle_qc,
+    handle_repair,
+    handle_rig_qa,
     handle_status,
     handle_variant,
 )
@@ -88,6 +92,21 @@ def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
     p_stl = sub.add_parser("export-stl", help="Export watertight 3D-printable binary .stl")
     p_stl.add_argument("--asset-id", required=True)
     p_stl.add_argument("--height-mm", type=float, default=120.0)
+
+    p_diag = sub.add_parser("diagnose", help="Run proactive Asset Doctor diagnosis")
+    p_diag.add_argument("--asset-id", required=True)
+
+    p_rep = sub.add_parser("repair", help="Run one-click self-healing auto repair + Tier-1 QC")
+    p_rep.add_argument("--asset-id", required=True)
+
+    p_rqa = sub.add_parser("rig-qa", help="Inspect rig hierarchy and per-clip Motion QA Scorecards")
+    p_rqa.add_argument("--asset-id", required=True)
+
+    p_med = sub.add_parser("motion-edit", help="Edit or add character motion with QA comparison")
+    p_med.add_argument("--asset-id", required=True)
+    p_med.add_argument("--clip-name", default="")
+    p_med.add_argument("--speed-scale", type=float, default=1.0)
+    p_med.add_argument("--arm-spread", type=float, default=0.0)
 
     args = ap.parse_args(argv)
     root = args.artifacts_root
@@ -203,6 +222,30 @@ def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
             allowed_ids=_LOCAL_HERMES_WL,
             asset_id=args.asset_id,
             height_mm=args.height_mm,
+            artifacts_root=root,
+        )
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "diagnose":
+        res = handle_diagnose(user_id=_LOCAL_HERMES_UID, allowed_ids=_LOCAL_HERMES_WL, asset_id=args.asset_id, artifacts_root=root)
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "repair":
+        res = handle_repair(user_id=_LOCAL_HERMES_UID, allowed_ids=_LOCAL_HERMES_WL, asset_id=args.asset_id, artifacts_root=root)
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "rig-qa":
+        res = handle_rig_qa(user_id=_LOCAL_HERMES_UID, allowed_ids=_LOCAL_HERMES_WL, asset_id=args.asset_id, artifacts_root=root)
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "motion-edit":
+        res = handle_motion_edit(
+            user_id=_LOCAL_HERMES_UID,
+            allowed_ids=_LOCAL_HERMES_WL,
+            asset_id=args.asset_id,
+            clip_name=args.clip_name,
+            speed_scale=args.speed_scale,
+            arm_spread_deg=args.arm_spread,
             artifacts_root=root,
         )
         return (0 if res.get("ok") else 1), res

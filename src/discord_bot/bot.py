@@ -29,6 +29,7 @@ from src.asset_factory.dag_orchestrator import DEFAULT_ARTIFACTS_ROOT, run_asset
 from src.discord_bot.handlers import (
     handle_animate,
     handle_chat_message,
+    handle_diagnose,
     handle_export,
     handle_export_stl,
     handle_face_vrm,
@@ -36,6 +37,8 @@ from src.discord_bot.handlers import (
     handle_gen_kit,
     handle_mocap,
     handle_qc,
+    handle_repair,
+    handle_rig_qa,
     handle_search,
     handle_spellcast,
     handle_status,
@@ -492,6 +495,71 @@ def build_discord_bot() -> Any:
             await interaction.followup.send(msg, file=discord.File(stl_path, filename=os.path.basename(stl_path)))
         else:
             await interaction.followup.send(msg)
+
+    @tree.command(name="diagnose", description="Run proactive 3D Asset Doctor diagnosis & repair suggestions")
+    async def cmd_diagnose(interaction: discord.Interaction, asset_id: str) -> None:
+        if not _allowed(interaction):
+            return
+        await interaction.response.defer(thinking=True)
+        res = await asyncio.to_thread(
+            handle_diagnose,
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            asset_id=asset_id,
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        if not res.get("ok"):
+            await interaction.followup.send(f"診斷失敗：{res.get('error')}")
+            return
+        await interaction.followup.send(
+            f"**Asset Doctor: `{asset_id}`**\nHealthy: `{res.get('healthy')}`\nIssues: `{res.get('issues')}`\nActions: `{res.get('recommended_actions')}`"
+        )
+
+    @tree.command(name="repair", description="Run one-click self-healing auto-repair & re-verify Tier-1 QC")
+    async def cmd_repair(interaction: discord.Interaction, asset_id: str) -> None:
+        if not _allowed(interaction):
+            return
+        await interaction.response.defer(thinking=True)
+        res = await asyncio.to_thread(
+            handle_repair,
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            asset_id=asset_id,
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        if not res.get("ok"):
+            await interaction.followup.send(f"自癒修復失敗：{res.get('error')}")
+            return
+        await interaction.followup.send(
+            f"已完成 `{asset_id}` 自癒修復：Tier-1 `{'PASS' if res.get('tier1_passed') else 'FAIL'}`（{res.get('out_glb')}）"
+        )
+
+    @tree.command(name="rig_qa", description="Inspect character skeleton hierarchy & per-clip Motion QA Scorecards")
+    async def cmd_rig_qa(interaction: discord.Interaction, asset_id: str) -> None:
+        if not _allowed(interaction):
+            return
+        await interaction.response.defer(thinking=True)
+        res = await asyncio.to_thread(
+            handle_rig_qa,
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            asset_id=asset_id,
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        if not res.get("ok"):
+            await interaction.followup.send(f"骨架動作品管失敗：{res.get('error')}")
+            return
+        lines = [
+            f"- `{c['clip_name']}` ({c['duration_s']}s, {c['frames']}f): `{c['grade']}` | slide `{c['slide_m']}m` | minZ `{c['min_foot_z_m']}m`"
+            for c in (res.get("clips") or [])[:10]
+        ]
+        await interaction.followup.send(
+            f"**Rig & Motion QA: `{asset_id}`**（{res.get('bone_count', 0)} 骨, Humanoid {res.get('humanoid_coverage_pct', 0)}%）\n"
+            + ("\n".join(lines) or "無動作軌")
+        )
 
     @tree.command(name="gen_kit", description="Expand and run a stage-wise batch 3D theme kit (M-H)")
     async def cmd_gen_kit(

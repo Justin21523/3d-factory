@@ -631,6 +631,116 @@ def handle_export_stl(
     return {"authorized": True, "asset_id": rec.get("asset_id") or asset_id, **res}
 
 
+def handle_diagnose(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    use_llm: bool = False,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Run proactive 3D Asset Doctor diagnosis on an asset directory."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    rec = next((j for j in _scan_jobs(artifacts_root) if j.get("asset_id") == asset_id or j.get("job_id") == asset_id), None)
+    if rec is None:
+        return {"ok": False, "authorized": True, "error": f"asset not found: {asset_id}"}
+    from src.asset_factory.asset_doctor import diagnose_asset
+
+    res = diagnose_asset(rec["base_dir"], use_llm=use_llm)
+    return {"authorized": True, **res}
+
+
+def handle_repair(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Run one-click self-healing auto-repair and re-verify Tier-1 QC."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    rec, src_glb, err = _find_asset_glb(asset_id, artifacts_root)
+    if err or not rec or not src_glb:
+        return {"ok": False, "authorized": True, "error": err}
+    from src.asset_factory.asset_doctor import auto_repair_asset
+    from src.asset_factory.qc_cli import run_qc
+
+    bdir = rec["base_dir"]
+    repaired_glb = os.path.join(bdir, "asset_repaired.glb")
+    rep = auto_repair_asset(src_glb, repaired_glb)
+    qc_rc, qc_rep, _, _ = run_qc(repaired_glb, os.path.join(bdir, "tier1_qc_repaired.json"), profile=rec.get("category") or "prop")
+    return {
+        "authorized": True,
+        "asset_id": rec.get("asset_id") or asset_id,
+        "repair": rep,
+        "tier1_passed": bool(qc_rc == 0 and qc_rep and qc_rep.get("passed")),
+        "tier1_failed_gates": (qc_rep.get("gate_summary") or {}).get("failed_gates") if qc_rep else None,
+        **rep,
+    }
+
+
+def handle_rig_qa(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Inspect skeleton hierarchy and per-clip Motion QA Scorecards."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    rec, src_glb, err = _find_asset_glb(asset_id, artifacts_root)
+    if err or not rec or not src_glb:
+        return {"ok": False, "authorized": True, "error": err}
+    from src.asset_factory.rig_motion_studio import inspect_rig_and_motions
+
+    res = inspect_rig_and_motions(src_glb)
+    return {"authorized": True, "asset_id": rec.get("asset_id") or asset_id, **res}
+
+
+def handle_motion_edit(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    motion_prompt: str = "",
+    clip_name: str = "",
+    speed_scale: float = 1.0,
+    arm_spread_deg: float = 0.0,
+    mirror_lr: bool = False,
+    clean_foot_sliding: bool = True,
+    loop_blend_frames: int = 6,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Iteratively add or edit character motion with before/after QA."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    rec, src_glb, err = _find_asset_glb(asset_id, artifacts_root)
+    if err or not rec or not src_glb:
+        return {"ok": False, "authorized": True, "error": err}
+    from src.asset_factory.rig_motion_studio import edit_or_add_motion
+
+    res = edit_or_add_motion(
+        src_glb,
+        src_glb,
+        asset_id=rec.get("asset_id") or asset_id,
+        motion_prompt=motion_prompt,
+        clip_name=clip_name,
+        speed_scale=speed_scale,
+        arm_spread_deg=arm_spread_deg,
+        mirror_lr=mirror_lr,
+        clean_foot_sliding=clean_foot_sliding,
+        loop_blend_frames=loop_blend_frames,
+    )
+    return {"authorized": True, "asset_id": rec.get("asset_id") or asset_id, **res}
+
+
 def _keyword_route_intent(text: str, has_attachments: bool = False) -> tuple[str, dict[str, Any]]:
     low = text.lower().strip()
     if any(k in low for k in ("搜尋", "search", "find", "找資產", "檢索")):
@@ -653,7 +763,16 @@ def _keyword_route_intent(text: str, has_attachments: bool = False) -> tuple[str
     if any(k in low for k in ("破碎", "destructible", "fracture")):
         aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("destructible", "fracture")), "iron_chest_smoke")
         return "destructible", {"asset_id": aid}
-    if any(k in low for k in ("qc", "品質", "體檢", "拼圖")):
+    if any(k in low for k in ("修復", "自癒", "repair", "heal", "fix")):
+        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("repair", "heal", "fix")), "chibifox_v23")
+        return "repair", {"asset_id": aid}
+    if any(k in low for k in ("診斷", "檢查", "體檢", "diagnose", "doctor")):
+        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("diagnose", "doctor")), "iron_chest_smoke")
+        return "diagnose", {"asset_id": aid}
+    if any(k in low for k in ("骨架", "motion qa", "rig_qa", "滑步")):
+        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("rig", "rig_qa", "motion")), "hero_m12d_upgraded")
+        return "rig_qa", {"asset_id": aid}
+    if any(k in low for k in ("qc", "品質", "拼圖")):
         aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() != "qc"), "iron_chest_smoke")
         return "qc", {"asset_id": aid}
     if any(k in low for k in ("狀態", "status", "gpu", "佇列", "任務")):
@@ -708,7 +827,7 @@ def _llm_route_intent(
         parsed = json.loads(m.group(0))
         intent = str(parsed.get("intent") or "").strip()
         args = parsed.get("args") if isinstance(parsed.get("args"), dict) else {}
-        valid = {"search", "status", "qc", "gen3d", "animate", "variant", "export_stl", "face_vrm", "destructible", "spellcast", "gen_kit"}
+        valid = {"search", "status", "qc", "gen3d", "animate", "variant", "export_stl", "face_vrm", "destructible", "spellcast", "gen_kit", "diagnose", "repair", "rig_qa"}
         if intent in valid:
             return intent, args
     except Exception:
@@ -797,6 +916,18 @@ def handle_chat_message(
     elif intent == "gen_kit":
         res = handle_gen_kit(user_id=user_id, allowed_ids=allowed_ids, theme=str(args.get("theme") or text), dry_run=True, artifacts_root=artifacts_root)
         reply = f"主題包 `{res.get('kit_name')}` 已排程（{res.get('item_count', 0)} 件）。"
+    elif intent == "diagnose":
+        aid = str(args.get("asset_id") or "iron_chest_smoke")
+        res = handle_diagnose(user_id=user_id, allowed_ids=allowed_ids, asset_id=aid, artifacts_root=artifacts_root)
+        reply = f"診斷 `{aid}`：healthy=`{res.get('healthy')}`，建議修復：`{res.get('recommended_actions')}`"
+    elif intent == "repair":
+        aid = str(args.get("asset_id") or "chibifox_v23")
+        res = handle_repair(user_id=user_id, allowed_ids=allowed_ids, asset_id=aid, artifacts_root=artifacts_root)
+        reply = f"自癒修復 `{aid}`：Tier-1=`{res.get('tier1_passed')}`"
+    elif intent == "rig_qa":
+        aid = str(args.get("asset_id") or "hero_m12d_upgraded")
+        res = handle_rig_qa(user_id=user_id, allowed_ids=allowed_ids, asset_id=aid, artifacts_root=artifacts_root)
+        reply = f"骨架 `{aid}`：{res.get('bone_count', 0)} 骨（Humanoid {res.get('humanoid_coverage_pct', 0)}%），動作 {res.get('clip_count', 0)} 軌"
     else:
         res = handle_status(user_id=user_id, allowed_ids=allowed_ids, artifacts_root=artifacts_root)
         reply = f"目前共 {res.get('count', 0)} 筆任務；gpu-lease：`{res.get('gpu_lease')}`"
