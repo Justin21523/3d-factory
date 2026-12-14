@@ -29,8 +29,10 @@ from src.asset_factory.dag_orchestrator import DEFAULT_ARTIFACTS_ROOT, run_asset
 from src.discord_bot.handlers import (
     handle_animate,
     handle_export,
+    handle_face_vrm,
     handle_gen3d,
     handle_gen_kit,
+    handle_mocap,
     handle_qc,
     handle_search,
     handle_spellcast,
@@ -365,6 +367,70 @@ def build_discord_bot() -> Any:
         await interaction.followup.send(
             f"**3D Asset Search**: `{query}`（命中 {len(hits)} 筆）\n" + ("\n".join(lines) or "無符合資產")
         )
+
+    @tree.command(name="export_vrm", description="Inject ARKit 52 blendshapes and export VRM 1.0 + expression sheet (M-A)")
+    async def cmd_export_vrm(interaction: discord.Interaction, asset_id: str) -> None:
+        if not _allowed(interaction):
+            return
+        await interaction.response.defer(thinking=True)
+        res = await asyncio.to_thread(
+            handle_face_vrm,
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            asset_id=asset_id,
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        if not res.get("ok"):
+            await interaction.followup.send(f"VRM 匯出失敗：{res.get('error')}")
+            return
+        vrm_path = res.get("vrm_path", "")
+        sheet_path = res.get("expression_sheet_path", "")
+        vrm_meta = res.get("vrm") or {}
+        inj_meta = res.get("injection") or {}
+        msg = (
+            f"已完成 `{asset_id}` ARKit 52（{inj_meta.get('shape_key_count', 52)} 鍵）與 VRM 1.0 匯出：\n"
+            f"- `.vrm`: `{vrm_path}`（Humanoid 骨骼：`{vrm_meta.get('humanoid_bones_mapped', 0)}`）"
+        )
+        if sheet_path and os.path.isfile(sheet_path):
+            await interaction.followup.send(msg, file=discord.File(sheet_path, filename="expression_sheet.jpg"))
+        else:
+            await interaction.followup.send(msg)
+
+    @tree.command(name="mocap", description="Extract 3D motion from a video clip via GVHMR and merge into NLA (M-B)")
+    async def cmd_mocap(
+        interaction: discord.Interaction,
+        asset_id: str,
+        video: discord.Attachment,
+        clip_name: str = "mocap_clip",
+    ) -> None:
+        if not _allowed(interaction):
+            return
+        await interaction.response.defer(thinking=True)
+        os.makedirs(DISCORD_UPLOAD_DIR, exist_ok=True)
+        ext = os.path.splitext(video.filename or "clip.mp4")[1].lower() or ".mp4"
+        dst = os.path.join(DISCORD_UPLOAD_DIR, f"{uuid.uuid4().hex[:8]}{ext}")
+        await video.save(dst)
+
+        res = await asyncio.to_thread(
+            handle_mocap,
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            asset_id=asset_id,
+            video_path=dst,
+            clip_name=clip_name,
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        if not res.get("ok"):
+            await interaction.followup.send(f"影片動捕失敗：{res.get('error') or res.get('stderr_tail', '')[:400]}")
+            return
+        msg = f"已完成 `{asset_id}` 影片反推 3D 動作 `{clip_name}`：`{res.get('out_glb')}`"
+        mp4 = res.get("preview_mp4") or ""
+        if mp4 and os.path.isfile(mp4):
+            await interaction.followup.send(msg, file=discord.File(mp4, filename="preview.mp4"))
+        else:
+            await interaction.followup.send(msg)
 
     @tree.command(name="gen_kit", description="Expand and run a stage-wise batch 3D theme kit (M-H)")
     async def cmd_gen_kit(

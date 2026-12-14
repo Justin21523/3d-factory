@@ -602,6 +602,76 @@ def create_app() -> FastAPI:
         )
         return JSONResponse(status_code=200 if dry_run else 202, content=res)
 
+    @app.post("/api/jobs/{job_id}/face_vrm")
+    def face_vrm_job(job_id: str) -> dict[str, Any]:
+        rec = None
+        for item in _collect_all_jobs():
+            if item.get("job_id") == job_id or item.get("asset_id") == job_id:
+                rec = item
+                break
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+        base_dir = rec.get("published_dir") or rec.get("staging_dir")
+        if not base_dir or not os.path.isdir(base_dir):
+            raise HTTPException(status_code=400, detail="Job has no artifact directory")
+        src_glb = os.path.join(base_dir, rec.get("original_glb_name") or "asset_master.glb")
+        if not os.path.isfile(src_glb):
+            raise HTTPException(status_code=404, detail=f"Base GLB not found: {src_glb}")
+
+        from src.asset_factory.face_vrm_pipeline import run_face_vrm_pipeline
+
+        res = run_face_vrm_pipeline(src_glb, base_dir, asset_id=rec.get("asset_id") or job_id)
+        return {
+            **res,
+            "arkit52_glb_url": _to_asset_url(res.get("arkit52_glb")),
+            "vrm_url": _to_asset_url(res.get("vrm_path")),
+            "expression_sheet_url": _to_asset_url(res.get("expression_sheet_path")),
+        }
+
+    @app.post("/api/jobs/{job_id}/mocap", status_code=202)
+    async def mocap_job(
+        job_id: str,
+        clip_name: str = Form("mocap_clip"),
+        dry_run: bool = Form(False),
+        video: UploadFile | None = File(default=None),
+    ) -> JSONResponse:
+        rec = None
+        for item in _collect_all_jobs():
+            if item.get("job_id") == job_id or item.get("asset_id") == job_id:
+                rec = item
+                break
+        if rec is None:
+            raise HTTPException(status_code=404, detail=f"Job not found: {job_id}")
+        base_dir = rec.get("published_dir") or rec.get("staging_dir")
+        if not base_dir or not os.path.isdir(base_dir):
+            raise HTTPException(status_code=400, detail="Job has no artifact directory")
+        src_glb = os.path.join(base_dir, rec.get("original_glb_name") or "asset_master.glb")
+        if not os.path.isfile(src_glb):
+            raise HTTPException(status_code=404, detail=f"Base GLB not found: {src_glb}")
+        if video is None or not video.filename:
+            raise HTTPException(status_code=400, detail="video file is required")
+
+        ext = os.path.splitext(video.filename)[1].lower() or ".mp4"
+        if ext not in (".mp4", ".mov", ".webm", ".mkv", ".avi"):
+            raise HTTPException(status_code=400, detail=f"Unsupported video extension: {ext}")
+        mocap_up_dir = os.path.join(UPLOADS_DIR, "mocap")
+        os.makedirs(mocap_up_dir, exist_ok=True)
+        dst_video = os.path.join(mocap_up_dir, f"{_safe_slug(rec.get('asset_id') or job_id)}_{uuid.uuid4().hex[:6]}{ext}")
+        with open(dst_video, "wb") as f:
+            f.write(await video.read())
+
+        from src.asset_factory.generators.video_mocap_adapter import extract_video_mocap
+
+        res = extract_video_mocap(
+            asset_id=rec.get("asset_id") or job_id,
+            char_glb=src_glb,
+            video_path=dst_video,
+            out_glb=src_glb,
+            clip_name=clip_name,
+            dry_run=bool(dry_run),
+        )
+        return JSONResponse(status_code=200 if dry_run else 202, content=res)
+
     @app.post("/api/jobs/{job_id}/export")
     def export_job(job_id: str, req: ExportRequest) -> dict[str, Any]:
         rec = None

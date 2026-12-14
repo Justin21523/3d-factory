@@ -37,7 +37,7 @@ asyncio.run(main())
         return {"ok": False, "rc": proc.returncode, "stderr": proc.stderr[-1000:]}
     data = json.loads(proc.stdout.strip().splitlines()[-1])
     total = len(data["create_tools"]) + len(data["game_tools"])
-    return {"ok": total == 11, "total_tools": total, **data}
+    return {"ok": total == 15, "total_tools": total, **data}
 
 
 def _check_direct_tool_calls() -> dict[str, Any]:

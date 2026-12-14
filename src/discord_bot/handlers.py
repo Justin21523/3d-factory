@@ -453,6 +453,74 @@ def handle_search(
     return {"ok": True, "authorized": True, **res}
 
 
+def handle_face_vrm(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Inject ARKit 52 blendshapes, export VRM 1.0, and render expression sheet (Module M-A)."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    rec = next((j for j in _scan_jobs(artifacts_root) if j.get("asset_id") == asset_id or j.get("job_id") == asset_id), None)
+    if rec is None:
+        return {"ok": False, "authorized": True, "error": f"asset not found: {asset_id}"}
+    bdir = rec.get("base_dir", "")
+    src_glb = next(
+        (os.path.join(bdir, n) for n in ("asset_master.glb", "asset_rigged_hardened.glb", "asset_rigged.glb") if os.path.isfile(os.path.join(bdir, n))),
+        None,
+    )
+    if not src_glb:
+        return {"ok": False, "authorized": True, "error": f"no GLB found for asset: {asset_id}"}
+
+    from src.asset_factory.face_vrm_pipeline import run_face_vrm_pipeline
+
+    res = run_face_vrm_pipeline(src_glb, bdir, asset_id=rec.get("asset_id") or asset_id)
+    return {"authorized": True, "asset_id": rec.get("asset_id") or asset_id, **res}
+
+
+def handle_mocap(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    video_path: str,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    clip_name: str = "mocap_clip",
+    dry_run: bool = False,
+    fallback_motion_glb: str | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Extract 3D motion from video via GVHMR and merge into character NLA tracks (Module M-B)."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    rec = next((j for j in _scan_jobs(artifacts_root) if j.get("asset_id") == asset_id or j.get("job_id") == asset_id), None)
+    if rec is None:
+        return {"ok": False, "authorized": True, "error": f"asset not found: {asset_id}"}
+    bdir = rec.get("base_dir", "")
+    src_glb = next(
+        (os.path.join(bdir, n) for n in ("asset_master.glb", "asset_rigged_hardened.glb", "asset_rigged.glb") if os.path.isfile(os.path.join(bdir, n))),
+        None,
+    )
+    if not src_glb:
+        return {"ok": False, "authorized": True, "error": f"no GLB found for asset: {asset_id}"}
+
+    from src.asset_factory.generators.video_mocap_adapter import extract_video_mocap
+
+    res = extract_video_mocap(
+        asset_id=rec.get("asset_id") or asset_id,
+        char_glb=src_glb,
+        video_path=video_path,
+        out_glb=src_glb,
+        clip_name=clip_name,
+        dry_run=dry_run,
+        fallback_motion_glb=fallback_motion_glb,
+    )
+    return {"authorized": True, "asset_id": rec.get("asset_id") or asset_id, **res}
+
+
 def handle_gen_kit(
     *,
     user_id: int | str,

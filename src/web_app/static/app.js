@@ -86,6 +86,9 @@ const animScrub = document.getElementById("animScrub");
 const animTimeLabel = document.getElementById("animTimeLabel");
 const addMotionInput = document.getElementById("addMotionInput");
 const addMotionBtn = document.getElementById("addMotionBtn");
+const mocapVideoInput = document.getElementById("mocapVideoInput");
+const mocapBtn = document.getElementById("mocapBtn");
+const faceVrmBtn = document.getElementById("faceVrmBtn");
 
 // Nullable WebGL handles (initialized safely inside try/catch below)
 let scene = null;
@@ -843,6 +846,69 @@ if (addMotionBtn && addMotionInput) {
       viewerHint.textContent = `追加動作失敗：${err.message}`;
     } finally {
       addMotionBtn.disabled = false;
+    }
+  });
+}
+if (faceVrmBtn) {
+  faceVrmBtn.addEventListener("click", async () => {
+    if (!selectedJobId) return;
+    faceVrmBtn.disabled = true;
+    viewerHint.textContent = "正在注入 ARKit 52 表情並匯出 VRM 1.0…";
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/face_vrm`, { method: "POST" });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+      viewerHint.textContent = `已完成 ARKit 52（${data.injection?.shape_key_count ?? 52} 鍵）與 VRM 1.0 匯出！`;
+      if (data.vrm_url) {
+        const a = document.createElement("a");
+        a.className = "btn small";
+        a.href = data.vrm_url;
+        a.download = `${selectedJobId}.vrm`;
+        a.textContent = "Download VRM";
+        variantBar.appendChild(a);
+      }
+      if (data.expression_sheet_url) {
+        const img = document.createElement("img");
+        img.src = data.expression_sheet_url;
+        img.alt = "ARKit 52 Expression Sheet";
+        img.style.marginTop = "10px";
+        qcSheetWrap.appendChild(img);
+      }
+    } catch (err) {
+      viewerHint.textContent = `VRM 匯出失敗：${err.message}`;
+    } finally {
+      faceVrmBtn.disabled = false;
+    }
+  });
+}
+if (mocapBtn && mocapVideoInput) {
+  mocapBtn.addEventListener("click", () => {
+    if (selectedJobId) mocapVideoInput.click();
+  });
+  mocapVideoInput.addEventListener("change", async () => {
+    const file = mocapVideoInput.files?.[0];
+    if (!file || !selectedJobId) return;
+    mocapBtn.disabled = true;
+    viewerHint.textContent = `正在上傳影片反推 3D 動作：${file.name}…`;
+    try {
+      const fd = new FormData();
+      fd.append("video", file);
+      fd.append("clip_name", file.name.replace(/\.[^.]+$/, "") || "mocap_clip");
+      const r = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/mocap`, { method: "POST", body: fd });
+      const data = await r.json();
+      if (!r.ok || data.ok === false) throw new Error(data.error || data.detail || `HTTP ${r.status}`);
+      viewerHint.textContent = `已完成影片動捕並合併至 NLA：${data.clip_name}`;
+      await refreshJobs();
+      if (loadedUrl) {
+        const prev = loadedUrl;
+        loadedUrl = "";
+        loadGlb(prev, activeAssetLabel?.textContent || "model");
+      }
+    } catch (err) {
+      viewerHint.textContent = `影片動捕失敗：${err.message}`;
+    } finally {
+      mocapBtn.disabled = false;
+      mocapVideoInput.value = "";
     }
   });
 }

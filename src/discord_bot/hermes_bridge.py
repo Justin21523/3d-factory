@@ -23,7 +23,9 @@ if REPO_ROOT not in sys.path:
 from src.asset_factory.dag_orchestrator import DEFAULT_ARTIFACTS_ROOT
 from src.discord_bot.handlers import (
     handle_export,
+    handle_face_vrm,
     handle_gen3d,
+    handle_mocap,
     handle_qc,
     handle_status,
 )
@@ -55,6 +57,15 @@ def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
     p_exp.add_argument("--asset-id", required=True)
     p_exp.add_argument("--engine", required=True, choices=["godot", "unity", "threejs"])
     p_exp.add_argument("--dest-root", default=None)
+
+    p_vrm = sub.add_parser("face-vrm", help="Inject ARKit 52 blendshapes, export VRM 1.0 & expression sheet")
+    p_vrm.add_argument("--asset-id", required=True)
+
+    p_mocap = sub.add_parser("mocap", help="Extract 3D motion from video via GVHMR and merge into NLA")
+    p_mocap.add_argument("--asset-id", required=True)
+    p_mocap.add_argument("--video", required=True)
+    p_mocap.add_argument("--clip-name", default="mocap_clip")
+    p_mocap.add_argument("--dry-run", action="store_true")
 
     args = ap.parse_args(argv)
     root = args.artifacts_root
@@ -108,6 +119,27 @@ def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
             engine=args.engine,
             artifacts_root=root,
             dest_root=args.dest_root,
+        )
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "face-vrm":
+        res = handle_face_vrm(
+            user_id=_LOCAL_HERMES_UID,
+            allowed_ids=_LOCAL_HERMES_WL,
+            asset_id=args.asset_id,
+            artifacts_root=root,
+        )
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "mocap":
+        res = handle_mocap(
+            user_id=_LOCAL_HERMES_UID,
+            allowed_ids=_LOCAL_HERMES_WL,
+            asset_id=args.asset_id,
+            video_path=args.video,
+            clip_name=args.clip_name,
+            dry_run=bool(args.dry_run),
+            artifacts_root=root,
         )
         return (0 if res.get("ok") else 1), res
 

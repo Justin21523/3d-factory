@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-13（P3-1 Spoke B v2.1：3D 資產多模態 RAG＋階段式批次主題包產線結案）  
-- **目前階段**：**Spoke B v2.1（P3-1 完成；全專案 100 項測試：99 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-14（P3-2 Spoke B v2.2：4 視角接線＋M-A ARKit 52／VRM 1.0＋M-B 影片動捕＋四端全互通）  
+- **目前階段**：**Spoke B v2.2（P3-2 完成；全專案 109 項測試：108 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -110,7 +110,13 @@
   - **M-F（`src/asset_factory/asset_rag.py`）**：本地嵌入式 **LanceDB**（`artifacts/rag_store/assets_3d.lance`，透過既有 `rag/venv` 唯讀呼叫 `lancedb 0.42.1`，零全域改動、離線零外網），已入庫全部 **6 組真實已發佈資產**。實測 `search_3d_assets("treasure chest", max_tris=5000)` 精準命中 `iron_chest_smoke`（排除百萬面 `iron_chest_partcrafter`）、`rigged_only=True` 精準排序 **`hero_m12d_upgraded`** 第 1 名（`score: 0.913`, `reuse_recommended: true`）。已接線進 `dag_orchestrator.py`（發佈自動入庫）與 `create_server.py`（新增 `search_3d_assets` MCP 工具）。
   - **M-H（`src/asset_factory/kit_generator.py`）**：Stage-wise Batching 階段式批次主題包調度（嚴守 `MAX_CONCURRENT_HEAVY_STAGES = 2`），支援離線藍圖展開或 `:8082` `llm-local/iq3s` 主題展開；已接線至 Web App（`POST /api/kits`＋`Generate Theme Kit` 折疊區）、Discord Bot（`/gen_kit`，`.venv-bot` `BOT_BUILD_OK Client`）與 `create_server.py`（`submit_theme_kit` MCP 工具）。
   - **總測試**：新增 `tests/test_asset_rag_and_kit_batch.py`（3/3 通過，2.14s），全專案 **100 項測試（99 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
-- **下一步**：持續擴充 v2.1/v2.2 功能，或銜接下一順位共用底座 **`M18｜agent-autonomy-lab`**。
+- **P3-2（2026-12-14，Spoke B v2.2：角色表演完全體＋四端全互通）**：
+  - **4 視角參考圖對齊與彈性分類**：`manifest.py` 新增 11 種彈性分類預設（含 `character`、`npc`、`creature`、`environment`、`weapon`、`custom` 等）與 `resolve_category_and_type()`；`dispatcher.py` 新增 `align_multiview_images()` 對齊 `pixal3d_mv` 所需之 `(front, left, back)` 順序並透過 `compose_multiview_sheet()` 生成 2×2 設定板，於 `dag_orchestrator.py` 寫入 `asset_manifest.json` 與 `job_state.json`。
+  - **M-A（`src/asset_factory/face_vrm_pipeline.py`）**：純 Blender 4.5.17 無頭實作 52 組標準 ARKit 表情注入（保留 52 骨 LBS 權重與 UV，含 `export_tangents=True`）、VRM 1.0 匯出（`VRMC_vrm` + `VRMC_springBone` + 22 Humanoid 骨骼映射）與純 iGPU/Workbench 九宮格 `expression_sheet.jpg`。實測真實角色 `hero_m12d_upgraded` 產出 52 鍵＋15.8 MB `.vrm`＋`1152×1152` 表情拼圖，並通過 Tier-1 九道硬門禁（`G7: PASS`, `G9: PASS`）。
+  - **M-B（`src/asset_factory/generators/video_mocap_adapter.py`）**：完成 `/mnt/c/ai_models/motion/gvhmr/` 唯讀盤點（`weights_ready: true`、`gvhmr_siga24_release.ckpt` / `hmr2` / `vitpose` / `yolo` 齊全；獨立 venv 尚未建置，已提供 `probe_gvhmr_environment()` 偵測與離線動捕回退介面），強制走 `gpu-lease --class BATCH --tag 3d-factory:<id>:mocap`，並自動銜接 `motion_retarget.py` 除滑步＋NLA 合併＋重錄 `preview.mp4`。
+  - **四端全互通**：同步暴露於 Web App（`POST /api/jobs/{id}/face_vrm`、`POST /api/jobs/{id}/mocap`、`GET /api/rag/search`、4-View 上傳格、`Export VRM` / `Video Mocap` 按鈕）、Discord Bot（`/export_vrm`、`/mocap`、`/search`、4-View `/gen3d`，`.venv-bot` 實測 `BOT_BUILD_OK Client`）、FastMCP（`create_server.py` 擴充至 9 工具，`verify_tool_call_surfaces.py` 15 工具 `all_ok: true`）與 Hermes CLI（`hermes_bridge.py` 新增 `face-vrm` / `mocap`）。
+  - **總測試**：新增 `tests/test_web_app_and_bot_parity.py`（5/5）與 `tests/test_face_vrm_and_video_mocap.py`（4/4），全專案 **109 項測試（108 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **下一步**：銜接下一順位共用底座 **`M18｜agent-autonomy-lab`**。
 
 ## Unity 驗收（2026-12-13）
 

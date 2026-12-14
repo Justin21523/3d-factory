@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>3D Factory Local Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261214v5" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261214v6" />
   <script type="importmap">
   {
     "imports": {
@@ -308,6 +308,9 @@
           <span id="animTimeLabel" style="color:var(--muted);min-width:68px;text-align:right;">0.00 / 0.00s</span>
           <input type="text" id="addMotionInput" placeholder="motion prompt (e.g. jump)" style="width:140px;padding:2px 6px;font-size:11px;" />
           <button type="button" class="btn small" id="addMotionBtn">Add Motion</button>
+          <input type="file" id="mocapVideoInput" accept=".mp4,.mov,.webm,.mkv" style="display:none;" />
+          <button type="button" class="btn small" id="mocapBtn" title="Upload video for 3D motion capture (M-B)">Video Mocap</button>
+          <button type="button" class="btn small" id="faceVrmBtn" title="Inject ARKit 52 & Export VRM 1.0 (M-A)">Export VRM</button>
         </div>
 
         <div class="viewer-footer">
@@ -356,6 +359,6 @@
     </section>
   </main>
 
-  <script type="module" src="/static/app.js?v=20261214v5"></script>
+  <script type="module" src="/static/app.js?v=20261214v6"></script>
 </body>
 </html>

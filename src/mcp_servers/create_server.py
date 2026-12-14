@@ -198,6 +198,43 @@ def submit_theme_kit(
     return run_theme_kit_batch(km, dry_run=dry_run, mock_vlm=mock_vlm, artifacts_root=artifacts_root)
 
 
+def build_character_vrm(
+    input_path: str,
+    out_dir: str,
+    asset_id: str = "",
+    author: str = "3D Factory",
+) -> dict[str, Any]:
+    """Inject ARKit 52 facial blendshapes, export VRM 1.0 (.vrm), and render expression sheet (Module M-A)."""
+    from src.asset_factory.face_vrm_pipeline import run_face_vrm_pipeline
+
+    return run_face_vrm_pipeline(input_glb=input_path, out_dir=out_dir, asset_id=asset_id, author=author)
+
+
+def extract_video_mocap(
+    asset_id: str,
+    char_glb: str,
+    video_path: str,
+    out_glb: str,
+    clip_name: str = "mocap_clip",
+    clean_foot_sliding: bool = True,
+    dry_run: bool = False,
+    fallback_motion_glb: str | None = None,
+) -> dict[str, Any]:
+    """Extract 3D motion from video via GVHMR (gpu-lease) and pack into character NLA tracks (Module M-B)."""
+    from src.asset_factory.generators.video_mocap_adapter import extract_video_mocap as _extract_mocap
+
+    return _extract_mocap(
+        asset_id=asset_id,
+        char_glb=char_glb,
+        video_path=video_path,
+        out_glb=out_glb,
+        clip_name=clip_name,
+        clean_foot_sliding=clean_foot_sliding,
+        dry_run=dry_run,
+        fallback_motion_glb=fallback_motion_glb,
+    )
+
+
 TOOL_REGISTRY: dict[str, Any] = {
     "submit_asset_job": submit_asset_job,
     "get_asset_job_status": get_asset_job_status,
@@ -206,6 +243,8 @@ TOOL_REGISTRY: dict[str, Any] = {
     "export_engine_variants": export_engine_variants,
     "search_3d_assets": search_3d_assets,
     "submit_theme_kit": submit_theme_kit,
+    "build_character_vrm": build_character_vrm,
+    "extract_video_mocap": extract_video_mocap,
 }
 
 

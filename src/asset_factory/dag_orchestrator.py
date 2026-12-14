@@ -30,7 +30,9 @@ from typing import Any
 
 from .blender_exporter import export_master_glb
 from .generators.dispatcher import (
+    align_multiview_images,
     build_m12d_hero_command,
+    compose_multiview_sheet,
     dispatch_generation,
     infer_input_mode,
     resolve_route,
@@ -277,6 +279,9 @@ def submit_asset_job(
     staging_dir = os.path.join(os.path.abspath(artifacts_root), "staging", job_id)
     os.makedirs(staging_dir, exist_ok=True)
 
+    _ordered_mv, ref_view_map = align_multiview_images(reference_images or [])
+    extra_prov = {"reference_views": list(ref_view_map.keys())} if ref_view_map else None
+
     manifest = create_manifest(
         asset_id=asset_id,
         category=category,
@@ -284,7 +289,10 @@ def submit_asset_job(
         components=components,
         licenses=licenses,
         prompt=prompt,
+        extra_provenance=extra_prov,
     )
+    if ref_view_map:
+        manifest["reference_views"] = ref_view_map
     manifest_path = save_manifest(manifest, os.path.join(staging_dir, "asset_manifest.json"))
 
     state: dict[str, Any] = {
@@ -360,11 +368,17 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
                 m12d_out = os.path.join(staging_dir, "m12d_out")
                 os.makedirs(m12d_out, exist_ok=True)
                 refs = opts.get("reference_images") or []
+                ordered_mv, view_map = align_multiview_images(refs)
+                hero_ref = view_map.get("front") or (ordered_mv[0] if ordered_mv else None)
+                if len(view_map) >= 2:
+                    sheet = compose_multiview_sheet(view_map, os.path.join(staging_dir, "multiview_sheet.png"))
+                    if sheet:
+                        state["multiview_sheet"] = sheet
                 m12d_spec = build_m12d_hero_command(
                     asset_id=state["asset_id"],
                     prompt=opts.get("prompt", ""),
                     out_root=m12d_out,
-                    image=refs[0] if refs else None,
+                    image=hero_ref,
                     profile=state["profile"],
                     mesh_engine=opts.get("mesh_engine") or "trellis32",
                     motions=opts.get("motion_prompts") or None,

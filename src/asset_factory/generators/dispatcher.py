@@ -75,6 +75,61 @@ def _sanitize_tag(value: str) -> str:
     return clean[:48] or "asset"
 
 
+def align_multiview_images(refs: list[str]) -> tuple[list[str], dict[str, str]]:
+    """Map uploaded reference images to named views and return [front, left, back] order for pixal3d_mv."""
+    clean = [os.path.abspath(p) for p in refs if p]
+    view_map: dict[str, str] = {}
+    unlabeled: list[str] = []
+    for p in clean:
+        stem = os.path.splitext(os.path.basename(p))[0].lower()
+        matched = False
+        for vk in ("front", "left", "back", "right"):
+            if re.search(rf"(^|_|-){vk}($|_|-)", stem) or stem == vk:
+                if vk not in view_map:
+                    view_map[vk] = p
+                    matched = True
+                    break
+        if not matched:
+            unlabeled.append(p)
+
+    for vk in ("front", "left", "back", "right"):
+        if vk not in view_map and unlabeled:
+            view_map[vk] = unlabeled.pop(0)
+
+    front = view_map.get("front") or (clean[0] if clean else "")
+    left = view_map.get("left") or view_map.get("right") or front
+    back = view_map.get("back") or front
+    ordered_mv = [p for p in (front, left, back) if p]
+    return ordered_mv, view_map
+
+
+def compose_multiview_sheet(view_map: dict[str, str], out_path: str) -> str | None:
+    """Compose a 2x2 orthographic reference sheet (front/back/left/right) when >= 2 views exist."""
+    if len(view_map) < 2:
+        return None
+    try:
+        from PIL import Image, ImageDraw
+    except ImportError:
+        return None
+    tile = 512
+    canvas = Image.new("RGB", (tile * 2, tile * 2), (235, 235, 238))
+    draw = ImageDraw.Draw(canvas)
+    slots = [("front", 0, 0), ("back", tile, 0), ("left", 0, tile), ("right", tile, tile)]
+    for label, ox, oy in slots:
+        src = view_map.get(label)
+        if src and os.path.isfile(src):
+            with Image.open(src) as im:
+                rgb = im.convert("RGB")
+                rgb.thumbnail((tile - 16, tile - 28))
+                px = ox + (tile - rgb.width) // 2
+                py = oy + 20 + (tile - 24 - rgb.height) // 2
+                canvas.paste(rgb, (px, py))
+        draw.text((ox + 8, oy + 4), label.upper(), fill=(30, 30, 40))
+    os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    canvas.save(out_path, format="PNG")
+    return os.path.abspath(out_path)
+
+
 def infer_input_mode(
     prompt: str = "",
     reference_images: list[str] | None = None,
@@ -515,8 +570,11 @@ def _run_comfy_worker(args: argparse.Namespace) -> int:
     elif args.mode == "multiview_to_3d":
         if len(args.ref_image) < 2:
             raise RuntimeError("multiview_to_3d requires >= 2 --ref-image paths")
+        ordered_mv, view_map = align_multiview_images(args.ref_image)
+        if len(view_map) >= 2:
+            compose_multiview_sheet(view_map, os.path.join(args.work_dir, "multiview_sheet.png"))
         mv_rgbas = []
-        for idx, ref in enumerate(args.ref_image[:3]):
+        for idx, ref in enumerate(ordered_mv[:3]):
             src_name = f"{args.tag}_mvsrc_{idx}.png"
             shutil.copy2(ref, os.path.join(ns.C_IN, src_name))
             outs = ns.comfy_run(ns.wf_bg_only(src_name, f"{prefix}_mv{idx}"), f"{args.tag}_mvbg_{idx}", timeout=300)
