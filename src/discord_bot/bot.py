@@ -89,6 +89,53 @@ def build_discord_bot() -> Any:
     def _allowed(interaction: discord.Interaction) -> bool:
         return is_authorized(interaction.user.id, is_bot=bool(interaction.user.bot), allowed_ids=allowed_ids)
 
+    class RepairActionView(discord.ui.View):
+        def __init__(self, asset_id: str) -> None:
+            super().__init__(timeout=None)
+            btn_repair = discord.ui.Button(
+                label="One-Click Auto Repair",
+                style=discord.ButtonStyle.primary,
+                custom_id=f"doc:repair:{asset_id}"[:100],
+            )
+            btn_rig = discord.ui.Button(
+                label="Rig & Motion QA",
+                style=discord.ButtonStyle.secondary,
+                custom_id=f"doc:rig_qa:{asset_id}"[:100],
+            )
+
+            async def _on_repair(inter: discord.Interaction) -> None:
+                if not _allowed(inter):
+                    return
+                await inter.response.defer(thinking=True)
+                r = await asyncio.to_thread(
+                    handle_repair,
+                    user_id=inter.user.id,
+                    is_bot=bool(inter.user.bot),
+                    allowed_ids=allowed_ids,
+                    asset_id=asset_id,
+                    artifacts_root=ARTIFACTS_ROOT,
+                )
+                await inter.followup.send(f"Auto-Repair `{asset_id}`: `tier1_passed={r.get('tier1_passed')}`")
+
+            async def _on_rig_qa(inter: discord.Interaction) -> None:
+                if not _allowed(inter):
+                    return
+                await inter.response.defer(thinking=True)
+                r = await asyncio.to_thread(
+                    handle_rig_qa,
+                    user_id=inter.user.id,
+                    is_bot=bool(inter.user.bot),
+                    allowed_ids=allowed_ids,
+                    asset_id=asset_id,
+                    artifacts_root=ARTIFACTS_ROOT,
+                )
+                await inter.followup.send(f"Rig QA `{asset_id}`: `bones={r.get('bone_count')}`, `clips={r.get('clip_count')}`")
+
+            btn_repair.callback = _on_repair
+            btn_rig.callback = _on_rig_qa
+            self.add_item(btn_repair)
+            self.add_item(btn_rig)
+
     @tree.command(name="gen3d", description="Generate a 3D asset via Spoke B DAG pipeline")
     @app_commands.describe(
         prompt="Text prompt describing the 3D asset",
@@ -513,7 +560,8 @@ def build_discord_bot() -> Any:
             await interaction.followup.send(f"診斷失敗：{res.get('error')}")
             return
         await interaction.followup.send(
-            f"**Asset Doctor: `{asset_id}`**\nHealthy: `{res.get('healthy')}`\nIssues: `{res.get('issues')}`\nActions: `{res.get('recommended_actions')}`"
+            f"**Asset Doctor: `{asset_id}`**\nHealthy: `{res.get('healthy')}`\nIssues: `{res.get('issues')}`\nActions: `{res.get('recommended_actions')}`",
+            view=RepairActionView(asset_id),
         )
 
     @tree.command(name="repair", description="Run one-click self-healing auto-repair & re-verify Tier-1 QC")
@@ -620,7 +668,11 @@ def build_discord_bot() -> Any:
             artifacts_root=ARTIFACTS_ROOT,
         )
         files = [discord.File(p, filename=os.path.basename(p)) for p in (res.get("attachments") or []) if os.path.isfile(p)]
-        await message.reply(res.get("reply") or "已處理。", files=files[:4])
+        view = RepairActionView(res.get("asset_id") or "hero_m12d_upgraded") if res.get("intent") == "diagnose" else None
+        if view is not None:
+            await message.reply(res.get("reply") or "已處理。", files=files[:4], view=view)
+        else:
+            await message.reply(res.get("reply") or "已處理。", files=files[:4])
 
     @client.event
     async def on_ready() -> None:

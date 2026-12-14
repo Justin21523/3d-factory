@@ -368,13 +368,24 @@ TOOL_REGISTRY: dict[str, Any] = {
 }
 
 
+READONLY_TOOLS = frozenset({
+    "get_asset_job_status",
+    "search_3d_assets",
+    "diagnose_asset",
+    "inspect_rig_and_motions",
+})
+
+
 def build_fastmcp_server(name: str = "3d-factory-create") -> Any:
-    """Build a FastMCP 4.x server instance with all 5 /mcp/create tools registered."""
+    """Build a FastMCP 4.x server instance with all /mcp/create tools and readOnlyHint annotations."""
     from fastmcp import FastMCP  # type: ignore
 
     mcp = FastMCP(name)
-    for fn in TOOL_REGISTRY.values():
-        mcp.tool()(fn)
+    for tname, fn in TOOL_REGISTRY.items():
+        if tname in READONLY_TOOLS:
+            mcp.tool(annotations={"readOnlyHint": True, "destructiveHint": False, "idempotentHint": True})(fn)
+        else:
+            mcp.tool()(fn)
     return mcp
 
 

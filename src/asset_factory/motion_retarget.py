@@ -330,11 +330,17 @@ def _clean_foot_sliding_action(
         for a, b in intervals:
             ax = pts[a].x
             ay = pts[a].y
+            span = b - a + 1
             for i in range(a, b + 1):
                 dx = pts[i].x - ax
                 dy = pts[i].y - ay
                 before_slide_total += (dx * dx + dy * dy) ** 0.5
-                anchor_targets[(fn, f_start + i)] = Vector((ax, ay, max(0.0, float(pts[i].z))))
+                # 3-frame ease-in/out blend weight on stance entry & exit
+                d_edge = min(i - a, b - i)
+                w = 1.0 if span < 5 or d_edge >= 2 else (0.35 if d_edge == 0 else 0.7)
+                tx = pts[i].x + w * (ax - pts[i].x)
+                ty = pts[i].y + w * (ay - pts[i].y)
+                anchor_targets[(fn, f_start + i)] = Vector((tx, ty, max(0.0, float(pts[i].z))))
 
     # Pass 2: clamp Hips Z against floor penetration and compensate stance foot XY via Foot/Hips/2-bone IK
     hips = arm_obj.pose.bones.get("Hips")

@@ -263,6 +263,7 @@ def step_capture_webapp_e2e_and_10shots() -> dict[str, Any]:
             time.sleep(0.2)
 
     shots: dict[str, str] = {}
+    anim_time_advanced: str | None = None
     errors: list[str] = []
     video_tmp_dir = tempfile.mkdtemp(prefix="wa_e2e_vid_")
     e2e_mp4 = os.path.join(MEDIA_DIR, "webapp_e2e_walkthrough.mp4")
@@ -273,66 +274,140 @@ def step_capture_webapp_e2e_and_10shots() -> dict[str, Any]:
         shots[key] = f"media/{fname}"
 
     try:
+        from PIL import Image, ImageDraw
+        ref_imgs = []
+        for idx_r, (lbl, col) in enumerate([("FRONT", (80, 140, 220)), ("BACK", (120, 100, 200)), ("LEFT", (80, 180, 140)), ("RIGHT", (210, 140, 80))]):
+            rp = os.path.join(video_tmp_dir, f"ref_{lbl.lower()}.png")
+            im = Image.new("RGB", (256, 256), col)
+            ImageDraw.Draw(im).text((90, 120), lbl, fill=(255, 255, 255))
+            im.save(rp)
+            ref_imgs.append(rp)
+
         with sync_playwright() as p:
             browser = p.chromium.launch(headless=True, args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-webgl"])
             context = browser.new_context(viewport={"width": 1280, "height": 720})
             page = context.new_page()
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto("http://127.0.0.1:8792/", wait_until="networkidle", timeout=30000)
-            page.wait_for_timeout(1400)
-            _snap(page, "01_home_loaded", "wa_01_home_loaded.png")
+            page.wait_for_timeout(1500)
 
-            # 02: 4-View Upload + Open Category
+            # 01: Real 4-view upload via set_input_files + Open Category character -> custom
+            page.set_input_files("#refFront", ref_imgs[0])
+            page.set_input_files("#refBack", ref_imgs[1])
+            page.set_input_files("#refLeft", ref_imgs[2])
+            page.set_input_files("#refRight", ref_imgs[3])
+            page.select_option("#categorySelect", "character")
+            page.wait_for_timeout(250)
             page.select_option("#categorySelect", "custom")
             page.fill("#customTypeInput", "chibi_fox_hero")
-            page.wait_for_timeout(500)
-            _snap(page, "02_4view_open_cat", "wa_02_4view_open_cat.png")
+            page.wait_for_timeout(600)
+            _snap(page, "01_4view_uploaded", "wa_01_4view_uploaded.png")
 
-            # 03: ZH RAG Search ("寶箱")
+            # 02: ZH RAG Search ("寶箱") -> #1 hit iron_chest_smoke & click load
             page.locator("summary", has_text="Search 3D Assets (RAG)").click()
             page.fill("#ragQueryInput", "寶箱")
             page.click("#ragSearchBtn")
-            page.wait_for_timeout(800)
-            _snap(page, "03_rag_search_zh", "wa_03_rag_search_zh.png")
+            page.wait_for_selector("#ragResults button", timeout=10000)
+            page.wait_for_timeout(400)
+            page.locator("#ragResults button").first.click()
+            page.wait_for_timeout(1200)
+            _snap(page, "02_rag_search_zh_load", "wa_02_rag_search_zh_load.png")
 
-            # 04: 3D Preview + Gizmo W Move
-            page.click('button.tab[data-tab="preview"]')
-            page.keyboard.press("w")
+            # 03: Load hero_m12d_upgraded, W Move Gizmo + Wireframe + Bounds
+            hero_card = page.locator('#jobList .job-card[data-job-id*="hero_m12d"]').first
+            assert hero_card.count() > 0, "hero_m12d_upgraded card not found in #jobList"
+            hero_card.locator(".job-title, strong").first.click()
+            page.wait_for_selector("#animBar", state="visible", timeout=25000)
             page.wait_for_timeout(600)
-            _snap(page, "04_preview_gizmo_anim", "wa_04_preview_gizmo_anim.png")
+            page.keyboard.press("w")
+            page.keyboard.press("z")
+            bounds_btn = page.locator("button", has_text="Bounds")
+            if bounds_btn.count() > 0:
+                bounds_btn.first.click()
+            page.wait_for_timeout(600)
+            _snap(page, "03_3d_gizmo_wireframe", "wa_03_3d_gizmo_wireframe.png")
 
-            # 05: 6-View QC Sheet
-            page.click('button.tab[data-tab="qc"]')
-            page.wait_for_timeout(700)
-            _snap(page, "05_qc_sheet", "wa_05_qc_sheet.png")
+            # 04: NLA Animation 1.5x + Play (verify time advances)
+            page.keyboard.press("z")  # restore solid shading
+            if page.locator("#animSpeedSelect").is_visible():
+                page.select_option("#animSpeedSelect", "1.5")
+            if page.locator("#animPlayBtn").is_visible():
+                t_before = page.locator("#animTimeLabel").inner_text()
+                page.click("#animPlayBtn")
+                page.wait_for_timeout(900)
+                t_after = page.locator("#animTimeLabel").inner_text()
+                anim_time_advanced = f"{t_before} -> {t_after}"
+            _snap(page, "04_nla_anim_playing", "wa_04_nla_anim_playing.png")
+            if page.locator("#animPlayBtn").is_visible() and "Pause" in page.locator("#animPlayBtn").inner_text():
+                page.click("#animPlayBtn")
 
-            # 06: AI Doctor & Rig Studio tab + Diagnose
+            # 05: AI Doctor -> Run Diagnosis & One-Click Auto Repair
             page.click('button.tab[data-tab="doctor"]')
-            page.wait_for_timeout(1600)
-            _snap(page, "06_ai_doctor_diagnose", "wa_06_ai_doctor_diagnose.png")
-
-            # 07: Rig QA / Motion Edit controls inside AI Doctor
-            page.evaluate("window.scrollTo(0, 260)")
+            page.click("#doctorDiagnoseBtn")
+            page.wait_for_timeout(1500)
+            page.click("#doctorAutoRepairBtn")
+            page.wait_for_function(
+                "() => { const el = document.getElementById('doctorReportBox'); return el && !el.textContent.includes('執行自癒修復與'); }",
+                timeout=30000,
+            )
             page.wait_for_timeout(500)
-            _snap(page, "07_rig_qa_scorecard", "wa_07_rig_qa_scorecard.png")
+            _snap(page, "05_ai_doctor_diagnose_repair", "wa_05_ai_doctor_diagnose_repair.png")
 
-            # 08: Variant / STL / VRM actions
+            # 06: Rig Studio -> Arm Spread = 6 + Clean Foot Sliding + Apply Motion Edit
+            page.fill("#meArmSpread", "6")
+            if not page.locator("#meCleanFootChk").is_checked():
+                page.check("#meCleanFootChk")
+            page.click("#meApplyBtn")
+            page.wait_for_function(
+                "() => { const el = document.getElementById('meStatusMsg'); return el && !el.textContent.includes('套用動作編修'); }",
+                timeout=30000,
+            )
+            page.wait_for_timeout(600)
+            _snap(page, "06_rig_studio_motion_edit", "wa_06_rig_studio_motion_edit.png")
+
+            # 07: Select iron_chest_smoke -> click Variant (snow)
             page.click('button.tab[data-tab="preview"]')
-            page.evaluate("window.scrollTo(0, 400)")
-            page.wait_for_timeout(500)
-            _snap(page, "08_variant_stl_vrm", "wa_08_variant_stl_vrm.png")
+            chest_card = page.locator('#jobList .job-card[data-job-id*="iron_chest_smoke"]').first
+            assert chest_card.count() > 0, "iron_chest_smoke card not found in #jobList"
+            chest_card.locator(".job-title, strong").first.click()
+            page.wait_for_timeout(1200)
+            page.select_option("#variantStyleSelect", "snow")
+            page.click("#variantGenBtn")
+            page.wait_for_function(
+                "() => { const b = document.getElementById('variantGenBtn'); return b && !b.disabled; }",
+                timeout=30000,
+            )
+            page.wait_for_timeout(800)
+            _snap(page, "07_variant_snow_live", "wa_07_variant_snow_live.png")
 
-            # 09: Generate Theme Kit
+            # 08: Click Destructible + Export STL
+            page.click("#destructibleBtn")
+            page.wait_for_function(
+                "() => { const b = document.getElementById('destructibleBtn'); return b && !b.disabled; }",
+                timeout=45000,
+            )
+            page.click("#exportStlBtn")
+            page.wait_for_function(
+                "() => { const b = document.getElementById('exportStlBtn'); return b && !b.disabled; }",
+                timeout=30000,
+            )
+            page.wait_for_timeout(600)
+            _snap(page, "08_destructible_stl_vrm", "wa_08_destructible_stl_vrm.png")
+
+            # 09: 6-View QC Sheet & Preview Video
+            page.click('button.tab[data-tab="qc"]')
+            page.wait_for_timeout(800)
+            _snap(page, "09_qc_sheet_and_video", "wa_09_qc_sheet_and_video.png")
+
+            # 10: Generate Theme Kit (Submit Kit) + Import from Spellcast3D (Scan Exports)
             page.locator("summary", has_text="Generate Theme Kit").click()
             page.fill("#kitThemeInput", "arcane dungeon")
             page.click("#kitSubmitBtn")
-            page.wait_for_timeout(700)
-            _snap(page, "09_theme_kit", "wa_09_theme_kit.png")
-
-            # 10: Import from Spellcast3D
+            page.wait_for_timeout(900)
             page.locator("summary", has_text="Import from Spellcast3D").click()
-            page.wait_for_timeout(600)
-            _snap(page, "10_spellcast_panel", "wa_10_spellcast_panel.png")
+            page.click("#scRefreshBtn")
+            page.wait_for_timeout(900)
+            _snap(page, "10_theme_kit_and_spellcast", "wa_10_theme_kit_and_spellcast.png")
 
             context.close()
             browser.close()
@@ -361,6 +436,7 @@ def step_capture_webapp_e2e_and_10shots() -> dict[str, Any]:
         "captured_at": _now_iso(),
         "shots": shots,
         "shot_count": len(shots),
+        "anim_time_advanced": anim_time_advanced,
         "walkthrough_mp4": "media/webapp_e2e_walkthrough.mp4" if os.path.isfile(e2e_mp4) else None,
         "walkthrough_bytes": os.path.getsize(e2e_mp4) if os.path.isfile(e2e_mp4) else 0,
         "errors": errors,
@@ -614,10 +690,11 @@ def build_upgraded_gallery() -> str:
 
   <h2>區塊 5：Spellcast3D (:8795) 實機操作截圖、子工具盤點與接力見證</h2>
   <div class="card">
-    <p>Live HTTP 200: <strong>{sc_live.get('started')}</strong> ｜ VRAM Freed: <strong>{sc_live.get('vram_freed')}</strong> ｜ Relay Status: <strong>{(sc_live.get('relay_import') or {}).get('status') or sc.get('relay', {}).get('status')}</strong> ｜ 補裝指令：<code>{html.escape(sc_sub.get('install_command', ''))}</code></p>
+    <p>Live HTTP 200: <strong>{sc_live.get('started')}</strong> ｜ Step1→2 像素差異: <strong>{sc_live.get('pixel_diff_step1_vs_step2_pct')}%</strong> ｜ VRAM Freed: <strong>{sc_live.get('vram_freed')}</strong> ｜ Relay: <strong>{(sc_live.get('relay_import') or {}).get('status') or sc.get('relay', {}).get('status')}</strong> ｜ 補裝指令：<code>{html.escape(sc_sub.get('install_command', ''))}</code></p>
     <div class="media-grid">
-      <figure><img class="zoomable" src="media/spellcast_8795_live.png" alt="Spellcast3D Live" /><figcaption>Spellcast3D :8795 實機首頁</figcaption></figure>
-      <figure><img class="zoomable" src="media/spellcast_8795_project.png" alt="Spellcast3D Project" /><figcaption>Spellcast3D :8795 專案建立互動</figcaption></figure>
+      <figure><img class="zoomable" src="media/spellcast_step1_home.png" alt="Spellcast3D Step 1 Home" /><figcaption>Step 1：Spellcast3D :8795 啟動首頁</figcaption></figure>
+      <figure><img class="zoomable" src="media/spellcast_step2_image_loaded.png" alt="Spellcast3D Step 2 Image Loaded" /><figcaption>Step 2：實際上傳概念圖進工作台 (差異 {sc_live.get('pixel_diff_step1_vs_step2_pct')}%)</figcaption></figure>
+      <figure><img class="zoomable" src="media/spellcast_step3_pipeline_view.png" alt="Spellcast3D Step 3 Pipeline" /><figcaption>Step 3：3D / Retopo / Export 管線視圖</figcaption></figure>
     </div>
     <table><tr><th>子工具 / 模型</th><th>狀態</th><th>ai_models Symlink</th></tr>{sc_rows}</table>
   </div>

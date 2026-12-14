@@ -748,14 +748,14 @@ def _keyword_route_intent(text: str, has_attachments: bool = False) -> tuple[str
         return "search", {"query": q}
     if any(k in low for k in ("spellcast", "側車")):
         return "spellcast", {}
-    if any(k in low for k in ("主題包", "kit", "套組")):
+    if any(k in low for k in ("vrm", "arkit", "表情")):
+        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("export", "vrm", "arkit")), "hero_m12d_upgraded")
+        return "face_vrm", {"asset_id": aid}
+    if any(k in low for k in ("主題包", "套組")) or re.search(r"\bkit\b", low):
         return "gen_kit", {"theme": text, "dry_run": True}
     if any(k in low for k in ("stl", "3d列印", "3d 列印", "列印")):
         aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("export", "stl", "3d")), "iron_chest_smoke")
         return "export_stl", {"asset_id": aid}
-    if any(k in low for k in ("vrm", "arkit", "表情")):
-        aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("export", "vrm", "arkit")), "hero_m12d_upgraded")
-        return "face_vrm", {"asset_id": aid}
     if any(k in low for k in ("雪地", "snow", "青苔", "moss", "戰損", "battle_damaged", "變體", "variant")):
         style = "moss" if ("青苔" in low or "moss" in low) else ("battle_damaged" if ("戰損" in low or "battle" in low) else "snow")
         aid = next((t for t in re.findall(r"[A-Za-z0-9_]{3,}", text) if t.lower() not in ("variant", "snow", "moss", "battle_damaged")), "iron_chest_smoke")
@@ -799,7 +799,8 @@ def _llm_route_intent(
         "You are an intent router for 3D Factory. Map the user message to ONE JSON object: "
         '{"intent":"<search|status|qc|gen3d|animate|variant|export_stl|face_vrm|destructible|spellcast|gen_kit|diagnose|repair|rig_qa|motion_edit>", "args":{...}}. '
         "If an asset_id (e.g. chibifox_v23, wizard_v23, hero_m12d_upgraded, iron_chest_smoke, stone_wall_arch) appears in the message, "
-        "always set args.asset_id to that exact token. Return ONLY valid JSON."
+        "always set args.asset_id to that exact token. For ARKit/VRM/expression export requests, ALWAYS use intent 'face_vrm' (never 'gen_kit'). "
+        "Return ONLY valid JSON."
     )
     payload = json.dumps(
         {

@@ -108,6 +108,39 @@ class TestAssetDoctorAndRigStudio(unittest.TestCase):
             self.assertGreater(r2.get("pixel_std_min", 0.0), 12.0)
             self.assertTrue(os.path.isfile(film))
 
+    def test_robe_sticking_8dim_qa_and_head_local_expr(self) -> None:
+        from src.asset_factory.asset_doctor import detect_robe_sticking
+        from src.asset_factory.face_vrm_pipeline import render_expression_sheet
+        from src.asset_factory.rig_motion_studio import inspect_rig_and_motions
+
+        wiz_glb = os.path.join(REPO_ROOT, "artifacts", "published", "hero", "wizard_v23", "asset_master.glb")
+        if os.path.isfile(wiz_glb):
+            rs = detect_robe_sticking(wiz_glb)
+            self.assertTrue(rs["ok"])
+            self.assertIn("webbing_ratio", rs)
+            self.assertIn("cross_bleed_ratio", rs)
+            self.assertIn("center_wall_ratio", rs)
+
+        qa = inspect_rig_and_motions(HERO_GLB)
+        cl = qa["clips"][0]
+        for key in (
+            "foot_sliding_score",
+            "skate_ratio",
+            "max_penetration_mm",
+            "mean_floating_mm",
+            "mean_jerk_m_s3",
+            "joint_limit_violations",
+            "loop_delta_deg",
+            "grade",
+        ):
+            self.assertIn(key, cl)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            expr = os.path.join(tmp, "expr.jpg")
+            er = render_expression_sheet(HERO_GLB, expr)
+            self.assertTrue(er["ok"], er)
+            self.assertTrue(os.path.isfile(expr))
+
 
 if __name__ == "__main__":
     unittest.main()

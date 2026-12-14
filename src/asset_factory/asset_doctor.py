@@ -41,6 +41,123 @@ def _read_json(path: str) -> dict[str, Any] | None:
         return None
 
 
+def detect_robe_sticking(glb_path: str) -> dict[str, Any]:
+    """Quantify wide-robe / leg skinning sticking below pelvis (DR-B3).
+
+    Computes below-pelvis ratios:
+      - webbing_ratio (> 0.08): vertices influenced > 0.15 by BOTH left & right leg bones
+      - cross_bleed_ratio (> 0.05): vertices on one side of X=center with > 0.15 weight on opposite leg
+      - center_wall_ratio (> 0.08): vertices near |x - cx| < 0.04 * width_x below pelvis
+    """
+    import struct
+
+    if not os.path.isfile(glb_path):
+        return {"ok": False, "error": f"GLB not found: {glb_path}"}
+    with open(glb_path, "rb") as rf:
+        raw = rf.read()
+    if len(raw) < 20 or raw[:4] != b"glTF":
+        return {"ok": False, "error": "Invalid GLB header"}
+    jlen = struct.unpack_from("<I", raw, 12)[0]
+    gltf = json.loads(raw[20 : 20 + jlen].decode("utf-8"))
+    bin_off = 20 + jlen + 8
+
+    def _read_accessor(acc_idx: int) -> list[tuple[float, ...]]:
+        acc = gltf["accessors"][acc_idx]
+        bv = gltf["bufferViews"][acc["bufferView"]]
+        start = bin_off + bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+        ctype = acc["componentType"]
+        atype = acc["type"]
+        ncomp = {"SCALAR": 1, "VEC2": 2, "VEC3": 3, "VEC4": 4}[atype]
+        fmt_ch = {5126: "f", 5123: "H", 5121: "B", 5125: "I"}[ctype]
+        csize = struct.calcsize(fmt_ch)
+        stride = bv.get("byteStride") or (ncomp * csize)
+        out = []
+        for k in range(acc["count"]):
+            p = start + k * stride
+            out.append(struct.unpack_from("<" + fmt_ch * ncomp, raw, p))
+        return out
+
+    nodes = gltf.get("nodes", [])
+    skins = gltf.get("skins", [])
+    left_joints: set[int] = set()
+    right_joints: set[int] = set()
+    if skins:
+        for j_pos, n_idx in enumerate(skins[0].get("joints", [])):
+            jname = str(nodes[n_idx].get("name") or "").lower()
+            if any(k in jname for k in ("upleg", "upperleg", "lowerleg", "thigh", "shin", "calf", "foot", "toe", "leg")):
+                if "left" in jname or jname.endswith(".l") or "_l" in jname:
+                    left_joints.add(j_pos)
+                elif "right" in jname or jname.endswith(".r") or "_r" in jname:
+                    right_joints.add(j_pos)
+
+    all_pos: list[tuple[float, float, float]] = []
+    all_j: list[tuple[int, int, int, int]] = []
+    all_w: list[tuple[float, float, float, float]] = []
+    for mesh in gltf.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            attrs = prim.get("attributes") or {}
+            if "POSITION" not in attrs:
+                continue
+            pos = _read_accessor(attrs["POSITION"])
+            all_pos.extend((float(p[0]), float(p[1]), float(p[2])) for p in pos)
+            if "JOINTS_0" in attrs and "WEIGHTS_0" in attrs:
+                js = _read_accessor(attrs["JOINTS_0"])
+                ws = _read_accessor(attrs["WEIGHTS_0"])
+                all_j.extend((int(j[0]), int(j[1]), int(j[2]), int(j[3])) for j in js)
+                all_w.extend((float(w[0]), float(w[1]), float(w[2]), float(w[3])) for w in ws)
+            else:
+                all_j.extend([(0, 0, 0, 0)] * len(pos))
+                all_w.extend([(0.0, 0.0, 0.0, 0.0)] * len(pos))
+
+    if not all_pos:
+        return {"ok": True, "below_pelvis_verts": 0, "webbing_ratio": 0.0, "cross_bleed_ratio": 0.0, "center_wall_ratio": 0.0, "sticking_detected": False}
+
+    xs = [p[0] for p in all_pos]
+    ys = [p[1] for p in all_pos]  # glTF Y-up
+    min_y, max_y = min(ys), max(ys)
+    h = max(0.1, max_y - min_y)
+    pelvis_y = min_y + 0.48 * h
+    cx = 0.5 * (min(xs) + max(xs))
+    wx = max(0.1, max(xs) - min(xs))
+
+    below = 0
+    webbing = 0
+    cross_bleed = 0
+    center_wall = 0
+    for idx, (vx, vy, _vz) in enumerate(all_pos):
+        if vy >= pelvis_y:
+            continue
+        below += 1
+        if abs(vx - cx) < 0.04 * wx:
+            center_wall += 1
+        wl = 0.0
+        wr = 0.0
+        for jid, wt in zip(all_j[idx], all_w[idx]):
+            if jid in left_joints:
+                wl += wt
+            elif jid in right_joints:
+                wr += wt
+        if wl > 0.15 and wr > 0.15:
+            webbing += 1
+        if (vx > cx + 0.02 and wr > 0.15) or (vx < cx - 0.02 and wl > 0.15):
+            cross_bleed += 1
+
+    denom = max(1, below)
+    web_r = round(webbing / denom, 4)
+    cb_r = round(cross_bleed / denom, 4)
+    cw_r = round(center_wall / denom, 4)
+    detected = (web_r > 0.08) or (cb_r > 0.05) or (cw_r > 0.08)
+    return {
+        "ok": True,
+        "below_pelvis_verts": below,
+        "webbing_ratio": web_r,
+        "cross_bleed_ratio": cb_r,
+        "center_wall_ratio": cw_r,
+        "sticking_detected": detected,
+        "thresholds": {"webbing": 0.08, "cross_bleed": 0.05, "center_wall": 0.08},
+    }
+
+
 def diagnose_asset(
     asset_dir: str,
     *,
@@ -116,12 +233,20 @@ def diagnose_asset(
         if "uv_utilization_low" in str(w):
             issues["uv_texture"].append(str(w))
 
-    # Locate candidate GLBs
+    # Locate candidate GLBs & run DR-B3 robe-sticking detector
     glbs = []
     for dp, _dns, fns in os.walk(abs_dir):
         for fn in sorted(fns):
             if fn.lower().endswith(".glb"):
                 glbs.append(os.path.join(dp, fn))
+    primary_glb = next((g for g in glbs if os.path.basename(g) == "asset_master.glb"), glbs[0] if glbs else None)
+    robe_sticking = detect_robe_sticking(primary_glb) if primary_glb else None
+    if robe_sticking and robe_sticking.get("sticking_detected"):
+        issues["rigging"].append(
+            f"WIDE_ROBE_OR_SKIRT (webbing={robe_sticking['webbing_ratio']}, cross_bleed={robe_sticking['cross_bleed_ratio']}, center_wall={robe_sticking['center_wall_ratio']})"
+        )
+        if "fallback_cage_or_generic_rig" not in recommended_actions:
+            recommended_actions.append("fallback_cage_or_generic_rig")
 
     llm_note = None
     if use_llm:
@@ -153,6 +278,7 @@ def diagnose_asset(
         "status": js.get("status") or ("PUBLISHED" if healthy else "NEEDS_REPAIR"),
         "healthy": healthy,
         "issues": issues,
+        "robe_sticking": robe_sticking,
         "recommended_actions": recommended_actions,
         "available_glbs": glbs[:20],
         "llm_advisor_note": llm_note,
@@ -193,76 +319,105 @@ def _blender_repair_worker(
         bm = bmesh.new()
         bm.from_mesh(obj.data)
 
-        # 1. Remove zero-area / degenerate faces & weld micro-seams (prevents zero-length tangents in G9)
-        bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-4)
-        bmesh.ops.dissolve_degenerate(bm, dist=1e-4, edges=list(bm.edges))
-        tiny_faces = [f for f in bm.faces if f.calc_area() < 1e-6]
-        if tiny_faces:
-            bmesh.ops.delete(bm, geom=tiny_faces, context="FACES")
+        # Check world-equivalent topology on a copy first; if already manifold & clean, preserve shape keys intact
+        w_scale = max(obj.matrix_world.to_scale().length / math.sqrt(3.0), 1e-4)
+        bm_chk = bm.copy()
+        bmesh.ops.remove_doubles(bm_chk, verts=list(bm_chk.verts), dist=1e-4 / w_scale)
+        already_clean = (
+            not any(not e.is_manifold for e in bm_chk.edges)
+            and not any(not v.is_manifold and v.link_faces for v in bm_chk.verts)
+            and not any(f.calc_area() < 1e-8 for f in bm_chk.faces)
+        )
+        bm_chk.free()
 
-        # 2. Iteratively resolve non-manifold edges (>2 linked faces) & unfillable boundary loops
-        for _ in range(8):
-            nm_edges = [e for e in bm.edges if len(e.link_faces) > 2]
-            if nm_edges:
-                to_del = {sorted(e.link_faces, key=lambda f: f.calc_area())[0] for e in nm_edges if e.link_faces}
-                if to_del:
-                    stats["non_manifold_faces_removed"] += len(to_del)
-                    bmesh.ops.delete(bm, geom=list(to_del), context="FACES")
-            boundary = [e for e in bm.edges if e.is_boundary]
-            if boundary:
-                res = bmesh.ops.holes_fill(bm, edges=boundary, sides=0)
-                stats["holes_filled"] += len(res.get("faces", []))
-            rem_boundary = [e for e in bm.edges if e.is_boundary]
-            rem_nm_verts = [v for v in bm.verts if not v.is_manifold and v.link_faces]
-            if not rem_boundary and not [e for e in bm.edges if len(e.link_faces) > 2] and not rem_nm_verts:
-                break
-            # Prune faces attached to pinched non-manifold vertices or unfillable boundary slits
-            prune_f = set()
-            for e in rem_boundary:
-                for f in e.link_faces:
-                    prune_f.add(f)
-            for v in rem_nm_verts:
-                for f in v.link_faces:
-                    if f.calc_area() < 0.01:
+        if not already_clean:
+            if obj.data.shape_keys:
+                obj.shape_key_clear()
+            bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-4 / w_scale)
+            tiny_faces = [f for f in bm.faces if f.calc_area() < 1e-8]
+            if tiny_faces:
+                bmesh.ops.delete(bm, geom=tiny_faces, context="FACES")
+
+            # 2. Iteratively resolve non-manifold edges (>2 linked faces) & unfillable boundary loops
+            for _ in range(12):
+                nm_edges = [e for e in bm.edges if len(e.link_faces) > 2]
+                if nm_edges:
+                    to_del = {sorted(e.link_faces, key=lambda f: f.calc_area())[0] for e in nm_edges if e.link_faces}
+                    if to_del:
+                        stats["non_manifold_faces_removed"] += len(to_del)
+                        bmesh.ops.delete(bm, geom=list(to_del), context="FACES")
+                boundary = [e for e in bm.edges if e.is_boundary]
+                if boundary:
+                    res = bmesh.ops.holes_fill(bm, edges=boundary, sides=0)
+                    stats["holes_filled"] += len(res.get("faces", []))
+                rem_boundary = [e for e in bm.edges if e.is_boundary]
+                if rem_boundary:
+                    try:
+                        bmesh.ops.triangle_fill(bm, edges=rem_boundary, use_beauty=True)
+                    except Exception:
+                        pass
+                rem_boundary = [e for e in bm.edges if e.is_boundary]
+                rem_nm_edges = [e for e in bm.edges if len(e.link_faces) > 2]
+                rem_nm_verts = [v for v in bm.verts if not v.is_manifold and v.link_faces]
+                if not rem_boundary and not rem_nm_edges and not rem_nm_verts:
+                    break
+                prune_f = set()
+                for e in rem_boundary:
+                    for f in e.link_faces:
                         prune_f.add(f)
-            if prune_f and len(prune_f) < len(bm.faces) * 0.25:
-                bmesh.ops.delete(bm, geom=list(prune_f), context="FACES")
-            else:
-                break
+                for e in rem_nm_edges:
+                    if e.link_faces:
+                        prune_f.add(sorted(e.link_faces, key=lambda f: f.calc_area())[0])
+                for v in rem_nm_verts:
+                    for f in v.link_faces:
+                        if f.calc_area() < 0.01:
+                            prune_f.add(f)
+                if prune_f and len(prune_f) < len(bm.faces) * 0.25:
+                    bmesh.ops.delete(bm, geom=list(prune_f), context="FACES")
+                    rem_b2 = [e for e in bm.edges if e.is_boundary]
+                    if rem_b2:
+                        bmesh.ops.holes_fill(bm, edges=rem_b2, sides=0)
+                        rem_b3 = [e for e in bm.edges if e.is_boundary]
+                        if rem_b3:
+                            try:
+                                bmesh.ops.triangle_fill(bm, edges=rem_b3, use_beauty=True)
+                            except Exception:
+                                pass
+                else:
+                    break
 
-        # Drop isolated verts/edges & triangulate any >4-gon caps so export_tangents=True succeeds
-        loose_v = [v for v in bm.verts if not v.link_faces]
-        if loose_v:
-            bmesh.ops.delete(bm, geom=loose_v, context="VERTS")
-        ngons = [f for f in bm.faces if len(f.verts) > 4]
-        if ngons:
-            bmesh.ops.triangulate(bm, faces=ngons)
-        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+            # Drop isolated verts/edges & triangulate any >4-gon caps so export_tangents=True succeeds
+            loose_v = [v for v in bm.verts if not v.link_faces]
+            if loose_v:
+                bmesh.ops.delete(bm, geom=loose_v, context="VERTS")
+            ngons = [f for f in bm.faces if len(f.verts) > 4]
+            if ngons:
+                bmesh.ops.triangulate(bm, faces=ngons)
+            bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
 
-        # 3. Ensure every face has non-zero UV area (prevents glTF tangent division-by-zero)
-        uv_layer = bm.loops.layers.uv.active
-        if uv_layer is not None:
-            for f in bm.faces:
-                uvs = []
-                for loop in f.loops:
-                    u, v = loop[uv_layer].uv.x, loop[uv_layer].uv.y
-                    nu = max(0.001, min(0.999, u if math.isfinite(u) else 0.5))
-                    nv = max(0.001, min(0.999, v if math.isfinite(v) else 0.5))
-                    if nu != u or nv != v:
-                        stats["uv_clamped_loops"] += 1
-                        loop[uv_layer].uv = (nu, nv)
-                    uvs.append((nu, nv))
-                if len(uvs) >= 3:
-                    # Check 2D UV triangle area
-                    ax, ay = uvs[1][0] - uvs[0][0], uvs[1][1] - uvs[0][1]
-                    bx, by = uvs[2][0] - uvs[0][0], uvs[2][1] - uvs[0][1]
-                    if abs(ax * by - ay * bx) < 1e-10:
-                        f.loops[0][uv_layer].uv = (uvs[0][0], min(0.999, uvs[0][1] + 1e-4))
-                        f.loops[1][uv_layer].uv = (min(0.999, uvs[1][0] + 1e-4), uvs[1][1])
+            # 3. Ensure every face has non-zero UV area (prevents glTF tangent division-by-zero)
+            uv_layer = bm.loops.layers.uv.active
+            if uv_layer is not None:
+                for f in bm.faces:
+                    uvs = []
+                    for loop in f.loops:
+                        u, v = loop[uv_layer].uv.x, loop[uv_layer].uv.y
+                        nu = max(0.001, min(0.999, u if math.isfinite(u) else 0.5))
+                        nv = max(0.001, min(0.999, v if math.isfinite(v) else 0.5))
+                        if nu != u or nv != v:
+                            stats["uv_clamped_loops"] += 1
+                            loop[uv_layer].uv = (nu, nv)
+                        uvs.append((nu, nv))
+                    if len(uvs) >= 3:
+                        ax, ay = uvs[1][0] - uvs[0][0], uvs[1][1] - uvs[0][1]
+                        bx, by = uvs[2][0] - uvs[0][0], uvs[2][1] - uvs[0][1]
+                        if abs(ax * by - ay * bx) < 1e-10:
+                            f.loops[0][uv_layer].uv = (uvs[0][0], min(0.999, uvs[0][1] + 1e-4))
+                            f.loops[1][uv_layer].uv = (min(0.999, uvs[1][0] + 1e-4), uvs[1][1])
 
-        bm.to_mesh(obj.data)
+            bm.to_mesh(obj.data)
+            obj.data.update()
         bm.free()
-        obj.data.update()
         stats["welded_meshes"] += 1
 
         if repack_uv or not obj.data.uv_layers:
@@ -305,6 +460,50 @@ def _blender_repair_worker(
         json.dump({"ok": True, "out_glb": os.path.abspath(out_glb), **stats}, f, indent=2)
 
 
+def sanitize_glb_tangents(glb_path: str) -> bool:
+    """Normalize any degenerate (0,0,0,w) TANGENT vectors in a GLB binary buffer."""
+    import math
+    import struct
+
+    if not os.path.isfile(glb_path):
+        return False
+    with open(glb_path, "rb") as rf:
+        raw = bytearray(rf.read())
+    if len(raw) < 20 or raw[:4] != b"glTF":
+        return False
+    jlen = struct.unpack_from("<I", raw, 12)[0]
+    if 20 + jlen + 8 > len(raw):
+        return False
+    gltf = json.loads(raw[20 : 20 + jlen].decode("utf-8"))
+    bin_off = 20 + jlen + 8
+    fixed = False
+    for mesh in gltf.get("meshes", []):
+        for prim in mesh.get("primitives", []):
+            t_acc_idx = (prim.get("attributes") or {}).get("TANGENT")
+            if t_acc_idx is None:
+                continue
+            acc = gltf["accessors"][t_acc_idx]
+            bv = gltf["bufferViews"][acc["bufferView"]]
+            start = bin_off + bv.get("byteOffset", 0) + acc.get("byteOffset", 0)
+            stride = bv.get("byteStride") or 16
+            for k in range(acc["count"]):
+                pos = start + k * stride
+                if pos + 16 > len(raw):
+                    break
+                tx, ty, tz, tw = struct.unpack_from("<ffff", raw, pos)
+                norm = math.sqrt(tx * tx + ty * ty + tz * tz)
+                if not math.isfinite(norm) or abs(norm - 1.0) > 1e-4:
+                    if not math.isfinite(norm) or norm < 1e-6:
+                        struct.pack_into("<ffff", raw, pos, 1.0, 0.0, 0.0, 1.0 if not math.isfinite(tw) else tw)
+                    else:
+                        struct.pack_into("<ffff", raw, pos, tx / norm, ty / norm, tz / norm, tw)
+                    fixed = True
+    if fixed:
+        with open(glb_path, "wb") as wf:
+            wf.write(raw)
+    return fixed
+
+
 def auto_repair_asset(
     glb_path: str,
     out_glb: str,
@@ -342,6 +541,7 @@ def auto_repair_asset(
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
         if proc.returncode != 0 or not os.path.isfile(rep_json):
             raise RuntimeError(f"Auto-repair failed rc={proc.returncode}: {(proc.stderr or proc.stdout)[-800:]}")
+        sanitize_glb_tangents(os.path.abspath(out_glb))
         with open(rep_json, "r", encoding="utf-8") as f:
             return json.load(f)
 
@@ -628,6 +828,7 @@ def rescue_difficult_character_rig(
         proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
         if proc.returncode != 0 or not os.path.isfile(rep_json):
             raise RuntimeError(f"Rescue rig failed rc={proc.returncode}: {(proc.stderr or proc.stdout)[-800:]}")
+        sanitize_glb_tangents(os.path.abspath(out_glb))
         with open(rep_json, "r", encoding="utf-8") as f:
             data = json.load(f)
         data["rig_type"] = rig_type

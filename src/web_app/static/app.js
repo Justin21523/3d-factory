@@ -1543,12 +1543,17 @@ async function loadDoctorAndRigStudio() {
         doctorReportBox.textContent = `診斷失敗：${d.detail || r.status}`;
       } else {
         const acts = (d.recommended_actions || []).join(", ") || "無需修復";
+        const rs = d.robe_sticking;
+        const rsHtml = rs && rs.ok
+          ? `<div>Robe Sticking: <strong>${rs.sticking_detected ? "DETECTED" : "CLEAN"}</strong> (web=${rs.webbing_ratio}, bleed=${rs.cross_bleed_ratio}, wall=${rs.center_wall_ratio})</div>`
+          : "";
         doctorReportBox.innerHTML = `
           <div>狀態：<strong>${d.healthy ? "HEALTHY" : "NEEDS_REPAIR"}</strong></div>
           <div>建議修復：<code>${acts}</code></div>
           <div style="margin-top:4px;">Mesh: ${(d.issues?.mesh_topology || []).join("; ") || "OK"}</div>
           <div>UV/Tex: ${(d.issues?.uv_texture || []).join("; ") || "OK"}</div>
           <div>Rig: ${(d.issues?.rigging || []).join("; ") || "OK"}</div>
+          ${rsHtml}
         `;
       }
     } catch (err) {
@@ -1564,7 +1569,7 @@ async function loadDoctorAndRigStudio() {
         rigStudioBox.textContent = `讀取失敗：${s.detail || r.status}`;
       } else {
         const rows = (s.clips || [])
-          .map((c) => `<div class="gate-row"><span>${c.clip_name} (${c.duration_s}s)</span><span class="badge ${c.grade === "PASS" ? "PASS" : "WARN"}">${c.grade} | slide:${c.slide_m}m</span></div>`)
+          .map((c) => `<div class="gate-row"><span>${c.clip_name} (${c.duration_s}s)</span><span class="badge ${c.grade === "PASS" ? "PASS" : "WARN"}">${c.grade} | score:${c.foot_sliding_score ?? "-"} | slide:${c.slide_m}m | skate:${c.skate_ratio ?? "-"} | pen:${c.max_penetration_mm ?? 0}mm | jerk:${c.mean_jerk_m_s3 ?? 0}</span></div>`)
           .join("");
         rigStudioBox.innerHTML = `
           <div>骨骼：<strong>${s.bone_count}</strong>（Humanoid 覆蓋 ${s.humanoid_coverage_pct}%）｜G7 max_inf: ${s.g7_max_influences}</div>

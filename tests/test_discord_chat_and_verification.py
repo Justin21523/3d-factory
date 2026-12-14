@@ -90,6 +90,9 @@ class TestDiscordChatAnd12Commands(unittest.TestCase):
         r_rep = handle_chat_message(user_id=123456, allowed_ids=self.wl, content="幫我自動修復 wizard_v23 網格", use_llm=False)
         self.assertEqual(r_rep["intent"], "repair")
 
+        r_vrm = handle_chat_message(user_id=123456, allowed_ids=self.wl, content="匯出 hero_m12d_upgraded 的 ARKit VRM 角色檔", use_llm=False)
+        self.assertEqual(r_vrm["intent"], "face_vrm")
+
 
 if __name__ == "__main__":
     unittest.main()

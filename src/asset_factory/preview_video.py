@@ -311,9 +311,9 @@ def _update_bone_sticks():
     bone_mesh_data.update()
 
 cam_d = bpy.data.cameras.new("XRayCam")
-cam_d.lens = 50.0
+cam_d.lens = 72.0
 cam = bpy.data.objects.new("XRayCam", cam_d)
-cam.location = center + Vector((radius * 0.65, -radius * 1.35, radius * 0.2))
+cam.location = center + Vector((radius * 1.15, -radius * 2.45, radius * 0.35))
 cam.rotation_euler = (center - cam.location).normalized().to_track_quat("-Z", "Y").to_euler()
 scene.collection.objects.link(cam)
 scene.camera = cam

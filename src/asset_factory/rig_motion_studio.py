@@ -140,15 +140,39 @@ def _blender_inspect_worker(glb_path: str, report_json: str) -> None:
                     pose_last = [(pb.rotation_euler.x, pb.rotation_euler.y, pb.rotation_euler.z) for pb in arm.pose.bones]
 
             slide_m = 0.0
+            skate_frames = 0
+            total_stance = 0
+            contact_zs: list[float] = []
             for fn, pts in foot_xy_history.items():
                 if len(pts) < 2:
                     continue
                 z_floor = min(p[2] for p in pts) + 0.025
                 for i in range(1, len(pts)):
                     if pts[i][2] <= z_floor and pts[i - 1][2] <= z_floor:
+                        total_stance += 1
+                        contact_zs.append(pts[i][2])
                         dxy = math.hypot(pts[i][0] - pts[i - 1][0], pts[i][1] - pts[i - 1][1])
+                        if dxy > 0.015:
+                            skate_frames += 1
                         if dxy > slide_m:
                             slide_m = dxy
+
+            # Mean jerk (m/s^3) from sampled foot trajectories
+            dt_s = max(1e-3, dur_s / max(1, len(sample_frames) - 1))
+            jerks: list[float] = []
+            for pts in foot_xy_history.values():
+                if len(pts) >= 4:
+                    for i in range(3, len(pts)):
+                        a1 = ((pts[i-1][0]-2*pts[i-2][0]+pts[i-3][0])/(dt_s**2), (pts[i-1][1]-2*pts[i-2][1]+pts[i-3][1])/(dt_s**2), (pts[i-1][2]-2*pts[i-2][2]+pts[i-3][2])/(dt_s**2))
+                        a2 = ((pts[i][0]-2*pts[i-1][0]+pts[i-2][0])/(dt_s**2), (pts[i][1]-2*pts[i-1][1]+pts[i-2][1])/(dt_s**2), (pts[i][2]-2*pts[i-1][2]+pts[i-2][2])/(dt_s**2))
+                        jerks.append(math.sqrt((a2[0]-a1[0])**2 + (a2[1]-a1[1])**2 + (a2[2]-a1[2])**2) / dt_s)
+
+            joint_limit_violations = 0
+            for pb in arm.pose.bones:
+                if any(k in pb.name.lower() for k in ("knee", "lowerleg", "elbow", "lowerarm")):
+                    ang_deg = math.degrees(pb.rotation_euler.to_quaternion().angle)
+                    if ang_deg > 165.0:
+                        joint_limit_violations += 1
 
             loop_delta = 0.0
             if pose_first and pose_last and len(pose_first) == len(pose_last):
@@ -160,6 +184,12 @@ def _blender_inspect_worker(glb_path: str, report_json: str) -> None:
             min_fz = round(min_foot_z, 4) if min_foot_z is not None else 0.0
             slide_m = round(slide_m, 4)
             loop_delta = round(loop_delta, 4)
+            loop_delta_deg = round(math.degrees(loop_delta), 2)
+            skate_ratio = round(skate_frames / max(1, total_stance), 4)
+            foot_sliding_score = round(max(0.0, min(100.0, 100.0 * (1.0 - slide_m / 0.25))), 1)
+            max_penetration_mm = round(max(0.0, -min_fz) * 1000.0, 2)
+            mean_floating_mm = round(max(0.0, sum(contact_zs) / len(contact_zs)) * 1000.0, 2) if contact_zs else 0.0
+            mean_jerk_m_s3 = round(sum(jerks) / len(jerks), 3) if jerks else 0.0
 
             suggestions: list[str] = []
             if min_fz < -0.02:
@@ -184,6 +214,13 @@ def _blender_inspect_worker(glb_path: str, report_json: str) -> None:
                     "slide_m": slide_m,
                     "min_foot_z_m": min_fz,
                     "loop_delta": loop_delta,
+                    "foot_sliding_score": foot_sliding_score,
+                    "skate_ratio": skate_ratio,
+                    "max_penetration_mm": max_penetration_mm,
+                    "mean_floating_mm": mean_floating_mm,
+                    "mean_jerk_m_s3": mean_jerk_m_s3,
+                    "joint_limit_violations": joint_limit_violations,
+                    "loop_delta_deg": loop_delta_deg,
                     "grade": grade,
                     "suggestions": suggestions,
                 }

@@ -300,36 +300,6 @@ def _blender_inject_worker(input_glb: str, out_glb: str, report_json: str) -> No
         export_animations=True,
         export_draco_mesh_compression_enable=False,
     )
-    # Sanitize any degenerate (0,0,0,w) tangents so gltf_validator reports 0 ACCESSOR_VECTOR3_NON_UNIT errors
-    import struct as _struct, json as _json, math as _math
-    _raw = bytearray(open(out_glb, "rb").read())
-    if len(_raw) >= 20 and _raw[:4] == b"glTF":
-        _jlen = _struct.unpack_from("<I", _raw, 12)[0]
-        _g = _json.loads(_raw[20:20 + _jlen].decode("utf-8"))
-        _bin_off = 20 + _jlen + 8
-        _fixed = False
-        for _mesh in _g.get("meshes", []):
-            for _prim in _mesh.get("primitives", []):
-                _t_acc_idx = (_prim.get("attributes") or {}).get("TANGENT")
-                if _t_acc_idx is None:
-                    continue
-                _acc = _g["accessors"][_t_acc_idx]
-                _bv = _g["bufferViews"][_acc["bufferView"]]
-                _start = _bin_off + _bv.get("byteOffset", 0) + _acc.get("byteOffset", 0)
-                _stride = _bv.get("byteStride") or 16
-                for _k in range(_acc["count"]):
-                    _p = _start + _k * _stride
-                    _tx, _ty, _tz, _tw = _struct.unpack_from("<ffff", _raw, _p)
-                    _n = _math.sqrt(_tx * _tx + _ty * _ty + _tz * _tz)
-                    if not _math.isfinite(_n) or abs(_n - 1.0) > 1e-4:
-                        if not _math.isfinite(_n) or _n < 1e-6:
-                            _struct.pack_into("<ffff", _raw, _p, 1.0, 0.0, 0.0, 1.0 if not _math.isfinite(_tw) else _tw)
-                        else:
-                            _struct.pack_into("<ffff", _raw, _p, _tx / _n, _ty / _n, _tz / _n, _tw)
-                        _fixed = True
-        if _fixed:
-            with open(out_glb, "wb") as _wf:
-                _wf.write(_raw)
 
     rep = {
         "ok": len(created_keys) == 52 and nan_count == 0,
@@ -373,6 +343,9 @@ def inject_arkit52_blendshapes(input_glb: str, out_glb: str) -> dict[str, Any]:
             raise RuntimeError(
                 f"Blender ARKit52 injection failed rc={proc.returncode}: {(proc.stderr or proc.stdout)[-800:]}"
             )
+        from src.asset_factory.asset_doctor import sanitize_glb_tangents
+
+        sanitize_glb_tangents(os.path.abspath(out_glb))
         with open(report_json, "r", encoding="utf-8") as f:
             return json.load(f)
 
@@ -579,8 +552,8 @@ def _blender_render_expressions_worker(glb_path: str, out_dir: str) -> None:
                 head_bone = b
                 break
     if head_bone is not None:
-        bh = (arm.matrix_world @ head_bone.head).z
-        bt = (arm.matrix_world @ head_bone.tail).z
+        bh = (arm.matrix_world @ head_bone.head_local).z
+        bt = (arm.matrix_world @ head_bone.tail_local).z
         z_lo = min(bh, bt) - 0.05
         z_hi = max(bh, bt) + 0.08
         head_cos = [c for c in world_cos if z_lo <= c.z <= z_hi] or world_cos
@@ -590,6 +563,12 @@ def _blender_render_expressions_worker(glb_path: str, out_dir: str) -> None:
     cx = sum(c.x for c in head_cos) / len(head_cos)
     cy = sum(c.y for c in head_cos) / len(head_cos)
     cz = sum(c.z for c in head_cos) / len(head_cos)
+    if cz <= min_z + 0.55 * h:
+        head_cos = [c for c in world_cos if (min_z + 0.62 * h) <= c.z <= (min_z + 0.92 * h)] or world_cos
+        cx = sum(c.x for c in head_cos) / len(head_cos)
+        cy = sum(c.y for c in head_cos) / len(head_cos)
+        cz = sum(c.z for c in head_cos) / len(head_cos)
+    assert cz > min_z + 0.55 * h, f"Face center cz={cz:.3f} too low for min_z={min_z:.3f}, h={h:.3f}"
     head_h = max(0.18, max(c.z for c in head_cos) - min(c.z for c in head_cos))
     head_w = max(0.18, max(c.x for c in head_cos) - min(c.x for c in head_cos))
 

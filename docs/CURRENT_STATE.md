@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-14（P3-4A-Final：全流程透明見證中心＋三角色 Tier-1 9/9 PASS＋骨架 X-Ray 動圖＋Web App 10 步 E2E 錄影＋Discord 15 指令與 8 則 LLM 實測）  
-- **目前階段**：**Spoke B v2.3（P3-4A-Final 完成；全專案 123 項測試：122 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-14（P3-4A-Verify：清零 4 項實測缺陷＋落地 DR-B3 長袍沾黏偵測與 8 維 Motion QA＋Web App 全按鈕 E2E 與 Spellcast3D 真實互動取證）  
+- **目前階段**：**Spoke B v2.3（P3-4A-Verify 完成；全專案 124 項測試：123 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
