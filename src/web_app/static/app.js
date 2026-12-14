@@ -14,9 +14,11 @@ const tier1Details = document.getElementById("tier1Details");
 const tier2Details = document.getElementById("tier2Details");
 const formStatus = document.getElementById("formStatus");
 const jobForm = document.getElementById("jobForm");
-const refInput = document.getElementById("refInput");
-const dropzone = document.getElementById("dropzone");
-const thumbsEl = document.getElementById("thumbs");
+const refModeHint = document.getElementById("refModeHint");
+const categorySelect = document.getElementById("categorySelect");
+const customTypeWrap = document.getElementById("customTypeWrap");
+const targetTrisInput = document.getElementById("targetTrisInput");
+const scLiveBadge = document.getElementById("scLiveBadge");
 const orientCanvas = document.getElementById("orientationCube");
 const orientCtx = orientCanvas.getContext("2d");
 const bboxLabel = document.getElementById("bboxLabel");
@@ -935,12 +937,19 @@ for (const fb of document.querySelectorAll(".filter-btn")) {
 }
 
 // --- Health Check ---
+function updateSpellcastBadge(online) {
+  if (!scLiveBadge) return;
+  scLiveBadge.textContent = online ? "ONLINE" : "OFFLINE";
+  scLiveBadge.className = `badge ${online ? "PASS" : "SKIP"}`;
+}
+
 async function refreshHealth() {
   try {
     const res = await fetch("/api/health");
     const data = await res.json();
     const leaseOk = data.gpu_lease?.available ? "gpu-lease 連線正常" : "gpu-lease 不可用";
     healthBar.textContent = `Engine: ${data.engines.length} ｜ 並發上限: ${data.max_concurrent_heavy_stages} ｜ ${leaseOk}`;
+    updateSpellcastBadge(Boolean(data.spellcast_sidecar?.sidecar_online));
   } catch {
     healthBar.textContent = "健康檢查失敗";
   }
@@ -1026,7 +1035,7 @@ function renderJobList() {
         <span class="job-title">${job.asset_id}</span>
         <span class="badge ${job.status}">${job.status}</span>
       </div>
-      <div class="job-meta">${job.category} ｜ ${job.profile || "commercial_clean"} ｜ 面數: ${tris}${parts}</div>
+      <div class="job-meta">${job.asset_type || job.category} ｜ ${job.profile || "commercial_clean"} ｜ 面數: ${tris}${parts}</div>
       <div class="job-actions"></div>
     `;
 
@@ -1098,27 +1107,150 @@ async function refreshJobs() {
 
 document.getElementById("refreshBtn").addEventListener("click", refreshJobs);
 
-// --- File Upload Thumbnails ---
-function renderThumbs(files) {
-  thumbsEl.innerHTML = "";
-  for (const f of files) {
-    const img = document.createElement("img");
-    img.src = URL.createObjectURL(f);
-    img.title = f.name;
-    thumbsEl.appendChild(img);
+// --- 4-View Reference Image Upload Slots ---
+const VIEW_SLOTS = [
+  { key: "front", inputId: "refFront", previewId: "prevFront" },
+  { key: "back", inputId: "refBack", previewId: "prevBack" },
+  { key: "left", inputId: "refLeft", previewId: "prevLeft" },
+  { key: "right", inputId: "refRight", previewId: "prevRight" },
+];
+
+function updateRefModeHint() {
+  if (!refModeHint) return;
+  const filled = VIEW_SLOTS.filter((s) => {
+    const el = document.getElementById(s.inputId);
+    return el && el.files && el.files.length > 0;
+  }).length;
+  if (filled === 0) refModeHint.textContent = "1 張正面＝單視角；2–4 張＝多視角";
+  else if (filled === 1) refModeHint.textContent = "已選 1 張（單視角 image_to_3d）";
+  else refModeHint.textContent = `已選 ${filled} 張（多視角 multiview_to_3d）`;
+}
+
+function updateSlotPreview(slot) {
+  const input = document.getElementById(slot.inputId);
+  const img = document.getElementById(slot.previewId);
+  if (!input || !img) return;
+  const wrap = input.closest(".ref-slot");
+  const placeholder = wrap?.querySelector(".ref-placeholder");
+  const clearBtn = wrap?.querySelector(".ref-clear");
+  const file = input.files && input.files[0];
+  if (file) {
+    img.src = URL.createObjectURL(file);
+    img.hidden = false;
+    if (placeholder) placeholder.hidden = true;
+    if (clearBtn) clearBtn.hidden = false;
+    wrap?.classList.add("has-file");
+  } else {
+    img.removeAttribute("src");
+    img.hidden = true;
+    if (placeholder) placeholder.hidden = false;
+    if (clearBtn) clearBtn.hidden = true;
+    wrap?.classList.remove("has-file");
+  }
+  updateRefModeHint();
+}
+
+for (const slot of VIEW_SLOTS) {
+  const input = document.getElementById(slot.inputId);
+  if (!input) continue;
+  const wrap = input.closest(".ref-slot");
+  input.addEventListener("change", () => updateSlotPreview(slot));
+  if (wrap) {
+    wrap.addEventListener("dragover", (e) => { e.preventDefault(); wrap.classList.add("dragover"); });
+    wrap.addEventListener("dragleave", () => wrap.classList.remove("dragover"));
+    wrap.addEventListener("drop", (e) => {
+      e.preventDefault();
+      wrap.classList.remove("dragover");
+      if (e.dataTransfer?.files?.length) {
+        const dt = new DataTransfer();
+        dt.items.add(e.dataTransfer.files[0]);
+        input.files = dt.files;
+        updateSlotPreview(slot);
+      }
+    });
+    const clearBtn = wrap.querySelector(".ref-clear");
+    if (clearBtn) {
+      clearBtn.addEventListener("click", (e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        input.value = "";
+        updateSlotPreview(slot);
+      });
+    }
   }
 }
-refInput.addEventListener("change", () => renderThumbs(refInput.files));
-dropzone.addEventListener("dragover", (e) => { e.preventDefault(); dropzone.classList.add("dragover"); });
-dropzone.addEventListener("dragleave", () => dropzone.classList.remove("dragover"));
-dropzone.addEventListener("drop", (e) => {
-  e.preventDefault();
-  dropzone.classList.remove("dragover");
-  if (e.dataTransfer?.files?.length) {
-    refInput.files = e.dataTransfer.files;
-    renderThumbs(refInput.files);
+
+// --- Flexible Category Presets ---
+if (categorySelect) {
+  categorySelect.addEventListener("change", () => {
+    const val = categorySelect.value;
+    if (customTypeWrap) customTypeWrap.style.display = val === "custom" ? "flex" : "none";
+    const rigChk = jobForm?.elements?.enable_rigging;
+    if (["hero", "character", "npc", "creature"].includes(val)) {
+      if (targetTrisInput) targetTrisInput.value = "20000";
+      if (rigChk && ["character", "npc"].includes(val)) rigChk.checked = true;
+    } else if (["modular", "environment"].includes(val)) {
+      if (targetTrisInput) targetTrisInput.value = "3500";
+    } else {
+      if (targetTrisInput) targetTrisInput.value = "4000";
+    }
+  });
+}
+
+// --- RAG 3D Asset Search ---
+const ragSearchBtn = document.getElementById("ragSearchBtn");
+const ragQueryInput = document.getElementById("ragQueryInput");
+const ragCategorySelect = document.getElementById("ragCategorySelect");
+const ragMaxTrisInput = document.getElementById("ragMaxTrisInput");
+const ragRiggedChk = document.getElementById("ragRiggedChk");
+const ragStatus = document.getElementById("ragStatus");
+const ragResults = document.getElementById("ragResults");
+
+async function runRagSearch() {
+  if (!ragQueryInput || !ragStatus || !ragResults) return;
+  const q = ragQueryInput.value.trim();
+  if (!q) {
+    ragStatus.textContent = "請先輸入關鍵字";
+    return;
   }
-});
+  const params = new URLSearchParams({ q });
+  if (ragCategorySelect?.value) params.set("category", ragCategorySelect.value);
+  if (ragMaxTrisInput?.value) params.set("max_tris", ragMaxTrisInput.value);
+  if (ragRiggedChk?.checked) params.set("rigged_only", "true");
+  ragStatus.textContent = "檢索中…";
+  ragResults.innerHTML = "";
+  try {
+    const r = await fetch(`/api/rag/search?${params.toString()}`);
+    const data = await r.json();
+    if (!r.ok) {
+      ragStatus.textContent = `檢索失敗：${data.detail || r.status}`;
+      return;
+    }
+    const hits = data.hits || data.results || [];
+    ragStatus.textContent = `命中 ${hits.length} 筆`;
+    for (const h of hits) {
+      const btn = document.createElement("button");
+      btn.type = "button";
+      btn.className = "btn small";
+      btn.style.cssText = "text-align:left;display:flex;justify-content:space-between;gap:4px;";
+      const score = typeof h.score === "number" ? h.score.toFixed(2) : "-";
+      btn.innerHTML = `<span>${h.asset_id} <small style="color:var(--muted)">(${h.category}, ${h.tris ?? "-"} tris)</small></span><span class="badge ${h.reuse_recommended ? "PASS" : "WARN"}">${score}</span>`;
+      btn.addEventListener("click", () => {
+        const match = jobsCache.find((j) => j.asset_id === h.asset_id);
+        if (match) selectJob(match);
+      });
+      ragResults.appendChild(btn);
+    }
+  } catch (err) {
+    ragStatus.textContent = `檢索錯誤：${err}`;
+  }
+}
+if (ragSearchBtn) ragSearchBtn.addEventListener("click", runRagSearch);
+if (ragQueryInput) {
+  ragQueryInput.addEventListener("keydown", (e) => {
+    if (e.key === "Enter") { e.preventDefault(); runRagSearch(); }
+  });
+}
 
 // --- Submit Job ---
 jobForm.addEventListener("submit", async (e) => {
@@ -1157,12 +1289,13 @@ if (scRefreshBtn && scExportList) {
     try {
       const r = await fetch("/api/spellcast/exports");
       const data = await r.json();
+      updateSpellcastBadge(Boolean(data.sidecar_online));
       scExportList.innerHTML = "";
       if (!data.sidecar_available) {
         scStatus.textContent = "側車 exports 目錄尚未建立";
         return;
       }
-      scStatus.textContent = `找到 ${data.count} 個檔案`;
+      scStatus.textContent = `找到 ${data.count} 個檔案（${data.sidecar_online ? "側車在線" : "側車離線"}）`;
       for (const f of data.files || []) {
         const row = document.createElement("div");
         row.style.cssText = "display:flex;justify-content:space-between;align-items:center;gap:4px;font-size:11px;background:var(--panel-alt);padding:4px 6px;border-radius:5px;";
@@ -1175,10 +1308,19 @@ if (scRefreshBtn && scExportList) {
         btn.textContent = "Import";
         btn.addEventListener("click", async () => {
           scStatus.textContent = `匯入 ${f.name} 中…`;
+          const cat = document.getElementById("scCategorySelect")?.value || "prop";
+          const runRetopo = document.getElementById("scRetopoChk")?.checked ?? true;
+          const enableRig = document.getElementById("scRigChk")?.checked ?? false;
           const ir = await fetch("/api/spellcast/import", {
             method: "POST",
             headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ rel_path: f.rel_path, category: "prop", profile: "personal_unrestricted" }),
+            body: JSON.stringify({
+              rel_path: f.rel_path,
+              category: cat,
+              profile: "personal_unrestricted",
+              run_retopo_bake: runRetopo,
+              enable_rigging: enableRig,
+            }),
           });
           const ij = await ir.json();
           scStatus.textContent = ir.ok ? `已接力任務 ${ij.job_id}` : `匯入失敗：${ij.detail || ir.status}`;
@@ -1190,6 +1332,45 @@ if (scRefreshBtn && scExportList) {
       }
     } catch (err) {
       scStatus.textContent = `掃描失敗：${err}`;
+    }
+  });
+}
+
+// --- Theme Kit Batch Generator (M-H) ---
+const kitSubmitBtn = document.getElementById("kitSubmitBtn");
+const kitThemeInput = document.getElementById("kitThemeInput");
+const kitDryRunChk = document.getElementById("kitDryRunChk");
+const kitStatus = document.getElementById("kitStatus");
+if (kitSubmitBtn && kitThemeInput && kitStatus) {
+  kitSubmitBtn.addEventListener("click", async () => {
+    const theme = kitThemeInput.value.trim();
+    if (!theme) {
+      kitStatus.textContent = "請先輸入主題描述";
+      return;
+    }
+    kitSubmitBtn.disabled = true;
+    kitStatus.textContent = "排程主題包中…";
+    try {
+      const r = await fetch("/api/kits", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          theme,
+          dry_run: kitDryRunChk ? kitDryRunChk.checked : true,
+          mock_vlm: true,
+        }),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        kitStatus.textContent = `排程失敗：${data.detail || r.status}`;
+      } else {
+        kitStatus.textContent = `已排程 ${data.kit_name}（${data.item_count} 件，併發上限 ${data.max_concurrent_heavy_stages}）`;
+        refreshJobs();
+      }
+    } catch (err) {
+      kitStatus.textContent = `送出錯誤：${err}`;
+    } finally {
+      kitSubmitBtn.disabled = false;
     }
   });
 }

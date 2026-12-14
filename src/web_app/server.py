@@ -45,8 +45,16 @@ from src.asset_factory.generators.dispatcher import (
     GeneratorLicenseError,
     VALID_PROFILES,
 )
-from src.asset_factory.manifest import LicenseComplianceError
-from src.asset_factory.spellcast_bridge import import_from_spellcast, list_spellcast_exports
+from src.asset_factory.manifest import (
+    CATEGORY_PRESETS,
+    LicenseComplianceError,
+    resolve_category_and_type,
+)
+from src.asset_factory.spellcast_bridge import (
+    import_from_spellcast,
+    list_spellcast_exports,
+    probe_spellcast_sidecar,
+)
 from src.mcp_servers.game_server import import_engine_asset
 
 STATIC_DIR = os.path.join(os.path.dirname(os.path.realpath(__file__)), "static")
@@ -368,12 +376,36 @@ def create_app() -> FastAPI:
             "vendor_mounted": os.path.isdir(VENDOR_DIR),
             "profiles": list(VALID_PROFILES),
             "default_profile": "personal_unrestricted",
+            "category_presets": list(CATEGORY_PRESETS),
             "commercial_engines": sorted(COMMERCIAL_MESH_ENGINES),
             "engines": sorted(ALL_SUPPORTED_ENGINES) + ["skintokens"],
             "high_poly_threshold": HIGH_POLY_THRESHOLD,
             "preview_lod_max_tris": PREVIEW_LOD_MAX_TRIS,
+            "spellcast_sidecar": probe_spellcast_sidecar(),
             "gpu_lease": _gpu_lease_summary(),
         }
+
+    @app.get("/api/rag/search")
+    def rag_search(
+        q: str = "",
+        category: str = "",
+        max_tris: int | None = None,
+        rigged_only: bool = False,
+        top_k: int = 5,
+    ) -> dict[str, Any]:
+        query = (q or "").strip()
+        if not query:
+            raise HTTPException(status_code=400, detail="Query parameter 'q' is required")
+        canonical_cat = resolve_category_and_type(category)[0] if (category or "").strip() else None
+        from src.asset_factory.asset_rag import search_3d_assets
+
+        return search_3d_assets(
+            query=query,
+            category=canonical_cat,
+            max_tris=max_tris,
+            rigged_only=bool(rigged_only),
+            top_k=max(1, min(int(top_k or 5), 20)),
+        )
 
     @app.get("/api/jobs")
     def list_jobs() -> dict[str, Any]:
@@ -424,6 +456,7 @@ def create_app() -> FastAPI:
         asset_id: str = Form(""),
         prompt: str = Form(""),
         category: str = Form("prop"),
+        custom_type: str = Form(""),
         profile: str = Form("personal_unrestricted"),
         mesh_engine: str = Form(""),
         part_split: bool = Form(False),
@@ -433,33 +466,59 @@ def create_app() -> FastAPI:
         dry_run_gen: bool = Form(False),
         target_tris: int = Form(4000),
         tex_size: int = Form(512),
+        ref_front: UploadFile | None = File(default=None),
+        ref_back: UploadFile | None = File(default=None),
+        ref_left: UploadFile | None = File(default=None),
+        ref_right: UploadFile | None = File(default=None),
         reference_images: list[UploadFile] = File(default=[]),
     ) -> JSONResponse:
-        if category not in ("prop", "hero", "modular"):
-            raise HTTPException(status_code=400, detail=f"Invalid category: {category}")
+        canonical_category, asset_type = resolve_category_and_type(category, custom_type)
 
         slug = _safe_slug(asset_id or prompt[:24] or "asset")
         saved_refs: list[str] = []
+        reference_views: dict[str, str] = {}
+        upload_sub: str | None = None
+
+        async def _save_upload(uf: UploadFile, target_stem: str) -> str | None:
+            nonlocal upload_sub
+            if not uf or not uf.filename:
+                return None
+            ext = os.path.splitext(uf.filename)[1].lower() or ".png"
+            if ext not in (".png", ".jpg", ".jpeg", ".webp"):
+                raise HTTPException(status_code=400, detail=f"Unsupported image extension: {ext}")
+            content = await uf.read()
+            if not content:
+                return None
+            if upload_sub is None:
+                upload_sub = os.path.join(UPLOADS_DIR, f"{slug}_{uuid.uuid4().hex[:6]}")
+                os.makedirs(upload_sub, exist_ok=True)
+            dst = os.path.join(upload_sub, f"{target_stem}{ext}")
+            with open(dst, "wb") as f:
+                f.write(content)
+            return dst
+
+        for view_name, uf in (
+            ("front", ref_front),
+            ("back", ref_back),
+            ("left", ref_left),
+            ("right", ref_right),
+        ):
+            if uf is not None:
+                saved = await _save_upload(uf, view_name)
+                if saved:
+                    saved_refs.append(saved)
+                    reference_views[view_name] = saved
+
         if reference_images:
-            upload_sub = os.path.join(UPLOADS_DIR, f"{slug}_{uuid.uuid4().hex[:6]}")
-            os.makedirs(upload_sub, exist_ok=True)
             for idx, uf in enumerate(reference_images):
-                if not uf.filename:
-                    continue
-                ext = os.path.splitext(uf.filename)[1].lower() or ".png"
-                if ext not in (".png", ".jpg", ".jpeg", ".webp"):
-                    raise HTTPException(status_code=400, detail=f"Unsupported image extension: {ext}")
-                dst = os.path.join(upload_sub, f"ref_{idx}{ext}")
-                content = await uf.read()
-                if content:
-                    with open(dst, "wb") as f:
-                        f.write(content)
-                    saved_refs.append(dst)
+                saved = await _save_upload(uf, f"ref_{idx}")
+                if saved:
+                    saved_refs.append(saved)
 
         try:
             state = submit_asset_job(
                 asset_id=slug,
-                category=category,
+                category=canonical_category,
                 profile=profile,
                 prompt=prompt.strip(),
                 reference_images=saved_refs or None,
@@ -475,6 +534,13 @@ def create_app() -> FastAPI:
                 artifacts_root=ARTIFACTS_ROOT,
                 auto_run=False,
             )
+            state["asset_type"] = asset_type
+            if reference_views:
+                state["reference_views"] = list(reference_views.keys())
+            st_dir = state.get("staging_dir")
+            if st_dir and os.path.isdir(st_dir):
+                with open(os.path.join(st_dir, "job_state.json"), "w", encoding="utf-8") as f:
+                    json.dump(state, f, indent=2, ensure_ascii=False)
         except (GeneratorLicenseError, LicenseComplianceError, ValueError) as exc:
             raise HTTPException(status_code=400, detail=str(exc))
 
@@ -564,19 +630,40 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=400, detail=str(exc))
         return result
 
+    @app.post("/api/kits", status_code=202)
+    def submit_kit(payload: dict[str, Any]) -> JSONResponse:
+        theme = str(payload.get("theme") or "").strip()
+        if not theme and not payload.get("items"):
+            raise HTTPException(status_code=400, detail="theme or items is required")
+        from src.asset_factory.kit_generator import expand_theme_to_kit_manifest, run_theme_kit_batch
+
+        km = expand_theme_to_kit_manifest(
+            theme=theme or "custom kit",
+            kit_name=str(payload.get("kit_name") or ""),
+            items=payload.get("items"),
+            use_llm=bool(payload.get("use_llm", False)),
+            profile=str(payload.get("profile") or "personal_unrestricted"),
+        )
+        res = run_theme_kit_batch(
+            km,
+            dry_run=bool(payload.get("dry_run", True)),
+            mock_vlm=bool(payload.get("mock_vlm", True)),
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        return JSONResponse(status_code=202, content=res)
+
     @app.get("/api/spellcast/exports")
     def spellcast_exports() -> dict[str, Any]:
         return list_spellcast_exports()
 
     @app.post("/api/spellcast/import", status_code=202)
     def spellcast_import(req: SpellcastImportRequest) -> JSONResponse:
-        if req.category not in ("prop", "hero", "modular"):
-            raise HTTPException(status_code=400, detail=f"Invalid category: {req.category}")
+        canonical_category, _asset_type = resolve_category_and_type(req.category)
         try:
             state = import_from_spellcast(
                 req.rel_path,
                 asset_id=req.asset_id,
-                category=req.category,
+                category=canonical_category,
                 profile=req.profile,
                 enable_rigging=req.enable_rigging,
                 run_retopo_bake=req.run_retopo_bake,

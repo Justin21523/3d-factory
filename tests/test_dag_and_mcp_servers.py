@@ -205,6 +205,8 @@ class TestDagAndMcpServers(unittest.TestCase):
             "run_asset_qc",
             "retry_asset_stage",
             "export_engine_variants",
+            "search_3d_assets",
+            "submit_theme_kit",
         }
         expected_game = {
             "export_validate_glb",

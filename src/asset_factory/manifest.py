@@ -14,6 +14,55 @@ SCHEMA_VERSION = "2.0.0"
 VALID_CATEGORIES = ("hero", "prop", "modular")
 VALID_PROFILES = ("commercial_clean", "research", "personal_unrestricted")
 
+CATEGORY_PRESETS: tuple[str, ...] = (
+    "prop",
+    "hero",
+    "modular",
+    "character",
+    "npc",
+    "creature",
+    "weapon",
+    "clothing",
+    "environment",
+    "vehicle",
+    "custom",
+)
+
+# Maps user-facing open asset types onto canonical QC/pipeline categories.
+CATEGORY_ALIAS_MAP: dict[str, str] = {
+    "prop": "prop",
+    "hero": "hero",
+    "modular": "modular",
+    "character": "hero",
+    "npc": "hero",
+    "creature": "hero",
+    "avatar": "hero",
+    "weapon": "prop",
+    "clothing": "prop",
+    "armor": "prop",
+    "vehicle": "prop",
+    "item": "prop",
+    "environment": "modular",
+    "building": "modular",
+    "terrain": "modular",
+    "architecture": "modular",
+    "custom": "prop",
+}
+
+
+def resolve_category_and_type(category: str, custom_type: str = "") -> tuple[str, str]:
+    """Map an open-ended user category / custom_type to (canonical_qc_category, display_asset_type)."""
+    raw_cat = (category or "prop").strip().lower()
+    raw_custom = (custom_type or "").strip()
+    if raw_cat in CATEGORY_ALIAS_MAP:
+        canonical = CATEGORY_ALIAS_MAP[raw_cat]
+    elif raw_cat in VALID_CATEGORIES:
+        canonical = raw_cat
+    else:
+        canonical = "prop"
+    asset_type = raw_custom if (raw_cat == "custom" and raw_custom) else (raw_custom or raw_cat or canonical)
+    return canonical, asset_type
+
 # Forbidden license / model substrings under profile == "commercial_clean"
 FORBIDDEN_COMMERCIAL_MARKERS: tuple[str, ...] = (
     "cc-by-nc",
@@ -127,12 +176,14 @@ def create_manifest(
     category: str,
     *,
     profile: str = "commercial_clean",
+    asset_type: str = "",
     components: list[str] | None = None,
     licenses: list[str] | None = None,
     prompt: str = "",
     extra_provenance: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """Create and validate a new asset_manifest.json v2.0.0 dict."""
+    canonical_category, resolved_type = resolve_category_and_type(category, asset_type)
     safe_id = re.sub(r"[^A-Za-z0-9_.-]+", "_", asset_id.strip()).strip("_") or "asset"
     comp_list = list(components if components is not None else ["trellis32", "blender-4.5"])
     lic_list = list(licenses if licenses is not None else ["MIT", "GPL-3.0-tool-output"])
@@ -153,7 +204,8 @@ def create_manifest(
     manifest: dict[str, Any] = {
         "schema_version": SCHEMA_VERSION,
         "asset_id": safe_id,
-        "category": category,
+        "category": canonical_category,
+        "asset_type": resolved_type,
         "profile": profile,
         "prompt": prompt,
         "created_at": _now_iso(),

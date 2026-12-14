@@ -617,6 +617,15 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
 
     # All stages passed -> move atomically into published/<category>/<asset_id>/
     _move_to_published(root, state, master_glb, manifest)
+    try:
+        from .asset_rag import index_published_assets
+
+        index_published_assets(
+            published_root=os.path.join(root, "published"),
+            store_dir=os.path.join(root, "rag_store"),
+        )
+    except Exception:
+        pass
     return state
 
 

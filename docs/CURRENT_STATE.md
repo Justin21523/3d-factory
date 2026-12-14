@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-13（P2-6B Spoke B v1.0 壓軸結案：`agent-gate` 四道閘門＋RL-2 PPO＋6TB 歸檔）  
-- **目前階段**：**Spoke B v1.0 正式結案（Phase 0 ～ P2-6B 完成；全專案 97 項測試：96 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-13（P3-1 Spoke B v2.1：3D 資產多模態 RAG＋階段式批次主題包產線結案）  
+- **目前階段**：**Spoke B v2.1（P3-1 完成；全專案 100 項測試：99 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -106,7 +106,11 @@
   - **6TB 實歸檔與校驗**：`scripts/archive_to_6tb.sh` 已將 `artifacts/published/`（6 組資產、77 檔）與 `artifacts/reports/`（2 檔）鏡像至 `/mnt/backup6tb/3d_factory_archive/`（**79 檔、147 MB、`SHA256SUMS.txt` 全數 `OK`**）。
   - **總結案報告**：[docs/SPOKE_B_V1_CLOSURE_REPORT.md](SPOKE_B_V1_CLOSURE_REPORT.md)。
   - **總測試**：新增 `tests/test_rl_and_agent_gate_p26b.py`（4/4 通過），全專案 **97 項測試（96 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
-- **下一步**：Spoke B v1.0 結案，可銜接下一順位共用底座 **`M18｜agent-autonomy-lab`**。
+- **P3-1（2026-12-13，Spoke B v2.1：M-F 3D 資產 RAG＋M-H 階段式批次主題包）**：
+  - **M-F（`src/asset_factory/asset_rag.py`）**：本地嵌入式 **LanceDB**（`artifacts/rag_store/assets_3d.lance`，透過既有 `rag/venv` 唯讀呼叫 `lancedb 0.42.1`，零全域改動、離線零外網），已入庫全部 **6 組真實已發佈資產**。實測 `search_3d_assets("treasure chest", max_tris=5000)` 精準命中 `iron_chest_smoke`（排除百萬面 `iron_chest_partcrafter`）、`rigged_only=True` 精準排序 **`hero_m12d_upgraded`** 第 1 名（`score: 0.913`, `reuse_recommended: true`）。已接線進 `dag_orchestrator.py`（發佈自動入庫）與 `create_server.py`（新增 `search_3d_assets` MCP 工具）。
+  - **M-H（`src/asset_factory/kit_generator.py`）**：Stage-wise Batching 階段式批次主題包調度（嚴守 `MAX_CONCURRENT_HEAVY_STAGES = 2`），支援離線藍圖展開或 `:8082` `llm-local/iq3s` 主題展開；已接線至 Web App（`POST /api/kits`＋`Generate Theme Kit` 折疊區）、Discord Bot（`/gen_kit`，`.venv-bot` `BOT_BUILD_OK Client`）與 `create_server.py`（`submit_theme_kit` MCP 工具）。
+  - **總測試**：新增 `tests/test_asset_rag_and_kit_batch.py`（3/3 通過，2.14s），全專案 **100 項測試（99 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **下一步**：持續擴充 v2.1/v2.2 功能，或銜接下一順位共用底座 **`M18｜agent-autonomy-lab`**。
 
 ## Unity 驗收（2026-12-13）
 

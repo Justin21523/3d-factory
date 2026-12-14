@@ -159,12 +159,53 @@ def export_engine_variants(
     }
 
 
+def search_3d_assets(
+    query: str,
+    category: str | None = None,
+    max_tris: int | None = None,
+    rigged_only: bool = False,
+    min_score: float = 0.75,
+    top_k: int = 5,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Semantic + structured filter search over published 3D assets (Module M-F LanceDB RAG)."""
+    from src.asset_factory.asset_rag import search_3d_assets as _search
+
+    return _search(
+        query=query,
+        category=category,
+        max_tris=max_tris,
+        rigged_only=rigged_only,
+        min_score=min_score,
+        top_k=top_k,
+        store_dir=os.path.join(os.path.abspath(artifacts_root), "rag_store"),
+    )
+
+
+def submit_theme_kit(
+    theme: str,
+    kit_name: str = "",
+    items: list[dict[str, Any]] | None = None,
+    use_llm: bool = False,
+    dry_run: bool = True,
+    mock_vlm: bool = True,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Expand and run a stage-wise batch 3D theme kit (Module M-H)."""
+    from src.asset_factory.kit_generator import expand_theme_to_kit_manifest, run_theme_kit_batch
+
+    km = expand_theme_to_kit_manifest(theme=theme, kit_name=kit_name, items=items, use_llm=use_llm)
+    return run_theme_kit_batch(km, dry_run=dry_run, mock_vlm=mock_vlm, artifacts_root=artifacts_root)
+
+
 TOOL_REGISTRY: dict[str, Any] = {
     "submit_asset_job": submit_asset_job,
     "get_asset_job_status": get_asset_job_status,
     "run_asset_qc": run_asset_qc,
     "retry_asset_stage": retry_asset_stage,
     "export_engine_variants": export_engine_variants,
+    "search_3d_assets": search_3d_assets,
+    "submit_theme_kit": submit_theme_kit,
 }
 
 

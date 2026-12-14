@@ -21,6 +21,7 @@ from src.asset_factory.dag_orchestrator import (
     run_asset_dag,
     submit_asset_job,
 )
+from src.asset_factory.manifest import resolve_category_and_type
 from src.mcp_servers.game_server import import_engine_asset
 
 GPU_LEASE_BIN = os.environ.get("GPU_LEASE_BIN", "/home/justin/.local/bin/gpu-lease")
@@ -143,6 +144,7 @@ def handle_gen3d(
     asset_id: str = "",
     reference_images: list[str] | None = None,
     category: str = "prop",
+    custom_type: str = "",
     profile: str = "personal_unrestricted",
     mesh_engine: str | None = None,
     target_tris: int = 0,
@@ -161,10 +163,11 @@ def handle_gen3d(
     if not (prompt and prompt.strip()) and not reference_images:
         return {"ok": False, "authorized": True, "error": "prompt or reference_images is required"}
 
+    canonical_category, asset_type = resolve_category_and_type(category, custom_type)
     slug = _safe_slug(asset_id or prompt[:24] or "discord_asset")
     state = submit_asset_job(
         asset_id=slug,
-        category=category,
+        category=canonical_category,
         profile=profile,
         prompt=prompt.strip(),
         reference_images=reference_images or None,
@@ -179,6 +182,11 @@ def handle_gen3d(
         artifacts_root=artifacts_root,
         auto_run=False,
     )
+    state["asset_type"] = asset_type
+    st_dir = state.get("staging_dir")
+    if st_dir and os.path.isdir(st_dir):
+        with open(os.path.join(st_dir, "job_state.json"), "w", encoding="utf-8") as f:
+            json.dump(state, f, indent=2, ensure_ascii=False)
     if auto_run:
         state = run_asset_dag(state["job_id"], artifacts_root=artifacts_root)
     return {
@@ -189,6 +197,8 @@ def handle_gen3d(
         "status": state["status"],
         "profile": state["profile"],
         "category": state["category"],
+        "asset_type": asset_type,
+        "reference_count": len(reference_images or []),
         "state": state,
     }
 
@@ -389,15 +399,79 @@ def handle_spellcast(
     if not rel_path or not rel_path.strip():
         return {"ok": True, "authorized": True, **list_spellcast_exports()}
     try:
+        canonical_category, asset_type = resolve_category_and_type(category)
         state = import_from_spellcast(
             rel_path.strip(),
             asset_id=asset_id or _safe_slug(os.path.splitext(os.path.basename(rel_path))[0]),
-            category=category,
+            category=canonical_category,
             enable_rigging=bool(enable_rigging),
             run_retopo_bake=bool(run_retopo_bake),
             artifacts_root=artifacts_root,
             auto_run=auto_run,
         )
-        return {"ok": True, "authorized": True, "job_id": state["job_id"], "asset_id": state["asset_id"], "status": state["status"], "state": state}
+        return {
+            "ok": True,
+            "authorized": True,
+            "job_id": state["job_id"],
+            "asset_id": state["asset_id"],
+            "category": state["category"],
+            "asset_type": asset_type,
+            "status": state["status"],
+            "state": state,
+        }
     except Exception as exc:
         return {"ok": False, "authorized": True, "error": str(exc)}
+
+
+def handle_search(
+    *,
+    user_id: int | str,
+    query: str,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    category: str | None = None,
+    max_tris: int | None = None,
+    rigged_only: bool = False,
+    top_k: int = 5,
+) -> dict[str, Any]:
+    """Semantic search across the local LanceDB 3D asset RAG store (Module M-F)."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    q = (query or "").strip()
+    if not q:
+        return {"ok": False, "authorized": True, "error": "query is required"}
+    from src.asset_factory.asset_rag import search_3d_assets
+
+    canonical_cat = resolve_category_and_type(category)[0] if (category or "").strip() else None
+    res = search_3d_assets(
+        query=q,
+        category=canonical_cat,
+        max_tris=max_tris,
+        rigged_only=bool(rigged_only),
+        top_k=max(1, min(int(top_k or 5), 20)),
+    )
+    return {"ok": True, "authorized": True, **res}
+
+
+def handle_gen_kit(
+    *,
+    user_id: int | str,
+    theme: str,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    kit_name: str = "",
+    use_llm: bool = False,
+    dry_run: bool = True,
+    mock_vlm: bool = True,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Expand and schedule a stage-wise batch theme kit (Module M-H)."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    if not theme or not theme.strip():
+        return {"ok": False, "authorized": True, "error": "theme is required"}
+    from src.asset_factory.kit_generator import expand_theme_to_kit_manifest, run_theme_kit_batch
+
+    km = expand_theme_to_kit_manifest(theme=theme.strip(), kit_name=kit_name, use_llm=use_llm)
+    rep = run_theme_kit_batch(km, dry_run=dry_run, mock_vlm=mock_vlm, artifacts_root=artifacts_root)
+    return {"authorized": True, **rep}

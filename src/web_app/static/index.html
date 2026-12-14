@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>3D Factory Local Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261213v4" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261214v5" />
   <script type="importmap">
   {
     "imports": {
@@ -38,20 +38,57 @@
           <textarea name="prompt" rows="3" placeholder="e.g. stylized medieval wooden treasure chest with dark iron bands"></textarea>
         </label>
 
-        <label>Reference Images
-          <div class="dropzone" id="dropzone">
-            <span class="hint">拖曳圖片至此，或點擊選擇（支援 PNG / JPG / WebP）</span>
-            <input type="file" id="refInput" name="reference_images" accept=".png,.jpg,.jpeg,.webp" multiple />
+        <div class="ref-section">
+          <div class="ref-header">
+            <span>Reference Images (4-View)</span>
+            <span class="hint" id="refModeHint" style="margin:0;">1 張正面＝單視角；2–4 張＝多視角</span>
           </div>
-          <div class="thumbs" id="thumbs"></div>
-        </label>
+          <div class="ref-grid">
+            <div class="ref-slot" data-view="front">
+              <div class="ref-slot-label">Front</div>
+              <img class="ref-preview" id="prevFront" alt="Front" hidden />
+              <span class="ref-placeholder">+ 正面</span>
+              <input type="file" id="refFront" name="ref_front" accept=".png,.jpg,.jpeg,.webp" aria-label="Front Reference Image" />
+              <button type="button" class="ref-clear" data-clear="front" title="清除正面" hidden>×</button>
+            </div>
+            <div class="ref-slot" data-view="back">
+              <div class="ref-slot-label">Back</div>
+              <img class="ref-preview" id="prevBack" alt="Back" hidden />
+              <span class="ref-placeholder">+ 背面</span>
+              <input type="file" id="refBack" name="ref_back" accept=".png,.jpg,.jpeg,.webp" aria-label="Back Reference Image" />
+              <button type="button" class="ref-clear" data-clear="back" title="清除背面" hidden>×</button>
+            </div>
+            <div class="ref-slot" data-view="left">
+              <div class="ref-slot-label">Left</div>
+              <img class="ref-preview" id="prevLeft" alt="Left" hidden />
+              <span class="ref-placeholder">+ 左側</span>
+              <input type="file" id="refLeft" name="ref_left" accept=".png,.jpg,.jpeg,.webp" aria-label="Left Reference Image" />
+              <button type="button" class="ref-clear" data-clear="left" title="清除左側" hidden>×</button>
+            </div>
+            <div class="ref-slot" data-view="right">
+              <div class="ref-slot-label">Right</div>
+              <img class="ref-preview" id="prevRight" alt="Right" hidden />
+              <span class="ref-placeholder">+ 右側</span>
+              <input type="file" id="refRight" name="ref_right" accept=".png,.jpg,.jpeg,.webp" aria-label="Right Reference Image" />
+              <button type="button" class="ref-clear" data-clear="right" title="清除右側" hidden>×</button>
+            </div>
+          </div>
+        </div>
 
         <div class="row2">
           <label>Category
-            <select name="category">
+            <select name="category" id="categorySelect">
               <option value="prop">prop</option>
               <option value="hero">hero</option>
+              <option value="character">character</option>
+              <option value="npc">npc</option>
+              <option value="creature">creature</option>
               <option value="modular">modular</option>
+              <option value="environment">environment</option>
+              <option value="weapon">weapon</option>
+              <option value="clothing">clothing</option>
+              <option value="vehicle">vehicle</option>
+              <option value="custom">custom</option>
             </select>
           </label>
           <label>Profile
@@ -62,6 +99,10 @@
             </select>
           </label>
         </div>
+
+        <label id="customTypeWrap" style="display:none;">Custom Type
+          <input type="text" name="custom_type" id="customTypeInput" placeholder="e.g. sci-fi drone, fantasy potion" />
+        </label>
 
         <label>Mesh Engine
           <select name="mesh_engine">
@@ -119,14 +160,42 @@
       </form>
 
       <details style="margin-top:12px;border-top:1px solid var(--border);padding-top:8px;">
-        <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--accent);">Import from Spellcast3D</summary>
+        <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--accent);">Search 3D Assets (RAG)</summary>
+        <p class="hint">語意檢索本地 LanceDB 資產庫，點擊結果直接載入 3D 視口。</p>
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <input type="text" id="ragQueryInput" placeholder="e.g. treasure chest, hero character" style="padding:4px 6px;font-size:11px;" />
+          <div class="row2">
+            <select id="ragCategorySelect" style="padding:3px 5px;font-size:11px;">
+              <option value="">All Categories</option>
+              <option value="prop">prop</option>
+              <option value="hero">hero</option>
+              <option value="modular">modular</option>
+            </select>
+            <input type="number" id="ragMaxTrisInput" placeholder="Max Tris" min="100" step="500" style="padding:3px 5px;font-size:11px;background:var(--panel-alt);border:1px solid var(--border);color:var(--text);border-radius:6px;" />
+          </div>
+          <div style="display:flex;gap:6px;align-items:center;justify-content:space-between;">
+            <label class="inline" style="font-size:11px;"><input type="checkbox" id="ragRiggedChk" /> Rigged Only</label>
+            <button type="button" class="btn small" id="ragSearchBtn">Search</button>
+          </div>
+          <span class="hint" id="ragStatus" style="margin:0;">尚未查詢</span>
+          <div id="ragResults" style="display:flex;flex-direction:column;gap:4px;"></div>
+        </div>
+      </details>
+
+      <details style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px;">
+        <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--accent);">Import from Spellcast3D <span id="scLiveBadge" class="badge SKIP" style="margin-left:4px;">OFFLINE</span></summary>
         <p class="hint">掃描獨立側車 exports/ 目錄並一鍵接力送入 Spoke B QC 與發佈管線。</p>
         <div class="row2" style="margin-bottom:6px;">
           <label>Category
             <select id="scCategorySelect">
               <option value="prop" selected>prop</option>
               <option value="hero">hero</option>
+              <option value="character">character</option>
+              <option value="npc">npc</option>
               <option value="modular">modular</option>
+              <option value="environment">environment</option>
+              <option value="weapon">weapon</option>
+              <option value="custom">custom</option>
             </select>
           </label>
           <div style="display:flex;flex-direction:column;gap:3px;justify-content:center;font-size:11px;">
@@ -139,6 +208,19 @@
           <span class="hint" id="scStatus" style="margin:0;align-self:center;">尚未掃描</span>
         </div>
         <div id="scExportList" style="display:flex;flex-direction:column;gap:5px;"></div>
+      </details>
+
+      <details style="margin-top:10px;border-top:1px solid var(--border);padding-top:8px;">
+        <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--accent);">Generate Theme Kit</summary>
+        <p class="hint">以階段式批次（M-H）一次展開並排程主題包（預設 Dry Run 安全預覽）。</p>
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <input type="text" id="kitThemeInput" placeholder="e.g. medieval dungeon" style="padding:4px 6px;font-size:11px;" />
+          <div style="display:flex;gap:5px;align-items:center;">
+            <label class="inline" style="font-size:11px;"><input type="checkbox" id="kitDryRunChk" checked /> Dry Run</label>
+            <button type="button" class="btn small" id="kitSubmitBtn">Submit Kit</button>
+          </div>
+          <span class="hint" id="kitStatus" style="margin:0;">尚未送出</span>
+        </div>
       </details>
     </section>
 
@@ -274,6 +356,6 @@
     </section>
   </main>
 
-  <script type="module" src="/static/app.js?v=20261213v4"></script>
+  <script type="module" src="/static/app.js?v=20261214v5"></script>
 </body>
 </html>

@@ -30,7 +30,9 @@ from src.discord_bot.handlers import (
     handle_animate,
     handle_export,
     handle_gen3d,
+    handle_gen_kit,
     handle_qc,
+    handle_search,
     handle_spellcast,
     handle_status,
     is_authorized,
@@ -40,7 +42,19 @@ from src.discord_bot.handlers import (
 ARTIFACTS_ROOT = os.path.realpath(os.environ.get("FACTORY_ARTIFACTS_ROOT", DEFAULT_ARTIFACTS_ROOT))
 DISCORD_UPLOAD_DIR = os.path.join(ARTIFACTS_ROOT, "uploads", "discord")
 
-CategoryLiteral = Literal["prop", "hero", "modular"]
+CategoryLiteral = Literal[
+    "prop",
+    "hero",
+    "modular",
+    "character",
+    "npc",
+    "creature",
+    "weapon",
+    "clothing",
+    "environment",
+    "vehicle",
+    "custom",
+]
 ProfileLiteral = Literal["personal_unrestricted", "commercial_clean", "research"]
 EngineLiteral = Literal["godot", "unity", "threejs"]
 MeshEngineLiteral = Literal["trellis32", "pixal3d", "pixal3d_mv", "partcrafter", "holopart", "hunyuan21", "hunyuan2mv", "partpacker", "direct3d_s2"]
@@ -68,21 +82,27 @@ def build_discord_bot() -> Any:
     @tree.command(name="gen3d", description="Generate a 3D asset via Spoke B DAG pipeline")
     @app_commands.describe(
         prompt="Text prompt describing the 3D asset",
-        category="prop / hero / modular",
+        category="Asset type preset (prop, character, npc, environment, weapon, custom, etc.)",
+        custom_type="Optional custom asset type label (used when category=custom)",
         profile="personal_unrestricted (default), commercial_clean, or research",
         mesh_engine="Optional explicit mesh generation engine",
         target_tris="Optional target triangle budget",
         tex_size="Texture resolution (512 / 1024 / 2048)",
         seed="Deterministic random seed",
         part_split="Enable PartCrafter multi-part generation",
-        enable_rigging="Enable M12d hero auto-rigging (hero only)",
+        enable_rigging="Enable M12d hero auto-rigging (hero/character/npc)",
         motion_prompt="Optional motion prompt for hero animation",
-        image="Optional reference image attachment",
+        image="Optional single reference image (alias for front view)",
+        image_front="Optional Front orthographic reference image",
+        image_back="Optional Back orthographic reference image",
+        image_left="Optional Left orthographic reference image",
+        image_right="Optional Right orthographic reference image",
     )
     async def cmd_gen3d(
         interaction: discord.Interaction,
         prompt: str,
         category: CategoryLiteral = "prop",
+        custom_type: Optional[str] = None,
         profile: ProfileLiteral = "personal_unrestricted",
         mesh_engine: Optional[MeshEngineLiteral] = None,
         target_tris: Optional[int] = None,
@@ -92,18 +112,28 @@ def build_discord_bot() -> Any:
         enable_rigging: bool = False,
         motion_prompt: Optional[str] = None,
         image: Optional[discord.Attachment] = None,
+        image_front: Optional[discord.Attachment] = None,
+        image_back: Optional[discord.Attachment] = None,
+        image_left: Optional[discord.Attachment] = None,
+        image_right: Optional[discord.Attachment] = None,
     ) -> None:
         if not _allowed(interaction):
             return
 
         await interaction.response.defer(thinking=True)
         refs: list[str] = []
-        if image is not None:
-            os.makedirs(DISCORD_UPLOAD_DIR, exist_ok=True)
-            ext = os.path.splitext(image.filename or "ref.png")[1].lower() or ".png"
-            dst = os.path.join(DISCORD_UPLOAD_DIR, f"{uuid.uuid4().hex[:8]}{ext}")
-            await image.save(dst)
-            refs.append(dst)
+        os.makedirs(DISCORD_UPLOAD_DIR, exist_ok=True)
+        for view_name, att in (
+            ("front", image_front or image),
+            ("back", image_back),
+            ("left", image_left),
+            ("right", image_right),
+        ):
+            if att is not None:
+                ext = os.path.splitext(att.filename or "ref.png")[1].lower() or ".png"
+                dst = os.path.join(DISCORD_UPLOAD_DIR, f"{uuid.uuid4().hex[:8]}_{view_name}{ext}")
+                await att.save(dst)
+                refs.append(dst)
 
         res = handle_gen3d(
             user_id=interaction.user.id,
@@ -112,6 +142,7 @@ def build_discord_bot() -> Any:
             prompt=prompt,
             reference_images=refs or None,
             category=category,
+            custom_type=custom_type or "",
             profile=profile,
             mesh_engine=mesh_engine,
             target_tris=target_tris or 0,
@@ -128,8 +159,9 @@ def build_discord_bot() -> Any:
 
         job_id = res["job_id"]
         asset_id = res["asset_id"]
+        disp_type = res.get("asset_type") or category
         await interaction.followup.send(
-            f"已入列 3D 任務 `{job_id}`（資產 `{asset_id}`，類型 `{category}`，模式 `{profile}`）。完成後將回傳結果與 6 視角 QC 拼圖。"
+            f"已入列 3D 任務 `{job_id}`（資產 `{asset_id}`，類型 `{disp_type}`，參考圖 `{len(refs)}` 張，模式 `{profile}`）。完成後將回傳結果與 6 視角 QC 拼圖。"
         )
 
         final_state = await asyncio.to_thread(run_asset_dag, job_id, ARTIFACTS_ROOT)
@@ -280,12 +312,87 @@ def build_discord_bot() -> Any:
             await interaction.response.send_message(f"Spellcast 操作失敗：{res.get('error')}", ephemeral=True)
             return
         if not rel_path:
-            files = res.get("exports") or []
+            files = res.get("files") or res.get("exports") or []
+            online = "ONLINE" if res.get("sidecar_online") else "OFFLINE"
             lines = [f"- `{f['rel_path']}` ({f.get('size_bytes', 0)} B)" for f in files[:15]]
-            await interaction.response.send_message("**Spellcast3D Exports**\n" + ("\n".join(lines) or "目錄目前無檔案"))
+            await interaction.response.send_message(
+                f"**Spellcast3D Exports** (Sidecar `{online}` @ `{res.get('sidecar_url', 'http://127.0.0.1:8795')}`)\n"
+                + ("\n".join(lines) or "目錄目前無檔案")
+            )
             return
         await interaction.response.send_message(
-            f"已從 Spellcast3D 接力入列：`{res['job_id']}`（資產 `{res['asset_id']}`，類型 `{category}`）"
+            f"已從 Spellcast3D 接力入列：`{res['job_id']}`（資產 `{res['asset_id']}`，類型 `{res.get('asset_type', category)}`）"
+        )
+
+    @tree.command(name="search", description="Semantic search across local 3D asset RAG store (M-F)")
+    @app_commands.describe(
+        query="Search query (e.g. treasure chest, rigged hero)",
+        category="Optional category filter",
+        max_tris="Optional max triangle budget",
+        rigged_only="Only return rigged assets",
+        top_k="Maximum results (default 5)",
+    )
+    async def cmd_search(
+        interaction: discord.Interaction,
+        query: str,
+        category: Optional[CategoryLiteral] = None,
+        max_tris: Optional[int] = None,
+        rigged_only: bool = False,
+        top_k: int = 5,
+    ) -> None:
+        if not _allowed(interaction):
+            return
+        await interaction.response.defer(thinking=True)
+        res = await asyncio.to_thread(
+            handle_search,
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            query=query,
+            category=category,
+            max_tris=max_tris,
+            rigged_only=rigged_only,
+            top_k=top_k,
+        )
+        if not res.get("ok"):
+            await interaction.followup.send(f"檢索失敗：{res.get('error')}")
+            return
+        hits = res.get("hits") or res.get("results") or []
+        lines = [
+            f"- `{h.get('asset_id')}` ({h.get('category')}, {h.get('tris', '-')} tris, score `{h.get('score', 0):.2f}`)"
+            for h in hits[:10]
+        ]
+        await interaction.followup.send(
+            f"**3D Asset Search**: `{query}`（命中 {len(hits)} 筆）\n" + ("\n".join(lines) or "無符合資產")
+        )
+
+    @tree.command(name="gen_kit", description="Expand and run a stage-wise batch 3D theme kit (M-H)")
+    async def cmd_gen_kit(
+        interaction: discord.Interaction,
+        theme: str,
+        kit_name: Optional[str] = None,
+        use_llm: bool = False,
+        dry_run: bool = True,
+    ) -> None:
+        if not _allowed(interaction):
+            return
+        await interaction.response.defer(thinking=True)
+        res = await asyncio.to_thread(
+            handle_gen_kit,
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            theme=theme,
+            kit_name=kit_name or "",
+            use_llm=use_llm,
+            dry_run=dry_run,
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        if not res.get("ok"):
+            await interaction.followup.send(f"主題包排程失敗：{res.get('error')}")
+            return
+        await interaction.followup.send(
+            f"主題包 `{res['kit_name']}` 已排程（{res['item_count']} 件，dry_run=`{res['dry_run']}`，併發上限 `{res['max_concurrent_heavy_stages']}`）。"
         )
 
     @client.event

@@ -10,17 +10,33 @@ import datetime
 import os
 import re
 import shutil
+import urllib.error
+import urllib.request
 import uuid
 from typing import Any
 
 from .dag_orchestrator import DEFAULT_ARTIFACTS_ROOT, run_asset_dag, submit_asset_job
+from .manifest import resolve_category_and_type
 
 DEFAULT_EXPORT_DIR = "/mnt/c/ai_tools/spellcast3d/exports"
+DEFAULT_SIDECAR_URL = "http://127.0.0.1:8795"
 SUPPORTED_EXTS = (".glb", ".fbx", ".obj")
 
 
 def get_export_dir(export_dir: str | None = None) -> str:
     return os.path.realpath(export_dir or os.environ.get("SPELLCAST3D_EXPORT_DIR", DEFAULT_EXPORT_DIR))
+
+
+def probe_spellcast_sidecar(url: str | None = None, timeout: float = 0.6) -> dict[str, Any]:
+    """Fast read-only health probe for the isolated Spellcast3D sidecar (127.0.0.1:8795)."""
+    base = (url or os.environ.get("SPELLCAST3D_URL", DEFAULT_SIDECAR_URL)).rstrip("/")
+    try:
+        req = urllib.request.Request(f"{base}/api/status", method="GET")
+        with urllib.request.urlopen(req, timeout=timeout) as resp:
+            ok = 200 <= getattr(resp, "status", 200) < 400
+            return {"sidecar_url": base, "sidecar_online": ok, "sidecar_status": int(getattr(resp, "status", 200))}
+    except (urllib.error.URLError, TimeoutError, OSError, ValueError):
+        return {"sidecar_url": base, "sidecar_online": False, "sidecar_status": 0}
 
 
 def _safe_slug(value: str) -> str:
@@ -57,9 +73,11 @@ def list_spellcast_exports(export_dir: str | None = None) -> dict[str, Any]:
                 )
 
     items.sort(key=lambda x: x["modified_at"], reverse=True)
+    probe = probe_spellcast_sidecar()
     return {
         "export_dir": root,
         "sidecar_available": sidecar_exists,
+        **probe,
         "count": len(items),
         "files": items,
     }
@@ -107,10 +125,11 @@ def import_from_spellcast(
     copied_in = os.path.join(import_stage, os.path.basename(src_file))
     shutil.copy2(src_file, copied_in)
 
+    canonical_cat, _asset_type = resolve_category_and_type(category)
     state = submit_asset_job(
         input_path=copied_in,
         asset_id=slug,
-        category=category,
+        category=canonical_cat,
         profile=profile,
         components=["spellcast3d-sidecar", "blender-4.5"],
         licenses=["AGPL-3.0-sidecar-output", "GPL-3.0-tool-output"],
