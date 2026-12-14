@@ -235,6 +235,61 @@ def extract_video_mocap(
     )
 
 
+def create_material_variant(
+    input_path: str,
+    out_path: str,
+    variant: str = "snow",
+    tex_size: int = 512,
+    compare_jpg: str = "",
+) -> dict[str, Any]:
+    """Create a snow/moss/battle_damaged PBR material variant GLB (Module M-E)."""
+    from src.asset_factory.variant_and_socket import build_material_variant
+
+    return build_material_variant(
+        input_path,
+        out_path,
+        variant=variant,
+        tex_size=tex_size,
+        compare_jpg=compare_jpg,
+    )
+
+
+def create_destructible_asset(
+    input_path: str,
+    out_dir: str,
+    pieces: int = 8,
+    seed: int = 42,
+) -> dict[str, Any]:
+    """Generate intact.glb + fractured.glb watertight -convcol pieces + fracture_manifest.json (Module M-C)."""
+    from src.asset_factory.physics_variants import generate_destructible_pair
+
+    return generate_destructible_pair(input_path, out_dir, pieces=pieces, seed=seed)
+
+
+def attach_socket_prop(
+    character_glb: str,
+    prop_glb: str,
+    out_glb: str,
+    socket: str = "back_socket",
+    scale: float = 1.0,
+) -> dict[str, Any]:
+    """Attach and skin a prop mesh onto a character skeleton socket while preserving NLA (Module M-E)."""
+    from src.asset_factory.variant_and_socket import attach_prop_to_socket
+
+    return attach_prop_to_socket(character_glb, prop_glb, out_glb, socket=socket, scale=scale)
+
+
+def export_3d_print_stl(
+    input_path: str,
+    out_stl: str,
+    target_height_mm: float = 120.0,
+) -> dict[str, Any]:
+    """Scale, ground Z=0, and export watertight binary .stl for 3D printing (Module M-G)."""
+    from src.asset_factory.export_presets import export_3d_print
+
+    return export_3d_print(input_path, out_stl, target_height_mm=target_height_mm)
+
+
 TOOL_REGISTRY: dict[str, Any] = {
     "submit_asset_job": submit_asset_job,
     "get_asset_job_status": get_asset_job_status,
@@ -245,6 +300,10 @@ TOOL_REGISTRY: dict[str, Any] = {
     "submit_theme_kit": submit_theme_kit,
     "build_character_vrm": build_character_vrm,
     "extract_video_mocap": extract_video_mocap,
+    "create_material_variant": create_material_variant,
+    "create_destructible_asset": create_destructible_asset,
+    "attach_socket_prop": attach_socket_prop,
+    "export_3d_print_stl": export_3d_print_stl,
 }
 
 

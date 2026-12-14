@@ -122,6 +122,15 @@ class TestFaceVrmAndVideoMocap(unittest.TestCase):
             )
             self.assertTrue(merged["ok"], merged)
             self.assertTrue(os.path.isfile(char_copy))
+            merged_json, _ = _parse_glb_chunks(char_copy)
+            anim_names = [a.get("name", "") for a in merged_json.get("animations", [])]
+            self.assertTrue(
+                any("mocap_walk" in n for n in anim_names),
+                f"Expected mocap_walk track in {anim_names}",
+            )
+            mp4 = merged.get("preview_mp4")
+            self.assertTrue(mp4 and os.path.isfile(mp4), f"Expected preview_mp4, got {merged}")
+            self.assertGreater(os.path.getsize(mp4), 10_000)
 
     def test_four_way_parity_web_bot_mcp_hermes(self) -> None:
         # 1. FastMCP registry

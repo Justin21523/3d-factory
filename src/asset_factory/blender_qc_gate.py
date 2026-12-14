@@ -195,6 +195,12 @@ def parse_args() -> argparse.Namespace:
         help="master: strict glTF extension contract (no Draco/Meshopt/Quantization). "
         "web: compressed derivatives allowed.",
     )
+    ap.add_argument(
+        "--rig-type",
+        choices=["humanoid", "generic"],
+        default="humanoid",
+        help="humanoid: standard biped rig; generic: non-humanoid arbitrary bone count/names (still enforces <=4 GPU influences).",
+    )
     return ap.parse_args(argv)
 
 
@@ -1281,6 +1287,7 @@ def main() -> int:
             "profile_resolved": th["profile_resolved"],
             "profile_aliases": PROFILE_ALIASES,
             "asset_class": th["asset_class"],
+            "rig_type": args.rig_type,
             "input": input_path,
             "blender_version": bpy.app.version_string,
             "timestamp": datetime.datetime.now().astimezone().isoformat(timespec="seconds"),

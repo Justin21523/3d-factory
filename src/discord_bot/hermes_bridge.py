@@ -22,12 +22,16 @@ if REPO_ROOT not in sys.path:
 
 from src.asset_factory.dag_orchestrator import DEFAULT_ARTIFACTS_ROOT
 from src.discord_bot.handlers import (
+    handle_attach_socket,
+    handle_destructible,
     handle_export,
+    handle_export_stl,
     handle_face_vrm,
     handle_gen3d,
     handle_mocap,
     handle_qc,
     handle_status,
+    handle_variant,
 )
 
 # Internal trusted caller ID used only by local CLI bridge (never exposed to Discord)
@@ -66,6 +70,24 @@ def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
     p_mocap.add_argument("--video", required=True)
     p_mocap.add_argument("--clip-name", default="mocap_clip")
     p_mocap.add_argument("--dry-run", action="store_true")
+
+    p_var = sub.add_parser("variant", help="Build a snow/moss/battle_damaged material variant GLB")
+    p_var.add_argument("--asset-id", required=True)
+    p_var.add_argument("--style", default="snow", choices=["snow", "moss", "battle_damaged"])
+
+    p_dest = sub.add_parser("destructible", help="Generate intact.glb + fractured.glb destructible pair")
+    p_dest.add_argument("--asset-id", required=True)
+    p_dest.add_argument("--pieces", type=int, default=8)
+
+    p_sock = sub.add_parser("attach-socket", help="Attach a prop GLB to a character skeleton socket")
+    p_sock.add_argument("--char-id", required=True)
+    p_sock.add_argument("--prop-id", required=True)
+    p_sock.add_argument("--socket", default="back_socket")
+    p_sock.add_argument("--scale", type=float, default=1.0)
+
+    p_stl = sub.add_parser("export-stl", help="Export watertight 3D-printable binary .stl")
+    p_stl.add_argument("--asset-id", required=True)
+    p_stl.add_argument("--height-mm", type=float, default=120.0)
 
     args = ap.parse_args(argv)
     root = args.artifacts_root
@@ -139,6 +161,48 @@ def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
             video_path=args.video,
             clip_name=args.clip_name,
             dry_run=bool(args.dry_run),
+            artifacts_root=root,
+        )
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "variant":
+        res = handle_variant(
+            user_id=_LOCAL_HERMES_UID,
+            allowed_ids=_LOCAL_HERMES_WL,
+            asset_id=args.asset_id,
+            style=args.style,
+            artifacts_root=root,
+        )
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "destructible":
+        res = handle_destructible(
+            user_id=_LOCAL_HERMES_UID,
+            allowed_ids=_LOCAL_HERMES_WL,
+            asset_id=args.asset_id,
+            pieces=args.pieces,
+            artifacts_root=root,
+        )
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "attach-socket":
+        res = handle_attach_socket(
+            user_id=_LOCAL_HERMES_UID,
+            allowed_ids=_LOCAL_HERMES_WL,
+            char_id=args.char_id,
+            prop_id=args.prop_id,
+            socket=args.socket,
+            scale=args.scale,
+            artifacts_root=root,
+        )
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "export-stl":
+        res = handle_export_stl(
+            user_id=_LOCAL_HERMES_UID,
+            allowed_ids=_LOCAL_HERMES_WL,
+            asset_id=args.asset_id,
+            height_mm=args.height_mm,
             artifacts_root=root,
         )
         return (0 if res.get("ok") else 1), res

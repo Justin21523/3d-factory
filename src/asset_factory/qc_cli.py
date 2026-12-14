@@ -33,6 +33,7 @@ def run_qc(
     blender_bin: str = DEFAULT_BLENDER,
     timeout: int = 300,
     asset_class: str = "master",
+    rig_type: str = "humanoid",
 ) -> tuple[int, dict[str, Any] | None, str, str]:
     """Run headless Blender QC gate and return (exit_code, report_dict, stdout, stderr)."""
     if not os.path.isfile(blender_bin):
@@ -67,6 +68,8 @@ def run_qc(
         abs_out,
         "--asset-class",
         asset_class,
+        "--rig-type",
+        rig_type,
     ]
     if config_path:
         cmd += ["--config", os.path.abspath(config_path)]
@@ -101,6 +104,12 @@ def main(argv: list[str] | None = None) -> int:
         default="master",
         help="master: forbid Draco/Meshopt/Quantization extensions (Godot/Unity safe). web: allow.",
     )
+    ap.add_argument(
+        "--rig-type",
+        choices=["humanoid", "generic"],
+        default="humanoid",
+        help="humanoid (default) or generic (non-humanoid arbitrary bone count/names, still enforces G7 <=4 influences)",
+    )
     ap.add_argument("--blender", default=DEFAULT_BLENDER, help=f"Blender executable (default: {DEFAULT_BLENDER})")
     ap.add_argument("--timeout", type=int, default=300, help="Subprocess timeout in seconds (default: 300)")
     args = ap.parse_args(argv)
@@ -113,6 +122,7 @@ def main(argv: list[str] | None = None) -> int:
         blender_bin=args.blender,
         timeout=args.timeout,
         asset_class=args.asset_class,
+        rig_type=args.rig_type,
     )
 
     if report is None:

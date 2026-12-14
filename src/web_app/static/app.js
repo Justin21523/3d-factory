@@ -1441,6 +1441,87 @@ if (kitSubmitBtn && kitThemeInput && kitStatus) {
   });
 }
 
+// --- Variant (M-E), Destructible (M-C), 3D Print STL (M-G) ---
+const variantStyleSelect = document.getElementById("variantStyleSelect");
+const variantGenBtn = document.getElementById("variantGenBtn");
+const destructibleBtn = document.getElementById("destructibleBtn");
+const exportStlBtn = document.getElementById("exportStlBtn");
+
+if (variantGenBtn) {
+  variantGenBtn.addEventListener("click", async () => {
+    if (!selectedJobId) return;
+    const style = variantStyleSelect ? variantStyleSelect.value : "snow";
+    variantGenBtn.disabled = true;
+    viewerHint.textContent = `正在生成 ${style} 材質變體…`;
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/variant`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ variant: style }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+      viewerHint.textContent = `已生成 ${style} 變體！`;
+      if (data.out_glb_url) loadGlb(data.out_glb_url, `${selectedJobId}/${style}`);
+    } catch (err) {
+      viewerHint.textContent = `材質變體失敗：${err.message}`;
+    } finally {
+      variantGenBtn.disabled = false;
+    }
+  });
+}
+if (destructibleBtn) {
+  destructibleBtn.addEventListener("click", async () => {
+    if (!selectedJobId) return;
+    destructibleBtn.disabled = true;
+    viewerHint.textContent = "正在生成可破壞破碎對組（intact / fractured）…";
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/destructible`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ pieces: 8 }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+      viewerHint.textContent = `已生成 ${data.piece_count} 塊水密破碎碎片！`;
+      if (data.fractured_url) loadGlb(data.fractured_url, `${selectedJobId}/fractured`);
+    } catch (err) {
+      viewerHint.textContent = `破碎生成失敗：${err.message}`;
+    } finally {
+      destructibleBtn.disabled = false;
+    }
+  });
+}
+if (exportStlBtn) {
+  exportStlBtn.addEventListener("click", async () => {
+    if (!selectedJobId) return;
+    exportStlBtn.disabled = true;
+    viewerHint.textContent = "正在匯出 120mm 水密 3D 列印 .stl…";
+    try {
+      const r = await fetch(`/api/jobs/${encodeURIComponent(selectedJobId)}/export_3dprint`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ height_mm: 120.0 }),
+      });
+      const data = await r.json();
+      if (!r.ok) throw new Error(data.detail || `HTTP ${r.status}`);
+      viewerHint.textContent = `已匯出 3D 列印 STL（${data.tri_count} 三角面）！`;
+      if (data.stl_url) {
+        const a = document.createElement("a");
+        a.className = "btn small";
+        a.href = data.stl_url;
+        a.download = `${selectedJobId}_120mm.stl`;
+        a.textContent = "Download STL";
+        variantBar.appendChild(a);
+      }
+    } catch (err) {
+      viewerHint.textContent = `STL 匯出失敗：${err.message}`;
+    } finally {
+      exportStlBtn.disabled = false;
+    }
+  });
+}
+
 // Init: API & UI FIRST (never blocked by WebGL errors!)
 refreshHealth();
 refreshJobs();

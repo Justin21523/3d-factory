@@ -521,6 +521,116 @@ def handle_mocap(
     return {"authorized": True, "asset_id": rec.get("asset_id") or asset_id, **res}
 
 
+def _find_asset_glb(asset_id: str, artifacts_root: str) -> tuple[dict[str, Any] | None, str | None, str | None]:
+    rec = next((j for j in _scan_jobs(artifacts_root) if j.get("asset_id") == asset_id or j.get("job_id") == asset_id), None)
+    if rec is None:
+        return None, None, f"asset not found: {asset_id}"
+    bdir = rec.get("base_dir", "")
+    src_glb = next(
+        (os.path.join(bdir, n) for n in ("asset_master.glb", "asset_rigged_hardened.glb", "asset_rigged.glb", "parts_scene.glb") if os.path.isfile(os.path.join(bdir, n))),
+        None,
+    )
+    if not src_glb:
+        return rec, None, f"no GLB found for asset: {asset_id}"
+    return rec, src_glb, None
+
+
+def handle_variant(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    style: str = "snow",
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Build a snow/moss/battle_damaged material variant GLB (Module M-E)."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    rec, src_glb, err = _find_asset_glb(asset_id, artifacts_root)
+    if err or not rec or not src_glb:
+        return {"ok": False, "authorized": True, "error": err}
+    bdir = rec["base_dir"]
+    out_glb = os.path.join(bdir, f"variant_{style}.glb")
+    compare_jpg = os.path.join(bdir, f"variant_{style}_preview.jpg")
+    from src.asset_factory.variant_and_socket import build_material_variant
+
+    res = build_material_variant(src_glb, out_glb, variant=style, compare_jpg=compare_jpg)
+    return {"authorized": True, "asset_id": rec.get("asset_id") or asset_id, **res}
+
+
+def handle_destructible(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    pieces: int = 8,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Generate intact.glb + fractured.glb destructible pair (Module M-C)."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    rec, src_glb, err = _find_asset_glb(asset_id, artifacts_root)
+    if err or not rec or not src_glb:
+        return {"ok": False, "authorized": True, "error": err}
+    out_dir = os.path.join(rec["base_dir"], "destructible")
+    from src.asset_factory.physics_variants import generate_destructible_pair
+
+    res = generate_destructible_pair(src_glb, out_dir, pieces=pieces)
+    return {"authorized": True, "asset_id": rec.get("asset_id") or asset_id, **res}
+
+
+def handle_attach_socket(
+    *,
+    user_id: int | str,
+    char_id: str,
+    prop_id: str,
+    socket: str = "back_socket",
+    scale: float = 1.0,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Attach a prop GLB to a character skeleton socket (Module M-E)."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    crec, char_glb, cerr = _find_asset_glb(char_id, artifacts_root)
+    prec, prop_glb, perr = _find_asset_glb(prop_id, artifacts_root)
+    if cerr or not crec or not char_glb:
+        return {"ok": False, "authorized": True, "error": cerr}
+    if perr or not prec or not prop_glb:
+        return {"ok": False, "authorized": True, "error": perr}
+    out_glb = os.path.join(crec["base_dir"], f"socket_{socket}_{_safe_slug(prop_id)}.glb")
+    from src.asset_factory.variant_and_socket import attach_prop_to_socket
+
+    res = attach_prop_to_socket(char_glb, prop_glb, out_glb, socket=socket, scale=scale)
+    return {"authorized": True, "char_id": char_id, "prop_id": prop_id, **res}
+
+
+def handle_export_stl(
+    *,
+    user_id: int | str,
+    asset_id: str,
+    height_mm: float = 120.0,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Export a watertight binary .stl scaled to height_mm for 3D printing (Module M-G)."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    rec, src_glb, err = _find_asset_glb(asset_id, artifacts_root)
+    if err or not rec or not src_glb:
+        return {"ok": False, "authorized": True, "error": err}
+    slug = _safe_slug(rec.get("asset_id") or asset_id)
+    out_stl = os.path.join(rec["base_dir"], f"{slug}_{int(round(height_mm))}mm.stl")
+    from src.asset_factory.export_presets import export_3d_print
+
+    res = export_3d_print(src_glb, out_stl, target_height_mm=height_mm)
+    return {"authorized": True, "asset_id": rec.get("asset_id") or asset_id, **res}
+
+
 def handle_gen_kit(
     *,
     user_id: int | str,

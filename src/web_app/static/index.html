@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>3D Factory Local Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261214v6" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261214v7" />
   <script type="importmap">
   {
     "imports": {
@@ -315,7 +315,17 @@
 
         <div class="viewer-footer">
           <span id="viewerHint">使用滑鼠左鍵旋轉、中鍵／Shift+左鍵平移、滾輪縮放（離線 Three.js 0.187.0）。</span>
-          <div id="variantBar"></div>
+          <div style="display:flex;gap:4px;align-items:center;flex-wrap:wrap;">
+            <select id="variantStyleSelect" style="padding:2px 4px;font-size:11px;">
+              <option value="snow">snow</option>
+              <option value="moss">moss</option>
+              <option value="battle_damaged">battle_damaged</option>
+            </select>
+            <button type="button" class="btn small" id="variantGenBtn" title="Build material variant (M-E)">Variant</button>
+            <button type="button" class="btn small" id="destructibleBtn" title="Generate fractured physics pair (M-C)">Destructible</button>
+            <button type="button" class="btn small" id="exportStlBtn" title="Export 120mm 3D-print STL (M-G)">Export STL</button>
+            <div id="variantBar"></div>
+          </div>
         </div>
       </div>
 
@@ -359,6 +369,6 @@
     </section>
   </main>
 
-  <script type="module" src="/static/app.js?v=20261214v6"></script>
+  <script type="module" src="/static/app.js?v=20261214v7"></script>
 </body>
 </html>

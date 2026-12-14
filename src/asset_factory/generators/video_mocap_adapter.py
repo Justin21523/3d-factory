@@ -191,7 +191,7 @@ def extract_video_mocap(
             input_path=os.path.abspath(char_glb),
             out_glb=merged_tmp,
             make_loop=True,
-            merge_clips=[f"{safe_clip}={os.path.abspath(motion_source)}"],
+            merge_clips=[f"{safe_clip}:{os.path.abspath(motion_source)}"],
             clean_foot_sliding=clean_foot_sliding,
         )
         if not ret.get("ok") or not os.path.isfile(merged_tmp):
@@ -201,11 +201,7 @@ def extract_video_mocap(
         shutil.copy2(merged_tmp, out_glb)
 
         preview_mp4 = os.path.join(os.path.dirname(os.path.abspath(out_glb)), "preview.mp4")
-        preview_res = None
-        try:
-            preview_res = render_preview_video(out_glb, preview_mp4, mode="animate")
-        except Exception as exc:
-            preview_res = {"ok": False, "error": str(exc)}
+        preview_res = render_preview_video(out_glb, preview_mp4)
 
         return {
             "ok": True,

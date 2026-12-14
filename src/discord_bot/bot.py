@@ -29,6 +29,7 @@ from src.asset_factory.dag_orchestrator import DEFAULT_ARTIFACTS_ROOT, run_asset
 from src.discord_bot.handlers import (
     handle_animate,
     handle_export,
+    handle_export_stl,
     handle_face_vrm,
     handle_gen3d,
     handle_gen_kit,
@@ -37,6 +38,7 @@ from src.discord_bot.handlers import (
     handle_search,
     handle_spellcast,
     handle_status,
+    handle_variant,
     is_authorized,
     parse_allowed_user_ids,
 )
@@ -61,6 +63,7 @@ ProfileLiteral = Literal["personal_unrestricted", "commercial_clean", "research"
 EngineLiteral = Literal["godot", "unity", "threejs"]
 MeshEngineLiteral = Literal["trellis32", "pixal3d", "pixal3d_mv", "partcrafter", "holopart", "hunyuan21", "hunyuan2mv", "partpacker", "direct3d_s2"]
 TexSizeLiteral = Literal[512, 1024, 2048]
+VariantStyleLiteral = Literal["snow", "moss", "battle_damaged"]
 
 
 def build_discord_bot() -> Any:
@@ -429,6 +432,62 @@ def build_discord_bot() -> Any:
         mp4 = res.get("preview_mp4") or ""
         if mp4 and os.path.isfile(mp4):
             await interaction.followup.send(msg, file=discord.File(mp4, filename="preview.mp4"))
+        else:
+            await interaction.followup.send(msg)
+
+    @tree.command(name="variant", description="Build a snow/moss/battle_damaged PBR material variant (M-E)")
+    async def cmd_variant(
+        interaction: discord.Interaction,
+        asset_id: str,
+        style: VariantStyleLiteral = "snow",
+    ) -> None:
+        if not _allowed(interaction):
+            return
+        await interaction.response.defer(thinking=True)
+        res = await asyncio.to_thread(
+            handle_variant,
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            asset_id=asset_id,
+            style=style,
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        if not res.get("ok"):
+            await interaction.followup.send(f"材質變體失敗：{res.get('error')}")
+            return
+        msg = f"已完成 `{asset_id}` 材質變體 `{style}`：`{res.get('out_glb')}`"
+        jpg = res.get("compare_jpg") or ""
+        if jpg and os.path.isfile(jpg):
+            await interaction.followup.send(msg, file=discord.File(jpg, filename=f"{asset_id}_{style}.jpg"))
+        else:
+            await interaction.followup.send(msg)
+
+    @tree.command(name="export_stl", description="Export watertight 3D-printable binary .stl (M-G)")
+    async def cmd_export_stl(
+        interaction: discord.Interaction,
+        asset_id: str,
+        height_mm: float = 120.0,
+    ) -> None:
+        if not _allowed(interaction):
+            return
+        await interaction.response.defer(thinking=True)
+        res = await asyncio.to_thread(
+            handle_export_stl,
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            asset_id=asset_id,
+            height_mm=height_mm,
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        if not res.get("ok"):
+            await interaction.followup.send(f"3D 列印匯出失敗：{res.get('error')}")
+            return
+        stl_path = res.get("out_stl", "")
+        msg = f"已完成 `{asset_id}` 3D 列印 `.stl`（高 `{height_mm}mm`，三角面 `{res.get('tri_count', 0)}`）：`{stl_path}`"
+        if stl_path and os.path.isfile(stl_path):
+            await interaction.followup.send(msg, file=discord.File(stl_path, filename=os.path.basename(stl_path)))
         else:
             await interaction.followup.send(msg)
 

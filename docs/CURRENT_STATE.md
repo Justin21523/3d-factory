@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-14（P3-2 Spoke B v2.2：4 視角接線＋M-A ARKit 52／VRM 1.0＋M-B 影片動捕＋四端全互通）  
-- **目前階段**：**Spoke B v2.2（P3-2 完成；全專案 109 項測試：108 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-14（P3-3 Spoke B v2.3：修復 P3-2 動捕靜默 Bug＋M-C 可動/可破壞＋M-E 變體/掛點＋M-G NPR/LOD/3D 列印）  
+- **目前階段**：**Spoke B v2.3（P3-3 完成；全專案 113 項測試：112 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -116,6 +116,13 @@
   - **M-B（`src/asset_factory/generators/video_mocap_adapter.py`）**：完成 `/mnt/c/ai_models/motion/gvhmr/` 唯讀盤點（`weights_ready: true`、`gvhmr_siga24_release.ckpt` / `hmr2` / `vitpose` / `yolo` 齊全；獨立 venv 尚未建置，已提供 `probe_gvhmr_environment()` 偵測與離線動捕回退介面），強制走 `gpu-lease --class BATCH --tag 3d-factory:<id>:mocap`，並自動銜接 `motion_retarget.py` 除滑步＋NLA 合併＋重錄 `preview.mp4`。
   - **四端全互通**：同步暴露於 Web App（`POST /api/jobs/{id}/face_vrm`、`POST /api/jobs/{id}/mocap`、`GET /api/rag/search`、4-View 上傳格、`Export VRM` / `Video Mocap` 按鈕）、Discord Bot（`/export_vrm`、`/mocap`、`/search`、4-View `/gen3d`，`.venv-bot` 實測 `BOT_BUILD_OK Client`）、FastMCP（`create_server.py` 擴充至 9 工具，`verify_tool_call_surfaces.py` 15 工具 `all_ok: true`）與 Hermes CLI（`hermes_bridge.py` 新增 `face-vrm` / `mocap`）。
   - **總測試**：新增 `tests/test_web_app_and_bot_parity.py`（5/5）與 `tests/test_face_vrm_and_video_mocap.py`（4/4），全專案 **109 項測試（108 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **P3-3（2026-12-14，Spoke B v2.3：修復動捕靜默 Bug＋M-C/M-E/M-G＋四端嚴格驗收）**：
+  - **Part 0 修復**：`video_mocap_adapter.py` 修為 `f"{safe_clip}:{...}"` 冒號格式並移除無效 `mode="animate"`，實測合併後 `.glb` 含 `mocap_walk` 軌道且產出真實 `preview.mp4`（>10 KB）。
+  - **M-C（`physics_variants.py`＋`--rig-type generic`）**：`blender_qc_gate.py` / `qc_cli.py` 支援 `--rig-type humanoid|generic`；`tag_articulated_joint()` 寫入 `node.extras.articulation` 並通過 `G9`；`generate_destructible_pair()` 產出 `intact.glb`＋`fractured.glb`（≥ 6 塊水密正體積 `-convcol` 碎片）與 `fracture_manifest.json`（實測 `iron_chest_smoke` 產出 8 塊水密碎片）。
+  - **M-E（`variant_and_socket.py`）**：`build_material_variant()` 支援 `snow` / `moss` / `battle_damaged` 程序化重烘焙（實測 `snow` 通過 Tier-1 QC 且貼圖像素差異驗證通過）；`attach_prop_to_socket()` 將 `iron_chest_smoke`（`scale=0.35`）掛載至 `hero_m12d_upgraded` `back_socket` 並保留 5 軌 NLA 動畫與 `G7: PASS`。
+  - **M-G（`export_presets.py`）**：`apply_npr_toon_preset()`（`anime_npr` + Inverted Hull outline）、`build_lod_bundle()`（`_LOD0 > _LOD1 > _LOD2`）、`export_3d_print()`（120mm 水密二進位 `.stl` 實測通過 header 與 byte 長度驗證）。
+  - **四端全互通**：Web App 新增 `/variant`、`/destructible`、`/export_3dprint`（`?v=20261214v7`）；Discord Bot 新增 `/variant`、`/export_stl`（`.venv-bot` 實測 `BOT_BUILD_OK Client`）；FastMCP `create_server.py` 擴充至 13 工具（`verify_tool_call_surfaces.py` 19 工具 `all_ok: true`）；Hermes CLI 新增 `variant` / `destructible` / `attach-socket` / `export-stl`。
+  - **總測試**：新增 `tests/test_v23_physics_variants_print.py`（4/4），全專案 **113 項測試（112 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
 - **下一步**：銜接下一順位共用底座 **`M18｜agent-autonomy-lab`**。
 
 ## Unity 驗收（2026-12-13）

@@ -209,6 +209,10 @@ class TestDagAndMcpServers(unittest.TestCase):
             "submit_theme_kit",
             "build_character_vrm",
             "extract_video_mocap",
+            "create_material_variant",
+            "create_destructible_asset",
+            "attach_socket_prop",
+            "export_3d_print_stl",
         }
         expected_game = {
             "export_validate_glb",
