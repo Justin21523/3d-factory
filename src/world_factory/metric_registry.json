@@ -1,0 +1,49 @@
+{
+  "schema_version": "1.0.0",
+  "scale_tolerance": {
+    "uniform_min": 0.85,
+    "uniform_max": 1.15,
+    "allow_non_uniform": false
+  },
+  "humanoid": {
+    "height_m": [1.70, 1.80],
+    "capsule_radius_m": 0.45,
+    "min_y": 0.0
+  },
+  "modular_building": {
+    "wall_segment_m": [4.0, 3.0],
+    "foundation_skirt_depth_m": [0.8, 1.5],
+    "pad_above_road_m": 0.12
+  },
+  "doorway_and_roads": {
+    "single_door_min_clear_width_m": 1.25,
+    "recast_eroded_clearance_m": 0.25,
+    "door_apron_m": [2.5, 3.0],
+    "main_road_width_m": [6.0, 8.0],
+    "main_road_max_grade": 0.08,
+    "side_road_width_m": [3.5, 4.5],
+    "side_road_max_grade": 0.14,
+    "central_plaza_radius_m": 22.0,
+    "road_shoulder_clear_m": 2.5
+  },
+  "props_and_vegetation": {
+    "chest_m": [0.9, 0.6, 0.65],
+    "street_lamp_height_m": [3.2, 4.0],
+    "tree_height_m": [6.0, 14.0],
+    "tree_min_spacing_m": 6.0
+  },
+  "navmesh": {
+    "cs": 0.25,
+    "ch": 0.20,
+    "tile_size_voxels": 64,
+    "tile_size_m": 16.0,
+    "agent_radius_m": 0.45,
+    "agent_height_m": 1.80,
+    "max_slope_deg": 42.0,
+    "border_size_m": 1.0
+  },
+  "lighting": {
+    "visibility_distance_m": 400.0,
+    "tonemap": "AgX"
+  }
+}

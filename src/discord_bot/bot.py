@@ -35,6 +35,7 @@ from src.discord_bot.handlers import (
     handle_face_vrm,
     handle_gen3d,
     handle_gen_kit,
+    handle_gen_world,
     handle_mocap,
     handle_qc,
     handle_repair,
@@ -622,6 +623,7 @@ def build_discord_bot() -> Any:
         await interaction.response.defer(thinking=True)
         res = await asyncio.to_thread(
             handle_gen_kit,
+    handle_gen_world,
             user_id=interaction.user.id,
             is_bot=bool(interaction.user.bot),
             allowed_ids=allowed_ids,
@@ -637,6 +639,33 @@ def build_discord_bot() -> Any:
         await interaction.followup.send(
             f"主題包 `{res['kit_name']}` 已排程（{res['item_count']} 件，dry_run=`{res['dry_run']}`，併發上限 `{res['max_concurrent_heavy_stages']}`）。"
         )
+
+    @tree.command(name="gen_world", description="Plan or build a procedural 3D open world (M-D)")
+    async def cmd_gen_world(
+        interaction: discord.Interaction,
+        prompt: str,
+        world_id: Optional[str] = None,
+        seed: int = 42,
+        dry_run: bool = True,
+    ) -> None:
+        if not _allowed(interaction):
+            return
+        await interaction.response.defer(thinking=True)
+        res = await asyncio.to_thread(
+            handle_gen_world,
+            user_id=interaction.user.id,
+            is_bot=bool(interaction.user.bot),
+            allowed_ids=allowed_ids,
+            prompt=prompt,
+            world_id=world_id or "",
+            seed=seed,
+            dry_run=dry_run,
+            artifacts_root=ARTIFACTS_ROOT,
+        )
+        if not res.get("ok"):
+            await interaction.followup.send(f"大世界建置失敗：{res.get('error')}")
+            return
+        await interaction.followup.send(f"3D 大世界 `{res.get('world_id')}` 已處理（passed=`{res.get('passed', True)}`）。")
 
     @client.event
     async def on_message(message: discord.Message) -> None:
@@ -668,7 +697,8 @@ def build_discord_bot() -> Any:
             artifacts_root=ARTIFACTS_ROOT,
         )
         files = [discord.File(p, filename=os.path.basename(p)) for p in (res.get("attachments") or []) if os.path.isfile(p)]
-        view = RepairActionView(res.get("asset_id") or "hero_m12d_upgraded") if res.get("intent") == "diagnose" else None
+        diag_aid = (res.get("result") or {}).get("asset_id") or res.get("asset_id") or "hero_m12d_upgraded"
+        view = RepairActionView(diag_aid) if res.get("intent") == "diagnose" else None
         if view is not None:
             await message.reply(res.get("reply") or "已處理。", files=files[:4], view=view)
         else:

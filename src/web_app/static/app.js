@@ -1442,6 +1442,48 @@ if (kitSubmitBtn && kitThemeInput && kitStatus) {
   });
 }
 
+// --- Generate 3D World (M-D) ---
+const worldSubmitBtn = document.getElementById("worldSubmitBtn");
+const worldPromptInput = document.getElementById("worldPromptInput");
+const worldDryRunChk = document.getElementById("worldDryRunChk");
+const worldStatus = document.getElementById("worldStatus");
+const worldWitnessLink = document.getElementById("worldWitnessLink");
+if (worldSubmitBtn && worldPromptInput && worldStatus) {
+  worldSubmitBtn.addEventListener("click", async () => {
+    const prompt = worldPromptInput.value.trim();
+    if (!prompt) {
+      worldStatus.textContent = "請先輸入大世界描述";
+      return;
+    }
+    worldSubmitBtn.disabled = true;
+    worldStatus.textContent = "建置大世界中…";
+    try {
+      const r = await fetch("/api/worlds", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt,
+          dry_run: worldDryRunChk ? worldDryRunChk.checked : true,
+          use_llm: false,
+        }),
+      });
+      const data = await r.json();
+      if (!r.ok) {
+        worldStatus.textContent = `建置失敗：${data.detail || r.status}`;
+      } else {
+        worldStatus.textContent = `已完成：${data.world_id} (${data.status})`;
+        if (worldWitnessLink && data.witness_url) {
+          worldWitnessLink.href = data.witness_url;
+        }
+      }
+    } catch (err) {
+      worldStatus.textContent = `請求失敗：${err.message}`;
+    } finally {
+      worldSubmitBtn.disabled = false;
+    }
+  });
+}
+
 // --- Variant (M-E), Destructible (M-C), 3D Print STL (M-G) ---
 const variantStyleSelect = document.getElementById("variantStyleSelect");
 const variantGenBtn = document.getElementById("variantGenBtn");

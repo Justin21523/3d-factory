@@ -914,6 +914,99 @@ def create_app() -> FastAPI:
             raise HTTPException(status_code=404, detail="Asset not found")
         return FileResponse(candidate)
 
+    @app.get("/api/worlds")
+    def list_worlds() -> JSONResponse:
+        worlds_root = os.path.join(ARTIFACTS_ROOT, "worlds")
+        items = []
+        if os.path.isdir(worlds_root):
+            for wid in sorted(os.listdir(worlds_root)):
+                wdir = os.path.join(worlds_root, wid)
+                cert_p = os.path.join(wdir, "world_gate_certificate.json")
+                bp_p = os.path.join(wdir, "world_blueprint.json")
+                if os.path.isfile(bp_p):
+                    cert = {}
+                    if os.path.isfile(cert_p):
+                        with open(cert_p, "r", encoding="utf-8") as f:
+                            cert = json.load(f)
+                    items.append(
+                        {
+                            "world_id": wid,
+                            "passed": cert.get("passed"),
+                            "witness_url": f"/api/assets/worlds/{wid}/witness/index.html",
+                            "threejs_url": f"/api/assets/worlds/{wid}/threejs_app/index.html",
+                        }
+                    )
+        return JSONResponse({"ok": True, "worlds": items})
+
+    @app.get("/api/worlds/{world_id}")
+    def get_world(world_id: str) -> JSONResponse:
+        if "/" in world_id or ".." in world_id:
+            raise HTTPException(status_code=400, detail="invalid world_id")
+        wdir = os.path.join(ARTIFACTS_ROOT, "worlds", world_id)
+        bp_p = os.path.join(wdir, "world_blueprint.json")
+        if not os.path.isfile(bp_p):
+            raise HTTPException(status_code=404, detail="World not found")
+        with open(bp_p, "r", encoding="utf-8") as f:
+            bp = json.load(f)
+        cert_p = os.path.join(wdir, "world_gate_certificate.json")
+        cert = json.load(open(cert_p, "r", encoding="utf-8")) if os.path.isfile(cert_p) else None
+        return JSONResponse(
+            {
+                "ok": True,
+                "world_id": world_id,
+                "blueprint": bp,
+                "certificate": cert,
+                "witness_url": f"/api/assets/worlds/{world_id}/witness/index.html",
+                "threejs_url": f"/api/assets/worlds/{world_id}/threejs_app/index.html",
+            }
+        )
+
+    @app.post("/api/worlds", status_code=202)
+    def create_world(payload: dict[str, Any]) -> JSONResponse:
+        prompt = str(payload.get("prompt") or "").strip()
+        if not prompt:
+            raise HTTPException(status_code=400, detail="prompt is required")
+        worlds_root = os.path.join(ARTIFACTS_ROOT, "worlds")
+        world_id = str(payload.get("world_id") or "").strip() or None
+        seed = int(payload.get("seed", 42))
+        dry_run = bool(payload.get("dry_run", True))
+        if dry_run:
+            from src.world_factory.world_planner import plan_world_blueprint
+
+            bp = plan_world_blueprint(prompt, world_id=world_id, seed=seed, use_llm=bool(payload.get("use_llm", False)), worlds_root=worlds_root)
+            return JSONResponse(
+                status_code=202,
+                content={
+                    "ok": True,
+                    "world_id": bp["world_id"],
+                    "status": "PLANNED",
+                    "blueprint_path": bp["blueprint_path"],
+                    "witness_url": f"/api/assets/worlds/{bp['world_id']}/witness/index.html",
+                },
+            )
+        from src.world_factory.world_qc_runner import build_full_world
+
+        rep = build_full_world(
+            prompt,
+            world_id=world_id,
+            seed=seed,
+            use_llm=bool(payload.get("use_llm", True)),
+            record_video=bool(payload.get("record_video", True)),
+            use_vlm=bool(payload.get("use_vlm", False)),
+            worlds_root=worlds_root,
+        )
+        return JSONResponse(
+            status_code=202,
+            content={
+                "ok": bool(rep.get("ok")),
+                "world_id": rep["world_id"],
+                "status": "PASSED" if rep.get("passed") else "FAILED",
+                "witness_url": f"/api/assets/worlds/{rep['world_id']}/witness/index.html",
+                "threejs_url": f"/api/assets/worlds/{rep['world_id']}/threejs_app/index.html",
+                **rep,
+            },
+        )
+
     return app
 
 

@@ -108,6 +108,16 @@ def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
     p_med.add_argument("--speed-scale", type=float, default=1.0)
     p_med.add_argument("--arm-spread", type=float, default=0.0)
 
+    p_wb = sub.add_parser("world-build", help="Generate procedural 3D open world (M-D)")
+    p_wb.add_argument("--prompt", required=True)
+    p_wb.add_argument("--world-id", default=None)
+    p_wb.add_argument("--seed", type=int, default=42)
+    p_wb.add_argument("--no-video", action="store_true")
+
+    p_wv = sub.add_parser("world-verify", help="Run W1-W6 world QC gates & 1080p walkthrough")
+    p_wv.add_argument("--world-dir", required=True)
+    p_wv.add_argument("--no-video", action="store_true")
+
     args = ap.parse_args(argv)
     root = args.artifacts_root
 
@@ -249,6 +259,27 @@ def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
             artifacts_root=root,
         )
         return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "world-build":
+        from src.world_factory.world_qc_runner import build_full_world
+
+        res = build_full_world(
+            args.prompt,
+            world_id=args.world_id,
+            seed=args.seed,
+            record_video=not args.no_video,
+            use_llm=False,
+            use_vlm=False,
+        )
+        return (0 if res.get("ok") else 1), res
+
+    if args.cmd == "world-verify":
+        from src.world_factory.world_qc_runner import run_world_qc_and_walkthrough
+
+        res = run_world_qc_and_walkthrough(
+            args.world_dir, record_video=not args.no_video, use_vlm=False
+        )
+        return (0 if res.get("passed") else 1), res
 
     return 2, {"ok": False, "error": f"unknown command: {args.cmd}"}
 

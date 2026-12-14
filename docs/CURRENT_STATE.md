@@ -1,7 +1,7 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-14（P3-4A-Closure：Spellcast3D `:8795` 實機 `pixal3d` 生成＋匯出 `.glb`＋Spoke B 接力 `PUBLISHED` 閉環、角色表情／X-Ray 影片修復與全景見證畫廊升級）  
-- **目前階段**：**Spoke B v2.3（P3-4A-Closure 完成；全專案 126 項測試：125 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **最後更新**：2026-12-14（P3-4B / M-D：商用遊戲級 3D 程序化大世界生成管線、多角色 NPC 生態、三引擎同步部署與 1080p 漫遊見證，**Spoke B v2.4 完全體結案**）  
+- **目前階段**：**Spoke B v2.4 完全體結案（P3-4B 完成；全專案 130 項測試：129 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -140,6 +140,13 @@
   - **三角色視覺與診斷缺陷清零**：`hero_m12d_upgraded/expression_sheet.jpg` 重繪對焦臉部五官（`pixel_std=29.96`）；`wizard_v23` `rig_xray.mp4`／`motion_filmstrip.jpg` 以 `lens=72.0` 重錄（`xray_pixel_std_min=13.78`、`chibifox_v23=16.01`）；`asset_doctor.py` 於 `G7 PASS` 且 `PUBLISHED` 時將 `detect_robe_sticking()` 標記為 `advisory`（`chibifox_v23` `healthy=True`）。
   - **6 區塊全景見證畫廊**：重建 `artifacts/verification_v23/index.html`（含 8 維 Motion QA、M-C/M-E/M-G/M-F/M-H 展示、2 欄 Web App 操作實錄、Discord 實測附圖與 `RepairActionView`、Spellcast3D 5 步實戰接力）。
   - **總測試**：新增 `test_spellcast_live_report_closure_contract` 與 `test_published_chibifox_advisory_and_hero_expr_non_black`，全專案 **126 項測試（125 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **P3-4B（2026-12-14，模組 M-D：商用遊戲級 3D 程序化大世界生成管線＋多角色 NPC 生態＋跨引擎 1080p 漫遊見證，Spoke B v2.4 完全體結案）**：
+  - **公制契約與語意規劃（`src/world_factory/{metric_registry.json,world_planner.py}`）**：鎖定公制尺度基準與 `[0.85, 1.15]` 等比區間、單開門淨寬 `>= 1.25m` 與 `door_apron` 禁區；`:8082` 僅編譯語意藍圖（嚴禁 LLM 輸出座標），CPU `513×513` 高度場＋坡度懲罰 A*＋雙向 Lipschitz 縱坡投影（主幹道 `<= 8.0000%`）＋`lighting_preset.json`（AgX、`godot_exp_density=0.009780`、`threejs_exp2_density=0.004945`）。
+  - **Blender 4.5 GN 地形整平與 64m 分塊（`src/world_factory/blender_terrain_gn.py`）**：三階覆寫墊層（建築四角高差 `<= 0.001 m`）、全域連續法線凍結後切分 `8×8=64` 塊 `64m` Chunks（法線接縫誤差 `<= 0.01°`、`-colonly` 掛於 MeshObject）、`32-bit FORMAT_RF` EXR 高度圖與 Poisson-Disk 遮罩植被散佈（`0` 侵佔違規）。
+  - **RAG 裝配與多 NPC 生態（`src/world_factory/rag_world_assembler.py`）**：先檢索 LanceDB 後補齊模組化建築（`1.2m` 基礎裙牆＋`1.6m` 淨寬門洞）與雙軌 `.glb`，並配置 `hero_m12d_upgraded`、`chibifox_v23`、`wizard_v23` 三位已認證角色巡邏與 NLA 動作排程（`npc_schedules.json`）。
+  - **單一基準分塊 NavMesh 與三引擎部署（`src/world_factory/navmesh_and_engines.py`）**：`recast-navigation` WASM（`cs=0.25m, ch=0.20m, tileSize=64`）烘焙 `world_navmesh.bin` 並證明 17 項路徑 100% 連通；同步輸出 Godot 4.7.2（Iteration-Zero 守衛＋AgX 霧效）、Three.js 0.187.0（離線 `/vendor/`＋`InstancedMesh`＋鎖步 QA）與 Unity 6000.4.9f1 匯入契約。
+  - **W1–W6 品管、1080p 漫遊錄影與四端全互通（`src/world_factory/world_qc_runner.py`）**：示範大世界 **`embervale_crossroads_01`** 全數通過 W1–W6（`grade=0.070589`、`pad_diff=1e-06m`、`seam=1e-06deg`、`ground_err=0.0000m`、`veg_viol=0`、`checks=17/17`、`drawCalls=66`、`pixel_std=42.65`）並產出 1080p `walkthrough_threejs.mp4` 與見證頁；FastMCP `/mcp/world` 5 工具（全專案 **28 工具 `all_ok: true`**）、Web App `Generate 3D World (M-D)`（`?v=20261214v10`）、Discord Bot `/gen_world`（`.venv-bot` `BOT_BUILD_OK Client`）與 Hermes CLI `world-build` / `world-verify` 全線互通。
+  - **總測試**：新增 `tests/test_world_factory_md.py`（4/4），全專案 **130 項測試（129 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
 - **下一步**：銜接下一順位共用底座 **`M18｜agent-autonomy-lab`**。
 
 ## Unity 驗收（2026-12-13）

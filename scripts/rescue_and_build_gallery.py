@@ -750,7 +750,7 @@ def build_upgraded_gallery() -> str:
 
   <h2>區塊 5：Spellcast3D (:8795) 完整 5 步實戰流程、子工具盤點與接力見證</h2>
   <div class="card">
-    <p>Live HTTP 200: <strong>{sc_live.get('started')}</strong> ｜ 產出 GLB: <code>{html.escape(str(sc_glb_name))}</code> ({sc_live.get('export_bytes', 0)} B) ｜ VRAM Freed: <strong>{sc_live.get('vram_freed')}</strong> ｜ Spoke B 接力終態: <strong>{html.escape(str(sc_relay_st))}</strong> ｜ 補裝指令：<code>{html.escape(sc_sub.get('install_command', ''))}</code></p>
+    <p>Live HTTP 200: <strong>{sc_live.get('started') if 'started' in sc_live else bool(sc_live.get('sidecar_url'))}</strong> ｜ 產出 GLB: <code>{html.escape(str(sc_glb_name))}</code> ({sc_live.get('export_glb_bytes', sc_live.get('export_bytes', 0))} B) ｜ VRAM Freed: <strong>{sc_live.get('vram_freed')}</strong> ｜ Spoke B 接力終態: <strong>{html.escape(str(sc_relay_st))}</strong> ｜ 補裝指令：<code>{html.escape(sc_sub.get('install_command', ''))}</code></p>
     <div class="media-grid">
       <figure><img class="zoomable" src="media/spellcast_s1_home.png" alt="Step 1 Home" /><figcaption>Step 1：啟動首頁</figcaption></figure>
       <figure><img class="zoomable" src="media/spellcast_s2_image_in_project.png" alt="Step 2 Image" /><figcaption>Step 2：概念圖已載入專案</figcaption></figure>

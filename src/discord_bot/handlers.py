@@ -743,6 +743,8 @@ def handle_motion_edit(
 
 def _keyword_route_intent(text: str, has_attachments: bool = False) -> tuple[str, dict[str, Any]]:
     low = text.lower().strip()
+    if any(k in low for k in ("大世界", "open world", "world", "gen_world", "城鎮", "村莊")):
+        return "gen_world", {"prompt": text}
     if any(k in low for k in ("搜尋", "search", "find", "找資產", "檢索")):
         q = re.sub(r"^(搜尋|search|find|找資產|檢索)[:：\s]*", "", text, flags=re.IGNORECASE).strip() or text
         return "search", {"query": q}
@@ -933,6 +935,9 @@ def handle_chat_message(
     elif intent == "gen_kit":
         res = handle_gen_kit(user_id=user_id, allowed_ids=allowed_ids, theme=str(args.get("theme") or text), dry_run=True, artifacts_root=artifacts_root)
         reply = f"主題包 `{res.get('kit_name')}` 已排程（{res.get('item_count', 0)} 件）。"
+    elif intent == "gen_world":
+        res = handle_gen_world(user_id=user_id, allowed_ids=allowed_ids, prompt=str(args.get("prompt") or text), artifacts_root=artifacts_root, dry_run=True)
+        reply = f"3D 大世界 `{res.get('world_id')}` 藍圖已規劃（`{res.get('blueprint_path')}`）。"
     elif intent == "diagnose":
         aid = str(args.get("asset_id") or "iron_chest_smoke")
         res = handle_diagnose(user_id=user_id, allowed_ids=allowed_ids, asset_id=aid, artifacts_root=artifacts_root)
@@ -981,4 +986,32 @@ def handle_gen_kit(
 
     km = expand_theme_to_kit_manifest(theme=theme.strip(), kit_name=kit_name, use_llm=use_llm)
     rep = run_theme_kit_batch(km, dry_run=dry_run, mock_vlm=mock_vlm, artifacts_root=artifacts_root)
+    return {"authorized": True, **rep}
+
+
+def handle_gen_world(
+    *,
+    user_id: int | str,
+    prompt: str,
+    is_bot: bool = False,
+    allowed_ids: frozenset[int] | None = None,
+    world_id: str = "",
+    seed: int = 42,
+    dry_run: bool = False,
+    artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
+) -> dict[str, Any]:
+    """Plan or build a procedural 3D open world (Module M-D)."""
+    if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
+        return _deny_response()
+    if not prompt or not prompt.strip():
+        return {"ok": False, "authorized": True, "error": "prompt is required"}
+    worlds_root = os.path.join(artifacts_root, "worlds")
+    if dry_run:
+        from src.world_factory.world_planner import plan_world_blueprint
+
+        bp = plan_world_blueprint(prompt.strip(), world_id=world_id or None, seed=seed, use_llm=False, worlds_root=worlds_root)
+        return {"ok": True, "authorized": True, "world_id": bp["world_id"], "blueprint_path": bp["blueprint_path"]}
+    from src.world_factory.world_qc_runner import build_full_world
+
+    rep = build_full_world(prompt.strip(), world_id=world_id or None, seed=seed, use_llm=True, use_vlm=False, worlds_root=worlds_root)
     return {"authorized": True, **rep}

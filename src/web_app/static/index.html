@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>3D Factory Local Studio</title>
-  <link rel="stylesheet" href="/static/styles.css?v=20261214v9" />
+  <link rel="stylesheet" href="/static/styles.css?v=20261214v10" />
   <script type="importmap">
   {
     "imports": {
@@ -222,6 +222,20 @@
           <span class="hint" id="kitStatus" style="margin:0;">尚未送出</span>
         </div>
       </details>
+
+      <details style="margin-top:8px;border:1px solid var(--border);border-radius:6px;padding:6px 8px;">
+        <summary style="cursor:pointer;font-size:12px;font-weight:600;color:var(--accent);">Generate 3D World (M-D)</summary>
+        <p class="hint">程序化 512m 大世界（Geometry Nodes 墊層、64 Chunks、RAG + NPC 生態、NavMesh 與 W1–W6）。</p>
+        <div style="display:flex;flex-direction:column;gap:5px;">
+          <input type="text" id="worldPromptInput" placeholder="e.g. medieval crossroads frontier town" style="padding:4px 6px;font-size:11px;" />
+          <div style="display:flex;gap:5px;align-items:center;">
+            <label class="inline" style="font-size:11px;"><input type="checkbox" id="worldDryRunChk" checked /> Plan Only</label>
+            <button type="button" class="btn small" id="worldSubmitBtn">Build World</button>
+          </div>
+          <span class="hint" id="worldStatus" style="margin:0;">尚未建置</span>
+          <a id="worldWitnessLink" href="/api/assets/worlds/embervale_crossroads_01/witness/index.html" target="_blank" style="font-size:11px;color:#38bdf8;">開啟大世界見證頁 (Witness) ↗</a>
+        </div>
+      </details>
     </section>
 
     <!-- Center: Dual Viewer -->
@@ -413,6 +427,6 @@
     </section>
   </main>
 
-  <script type="module" src="/static/app.js?v=20261214v9"></script>
+  <script type="module" src="/static/app.js?v=20261214v10"></script>
 </body>
 </html>

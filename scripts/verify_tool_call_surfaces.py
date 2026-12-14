@@ -21,14 +21,16 @@ def _check_mcp_servers_via_fastmcp() -> dict[str, Any]:
     code = f"""
 import asyncio, json, sys
 sys.path.insert(0, {REPO_ROOT!r})
-from src.mcp_servers import create_server, game_server
+from src.mcp_servers import create_server, game_server, world_server
 
 async def main():
     c = create_server.build_fastmcp_server()
     g = game_server.build_fastmcp_server()
+    w = world_server.build_fastmcp_server()
     c_tools = sorted([t.name for t in await c.list_tools()])
     g_tools = sorted([t.name for t in await g.list_tools()])
-    print(json.dumps({{"create_tools": c_tools, "game_tools": g_tools}}))
+    w_tools = sorted([t.name for t in await w.list_tools()])
+    print(json.dumps({{"create_tools": c_tools, "game_tools": g_tools, "world_tools": w_tools}}))
 
 asyncio.run(main())
 """
@@ -36,8 +38,8 @@ asyncio.run(main())
     if proc.returncode != 0:
         return {"ok": False, "rc": proc.returncode, "stderr": proc.stderr[-1000:]}
     data = json.loads(proc.stdout.strip().splitlines()[-1])
-    total = len(data["create_tools"]) + len(data["game_tools"])
-    return {"ok": total == 23, "total_tools": total, **data}
+    total = len(data["create_tools"]) + len(data["game_tools"]) + len(data["world_tools"])
+    return {"ok": total == 28, "total_tools": total, **data}
 
 
 def _check_direct_tool_calls() -> dict[str, Any]:
