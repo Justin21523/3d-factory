@@ -158,6 +158,7 @@ DEFAULT_PROFILES: dict[str, dict[str, Any]] = {
 
 # Backwards compatibility: the legacy `env` profile is an alias of `modular`.
 PROFILE_ALIASES: dict[str, str] = {"env": "modular"}
+OPEN_SURFACE_MAX_SHELLS = 8
 
 GLB_MAGIC = 0x46546C67        # 'glTF'
 GLB_JSON_CHUNK = 0x4E4F534A   # 'JSON'
@@ -1281,6 +1282,8 @@ def main() -> int:
         th = load_thresholds(args.profile, args.config, args.asset_class)
         if getattr(args, "allow_open_surface", False):
             th["allow_open_surface"] = True
+            # 植被：樹幹＋數團樹冠本來就是多殼體（v26 前實測楓樹 2 殼被 G4 擋下）；<20 面的碎片已由清理階段移除
+            th["max_disconnected_shells"] = max(int(th["max_disconnected_shells"]), OPEN_SURFACE_MAX_SHELLS)
         gltf = inspect_gltf_asset(input_path, th)
         import_asset(input_path)
         metrics, gc, warnings = analyze_scene(th)

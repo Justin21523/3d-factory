@@ -23,6 +23,27 @@ GPU_LEASE_BIN = os.environ.get("GPU_LEASE_BIN", "/home/justin/.local/bin/gpu-lea
 MOTION3D_BIN = os.environ.get("MOTION3D_BIN", "/mnt/c/ai_tools/media/motion3d/motion3d.py")
 
 
+MOTION3D_QA_FAIL_RC = 3
+
+
+def _glb_animation_names(path: str) -> list[str]:
+    import struct
+
+    try:
+        with open(path, "rb") as f:
+            head = f.read(20)
+            if len(head) < 20 or head[:4] != b"glTF":
+                return []
+            doc = json.loads(f.read(struct.unpack("<I", head[12:16])[0]))
+        return [str(a.get("name") or "") for a in doc.get("animations") or []]
+    except Exception:  # noqa: BLE001
+        return []
+
+
+def _action_in_glb(path: str, name: str) -> bool:
+    return any(n == name or n.startswith(name) for n in _glb_animation_names(path))
+
+
 def _sanitize_tag(value: str) -> str:
     clean = re.sub(r"[^A-Za-z0-9_.:-]+", "_", value.strip()).strip("_")
     return clean[:48] or "motion"
@@ -116,7 +137,10 @@ def generate_and_retarget_motion(
     proc = subprocess.run(spec["command"], capture_output=True, text=True, env=env, timeout=timeout)
     elapsed_s = round(time.monotonic() - t0, 2)
 
-    if proc.returncode != 0:
+    # motion3d：rc=3 表示動作已寫入角色檔但自家 QA（手部穿插／撕裂等）未過。Q 版／長袍角色常見，
+    # 視為可用但標記 qa_warn；其餘非 0 才算真失敗。
+    qa_warn = proc.returncode == MOTION3D_QA_FAIL_RC and _action_in_glb(spec["char_glb"], _sanitize_tag(name))
+    if proc.returncode != 0 and not qa_warn:
         return {
             "ok": False,
             "dry_run": False,
@@ -128,6 +152,7 @@ def generate_and_retarget_motion(
         }
 
     final_src = spec["char_glb"]
+    qa_info = {"qa_warn": bool(qa_warn), "returncode": proc.returncode}
     if retarget:
         from ..motion_retarget import retarget_motion
 
@@ -139,9 +164,10 @@ def generate_and_retarget_motion(
             "retargeted": True,
             "retarget_report": rep,
             "out_glb": os.path.abspath(out_glb),
+            **qa_info,
             **spec,
         }
-    return {"ok": True, "dry_run": False, "elapsed_s": elapsed_s, "retargeted": False, "out_glb": final_src, **spec}
+    return {"ok": True, "dry_run": False, "elapsed_s": elapsed_s, "retargeted": False, "out_glb": final_src, **qa_info, **spec}
 
 
 def generate_and_pack_multi_motion(
@@ -196,7 +222,9 @@ def generate_and_pack_multi_motion(
             dry_run=False,
             timeout=timeout,
         )
-        clip_results.append({"ok": bool(res.get("ok")), "name": slug, "prompt": prompt, "elapsed_s": res.get("elapsed_s"), "out_glb": res.get("out_glb")})
+        clip_results.append({"ok": bool(res.get("ok")), "name": slug, "prompt": prompt, "elapsed_s": res.get("elapsed_s"),
+                             "out_glb": res.get("out_glb"), "qa_warn": res.get("qa_warn"), "returncode": res.get("returncode"),
+                             "stderr_tail": None if res.get("ok") else str(res.get("stderr_tail") or "")[-300:]})
         if res.get("ok") and res.get("out_glb") and os.path.isfile(res["out_glb"]):
             clip_specs.append(f"{slug}:{res['out_glb']}")
 
@@ -217,7 +245,8 @@ def generate_and_pack_multi_motion(
         out_glb,
         separate_root=True,
         make_loop=loop,
-        merge_clips=clip_specs or None,
+        # motion3d 已把每段動作依序寫進同一個角色檔；再 merge 同一檔會產生 _1/_2 重複軌
+        merge_clips=None,
         clean_foot_sliding=clean_foot_sliding,
     )
 
@@ -233,8 +262,11 @@ def generate_and_pack_multi_motion(
         except Exception as exc:
             preview_mp4_res = {"ok": False, "error": str(exc)}
 
+    packed = _glb_animation_names(out_glb) if os.path.isfile(out_glb) else []
     return {
-        "ok": bool(retarget_rep.get("ok")),
+        # 舊版只看 retarget 是否成功：0 段動作也回報 ok（v25 英雄全是 A-pose）
+        "ok": bool(retarget_rep.get("ok")) and bool(clip_specs) and bool(packed),
+        "animations": packed,
         "dry_run": False,
         "asset_id": asset_id,
         "out_glb": os.path.abspath(out_glb),

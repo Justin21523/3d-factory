@@ -45,15 +45,16 @@ class TrellisVramProfileTests(unittest.TestCase):
         self.assertTrue(res["ok"] and res["oom"] and res["fallback"])
         self.assertEqual(profile["remesh"], 768)
 
-    def test_vegetation_starts_without_cascade(self):
+    def test_vegetation_starts_at_1024_remesh_512(self):
+        # v26：植被先跑 1024 上採樣＋remesh 512（cascade=1），沒有 OOM 就不降階（v25 一律 512 無 cascade）
         profile = {"upsample": 1024, "remesh": 768, "cascade": 1}
         calls = []
 
         def generate(engine, seed, tag):
-            calls.append(profile["cascade"])
+            calls.append((profile["remesh"], profile["cascade"]))
 
         res = d.run_3d_with_fallback(generate, profile, engine="trellis32", seed=1, tag="t", reset=lambda: None, low_vram_first=True)
-        self.assertEqual(calls, [0])
+        self.assertEqual(calls, [(512, 1)])
         self.assertFalse(res["oom"])
 
     def test_all_attempts_fail_reports_every_error(self):

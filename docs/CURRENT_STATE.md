@@ -1,5 +1,24 @@
 # Spoke B（3D Factory）當前進度狀態
 
+- **2026-12-18 更新（v26 修正輪＋v26b 從零重跑，報告第 9 節）**：
+  - **修正**：
+    - 發佈檔改用最終階段 GLB（v25 英雄的發佈檔沒有骨架）；英雄自動 idle＋walk，並有 `HERO_NO_ANIMATION` 門禁。
+    - 樹木：1024 為主，OOM 才降 512，加 chunky 樹葉提示；植被分類改成詞級比對（`vegetation.py`）。
+    - 燈具與熔岩類加 emissive（`emissive_glow.py`）。
+    - 水面相對 `pz`、挖盆地並避開路線；W8 加水面可見檢查；splatmap 改細顆粒。
+    - 四端共用 `submit_asset_job`；`tex_size` 下限 1024；24gb VRAM 分級。
+    - Unity 安裝 glTFast 6.22.0 等 5 個套件，並做真實匯入驗證。
+    - 新增 `docs/LOCAL_AGENT_3D_BENCHMARK_SPEC.md`。
+  - **v26 第一輪**：因 "oak" 誤判成樹，跑完第 1 主題後中止（紀錄已保留）。
+  - **v26b 從零**：
+    - 3.19 h ✅；首過 95% ✅；世界 5/5 W1–W9 ✅；英雄 10/10 有走路動作 ✅；水面 4/4 ✅；Unity 2 座真實匯入（rc 0、0 失敗、英雄有動畫）✅。
+    - 發佈 99/100 ❌（`steam_tesla_coil_wand` 缺發光電弧）。
+    - OOM 7 次 ❌，都是 1024 VAE decode，全數降級救回。
+    - 火山主題 46.2 min，超出 45 min 上限 ❌。
+  - **測試**：全專案 185 項 OK（1 skip）。
+  - **歸檔**：6TB 新增 `SHA256SUMS_SPOKE_B_V26B.txt`（2522 檔）校驗 OK。
+  - **已知限制**：法杖類發光效果；motion3d 手部 QA 警告；未安裝 URP；MCP 工具數為 23（不是 28）。
+
 - **2026-12-17 更新（Spoke B 20h 自主工單結案，Claude Code 接手 AgY P3-7）**：
   - 報告：`docs/SPOKE_B_20H_AUTONOMOUS_CLOSURE_REPORT.md`；稽核：`artifacts/autonomous_20h_audit.json`。
   - **根因**：AgY 26.86 h 中有 48.6% 耗在 TRELLIS.2 upsample 1536 的 CUDA OOM。已修 RC1–RC9：1024 解析度＋remesh 階梯、無 pixal3d 備援、重拓撲目標面數與 `enforce_manifold`、UV、voxel 修復預設關閉、kit 批次重做、QC 拼圖光向、VLM `enable_thinking:false`＋json_schema、世界編譯器改用 A* 真實占地路線與 4 幀 VLM 審計卡 W8。

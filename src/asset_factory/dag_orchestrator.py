@@ -76,7 +76,38 @@ OPEN_SURFACE_KEYWORDS: tuple[str, ...] = ("tree", "willow", "maple", "elm", "bir
 # 預設關閉，讓 Tier-1 失敗的件快速失敗，交給 kit_generator 批次換 seed 重新生成。
 # 修復階段（G5 減面上限、L2 只留最大殼）對樹冠這類多殼體資產會把模型刪到只剩十幾面，
 # 刪完反而能過 Tier-1，最後才被 VLM 擋（v25 楓樹 27598 → 13 tris）。保留率低於此值就放棄該修復結果。
-REPAIR_MIN_FACE_RETENTION = 0.40
+REPAIR_MIN_FACE_RETENTION = 0.55  # 0.40 → 0.55：架構師審片，樹冠被削薄成碎片
+
+
+PIPELINE_MIN_TEX_SIZE = 1024
+DEFAULT_HERO_MOTIONS: tuple[str, ...] = ("idle breathing", "walk forward")
+# 英雄單件生成路線：asset3d M12d（/mnt/c/ai_tools 唯讀）寫死 TRELLIS 上採樣 1536，16 GB 會 OOM；
+# 預設改走與 kit 相同的 dispatcher（1024 防 OOM 階梯）→ 重拓撲 → SkinTokens → 多軌動作。設 DAG_HERO_PIPELINE=m12d 可回舊路線。
+HERO_PIPELINE = os.environ.get("DAG_HERO_PIPELINE", "dispatcher")
+
+
+def _default_hero_motions(category: str, rigging: bool, motion_prompts: list[str] | None) -> list[str]:
+    """英雄＋綁骨一律帶 idle＋walk（v25 英雄全是 A-pose 滑行）；呼叫端自訂時保留自訂值。"""
+    clean = [p.strip() for p in (motion_prompts or []) if p and p.strip()]
+    if not clean and category == "hero" and rigging:
+        clean = list(DEFAULT_HERO_MOTIONS)
+    return clean
+
+
+def glb_animation_names(path: str) -> list[str]:
+    """讀 GLB JSON chunk 的 animations 名稱（不載入 Blender）；讀不到回傳空清單。"""
+    import struct
+
+    try:
+        with open(path, "rb") as f:
+            head = f.read(20)
+            if len(head) < 20 or head[:4] != b"glTF":
+                return []
+            n = struct.unpack("<I", head[12:16])[0]
+            doc = json.loads(f.read(n))
+        return [str(a.get("name") or f"anim_{i}") for i, a in enumerate(doc.get("animations") or [])]
+    except Exception:  # noqa: BLE001
+        return []
 
 
 def _glb_face_count(path: str) -> int:
@@ -107,8 +138,10 @@ def _is_chibi_or_animal_hero(asset_id: str, prompt: str, asset_type: str = "") -
 
 
 def _should_allow_open_surface(asset_id: str, prompt: str, asset_type: str = "") -> bool:
-    hay = f"{asset_id} {prompt} {asset_type}".lower()
-    return any(k in hay for k in OPEN_SURFACE_KEYWORDS)
+    # 詞級判斷（v26 第一次大考：子字串比對把「oak 木桶／oak 桌子」當植被，也會把 helmet/cloak/street 誤判）
+    from .vegetation import allow_open_surface
+
+    return allow_open_surface(asset_id, prompt, asset_type)
 
 
 def _write_pipeline_telemetry(staging_dir: str, telemetry: dict[str, Any]) -> str:
@@ -200,7 +233,15 @@ def _move_to_published(artifacts_root: str, state: dict[str, Any], master_glb: s
         if os.path.isfile(src):
             shutil.copy2(src, os.path.join(pub_dir, name))
 
-    pub_master = os.path.join(pub_dir, os.path.basename(master_glb))
+    # 下游（世界編譯、RAG、驗收）一律讀 asset_master.glb：修復／綁骨／動作後的最終檔必須就是它。
+    # 舊版只複製檔案，asset_master.glb 仍是修復前的重拓撲輸出（v25 英雄發佈檔沒有骨架）。
+    pub_master = os.path.join(pub_dir, "asset_master.glb")
+    if os.path.basename(master_glb) != "asset_master.glb" and os.path.isfile(master_glb):
+        pre = os.path.join(pub_dir, "asset_master.glb")
+        if os.path.isfile(pre):
+            os.replace(pre, os.path.join(pub_dir, "asset_master_prerepair.glb"))
+        shutil.copy2(master_glb, pub_master)
+        update_manifest_section(manifest, "geometry", {"final_stage_glb": os.path.basename(master_glb)})
     update_manifest_section(manifest, "geometry", {"master_glb": pub_master})
     update_manifest_section(manifest, "qc_audit", {"status": "PUBLISHED"})
     save_manifest(manifest, os.path.join(pub_dir, "asset_manifest.json"))
@@ -311,7 +352,7 @@ def submit_asset_job(
     components: list[str] | None = None,
     licenses: list[str] | None = None,
     target_tris: int = 0,
-    tex_size: int = 512,
+    tex_size: int = 1024,
     cpu_fallback: bool = True,
     rigged: bool = False,
     enable_rigging: bool = False,
@@ -395,11 +436,12 @@ def submit_asset_job(
             "hero_split": hero_split,
             "dry_run_gen": bool(dry_run_gen),
             "target_tris": target_tris,
-            "tex_size": tex_size,
+            # 四端（Web／Discord／FastMCP／Hermes）一律至少 1024：舊預設 512 的 UV 貼圖過糊
+            "tex_size": max(int(tex_size or 0), PIPELINE_MIN_TEX_SIZE),
             "cpu_fallback": cpu_fallback,
             "rigged": rigged,
             "enable_rigging": bool(enable_rigging),
-            "motion_prompts": [p.strip() for p in (motion_prompts or []) if p and p.strip()],
+            "motion_prompts": _default_hero_motions(category, enable_rigging or rigged, motion_prompts),
             "mock_vlm": mock_vlm,
             "mock_verdict": mock_verdict,
         },
@@ -498,23 +540,9 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
                     tex_size=max(1024, int(opts.get("tex_size", 1024))),
                     dry_run=False,
                 )
+                # pixal3d 重試已移除（45/45 次 IndexError）；worker 內已有同引擎降階階梯
                 if not gen_res.get("ok") and "OutOfMemoryError" in str(gen_res.get("stderr_tail") or ""):
                     telemetry["oom_count"] += 1
-                    free_comfy_vram()
-                    time.sleep(2.0)
-                    gen_res = dispatch_generation(
-                        asset_id=state["asset_id"],
-                        out_glb=raw_glb,
-                        work_dir=gen_work,
-                        input_mode="image_to_3d" if refs else opts.get("input_mode"),
-                        prompt=opts.get("prompt", ""),
-                        reference_images=refs or None,
-                        mesh_engine="pixal3d",
-                        part_split=False,
-                        profile=state["profile"],
-                        tex_size=max(1024, int(opts.get("tex_size", 1024))),
-                        dry_run=False,
-                    )
                 telemetry["stage_timings_s"]["generate_3d"] = round(time.monotonic() - t_g, 2)
                 wmeta = gen_res.get("worker_meta") or {}
                 telemetry["vram_peak_mib"] = max(telemetry["vram_peak_mib"], int(wmeta.get("vram_peak_mib") or 0))
@@ -549,7 +577,7 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
                 state["input_path"] = master_glb
                 state["current_stage"] = "TIER1_QC"
                 _write_job_state(root, state)
-            elif state["category"] == "hero" and opts.get("enable_rigging"):
+            elif state["category"] == "hero" and opts.get("enable_rigging") and HERO_PIPELINE == "m12d":
                 m12d_hero_used = True
                 telemetry["routing"] = "asset3d_m12d"
                 m12d_out = os.path.join(staging_dir, "m12d_out")
@@ -658,23 +686,9 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
                     tex_size=max(1024, int(opts.get("tex_size", 1024))),
                     dry_run=bool(opts.get("dry_run_gen", False)),
                 )
-                if not gen_res.get("ok") and not opts.get("dry_run_gen", False) and "OutOfMemoryError" in str(gen_res.get("stderr_tail") or ""):
+                # 舊版 OOM 後改用 pixal3d 重試（P3-7 實測 45/45 次 IndexError）；worker 內已有同引擎降階階梯
+                if not gen_res.get("ok") and "OutOfMemoryError" in str(gen_res.get("stderr_tail") or ""):
                     telemetry["oom_count"] += 1
-                    free_comfy_vram()
-                    time.sleep(2.0)
-                    gen_res = dispatch_generation(
-                        asset_id=state["asset_id"],
-                        out_glb=raw_glb,
-                        work_dir=gen_work,
-                        input_mode="image_to_3d" if refs else opts.get("input_mode"),
-                        prompt=opts.get("prompt", ""),
-                        reference_images=refs or None,
-                        mesh_engine="pixal3d",
-                        part_split=bool(opts.get("part_split", False)),
-                        profile=state["profile"],
-                        tex_size=max(1024, int(opts.get("tex_size", 1024))),
-                        dry_run=False,
-                    )
                 telemetry["stage_timings_s"]["generate_3d"] = round(time.monotonic() - t_g, 2)
                 wmeta = gen_res.get("worker_meta") or {}
                 telemetry["vram_peak_mib"] = max(telemetry["vram_peak_mib"], int(wmeta.get("vram_peak_mib") or 0))
@@ -709,7 +723,7 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
                 out_dir=staging_dir,
                 profile=state["category"],
                 target_tris=int(opts.get("target_tris", 0)),
-                tex_size=int(opts.get("tex_size", 512)),
+                tex_size=int(opts.get("tex_size", PIPELINE_MIN_TEX_SIZE)),
                 cpu_fallback=bool(opts.get("cpu_fallback", True)),
             )
             if bake_rc != 0 or bake_rep is None:
@@ -735,7 +749,7 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
                 "materials",
                 {
                     **bake_rep["bake"]["maps"],
-                    "tex_size": opts.get("tex_size", 512),
+                    "tex_size": opts.get("tex_size", PIPELINE_MIN_TEX_SIZE),
                     "texel_density_px_per_m": bake_rep["uv"]["texel_density_px_per_m"],
                 },
             )
@@ -764,6 +778,7 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
                 harden=True,
                 dry_run=bool(opts.get("dry_run_gen", False)),
             )
+            state["pre_rig_glb"] = master_glb
             state["stages"]["rigging"] = {
                 "passed": bool(rig_res.get("ok")),
                 "dry_run": bool(rig_res.get("dry_run")),
@@ -811,29 +826,55 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
             update_manifest_section(manifest, "rigging_and_motion", {"rigged": True, "lbs_hardened": True})
             save_manifest(manifest, state["manifest_path"])
 
-        # Stage 2c (optional): motion3d animation generation -> motion_retarget
+        # Stage 2c: 多軌動作（idle＋walk）→ 單一 GLB 內嵌 NLA 軌道＋除滑步；失敗退回 rescue 程序化 idle/walk-loop
         motion_prompts = opts.get("motion_prompts") or []
         if motion_prompts and (opts.get("enable_rigging") or opts.get("rigged")):
             state["current_stage"] = "MOTION"
             _write_job_state(root, state)
+            dry = bool(opts.get("dry_run_gen", False))
             anim_out = os.path.join(staging_dir, "asset_animated.glb")
-            m_res = generate_and_retarget_motion(
-                asset_id=state["asset_id"],
-                char_glb=master_glb,
-                motion_prompt=motion_prompts[0],
-                out_glb=anim_out,
-                dry_run=bool(opts.get("dry_run_gen", False)),
-            )
-            state["stages"]["motion"] = {
-                "passed": bool(m_res.get("ok")),
-                "dry_run": bool(m_res.get("dry_run")),
-                "gpu_lease_tag": m_res.get("gpu_lease_tag"),
-                "prompt": motion_prompts[0],
-            }
-            if m_res.get("ok") and not m_res.get("dry_run") and os.path.isfile(anim_out):
-                master_glb = anim_out
-                update_manifest_section(manifest, "rigging_and_motion", {"motions": motion_prompts})
-                save_manifest(manifest, state["manifest_path"])
+            m_stage: dict[str, Any] = {"prompts": list(motion_prompts), "dry_run": dry}
+            t_mo = time.monotonic()
+            try:
+                from .generators.motion_adapter import generate_and_pack_multi_motion
+
+                # motion3d 會原地改寫角色檔並在旁邊建 history/、motions/：一律在專用副本目錄操作
+                mo_dir = os.path.join(staging_dir, "motion_char")
+                os.makedirs(mo_dir, exist_ok=True)
+                mo_char = os.path.join(mo_dir, "character.glb")
+                shutil.copy2(master_glb, mo_char)
+                m_res = generate_and_pack_multi_motion(
+                    asset_id=state["asset_id"], char_glb=mo_char, motion_prompts=list(motion_prompts),
+                    out_glb=anim_out, clean_foot_sliding=True, record_preview_mp4=False, dry_run=dry,
+                )
+                m_stage.update({"passed": bool(m_res.get("ok")), "clips": m_res.get("clips"), "method": "motion3d_nla"})
+            except Exception as exc:  # noqa: BLE001
+                m_stage.update({"passed": False, "error": f"{type(exc).__name__}: {str(exc)[-400:]}"})
+            if not dry:
+                anims = glb_animation_names(anim_out) if os.path.isfile(anim_out) else []
+                if m_stage.get("passed") and anims:
+                    master_glb = anim_out
+                else:
+                    # SkinTokens 骨架對極端拓撲（寬長袍／Q 版）動作失敗時：rescue 22 骨＋程序化 idle-loop/walk-loop
+                    try:
+                        from .asset_doctor import rescue_difficult_character_rig
+
+                        pre_rig = state.get("pre_rig_glb") or master_glb
+                        rescued = os.path.join(staging_dir, "asset_rescued_motion.glb")
+                        r_rep = rescue_difficult_character_rig(pre_rig, rescued)
+                        anims = glb_animation_names(rescued) if os.path.isfile(rescued) else []
+                        if r_rep.get("ok") and anims:
+                            master_glb = rescued
+                            m_stage.update({"passed": True, "method": "rescue_procedural_nla"})
+                    except Exception as exc:  # noqa: BLE001
+                        m_stage["rescue_error"] = f"{type(exc).__name__}: {str(exc)[-300:]}"
+                m_stage["animations"] = anims
+                if anims:
+                    update_manifest_section(manifest, "rigging_and_motion", {"motions": anims, "motion_method": m_stage.get("method")})
+                    save_manifest(manifest, state["manifest_path"])
+            m_stage["elapsed_s"] = round(time.monotonic() - t_mo, 2)
+            telemetry["stage_timings_s"]["motion"] = m_stage["elapsed_s"]
+            state["stages"]["motion"] = m_stage
 
         # Stage 3: Tier-1 deterministic QC gate (9 hard gates)
         state["current_stage"] = "TIER1_QC"
@@ -1280,6 +1321,23 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
             _write_job_state(root, state)
             return state
 
+        # Stage 3b: 發光道具補 emissive 貼圖（TRELLIS 不產 emissive；v25 熔岩提燈連續被 VLM 退件）
+        vlm_prompt = opts.get("prompt", "")
+        try:
+            from .emissive_glow import VLM_EMISSIVE_NOTE, emissive_intent, inject_emissive
+
+            if emissive_intent(state["asset_id"], str(opts.get("prompt") or ""))["any"]:
+                emis_glb = os.path.join(staging_dir, "asset_emissive.glb")
+                refs = [r for r in (opts.get("reference_images") or []) if r and os.path.isfile(str(r))]
+                e_rep = inject_emissive(master_glb, emis_glb, asset_id=state["asset_id"], prompt=str(opts.get("prompt") or ""),
+                                        concept_rgba=refs[0] if refs else None)
+                state["stages"]["emissive"] = e_rep
+                if e_rep.get("applied") and os.path.isfile(emis_glb):
+                    master_glb = emis_glb
+                vlm_prompt = f"{vlm_prompt}{VLM_EMISSIVE_NOTE}"
+        except Exception as exc:  # noqa: BLE001
+            state["stages"]["emissive"] = {"ok": False, "error": f"{type(exc).__name__}: {str(exc)[-300:]}"}
+
         # Stage 4: Tier-2 conjunctive VLM audit
         state["current_stage"] = "TIER2_VLM"
         _write_job_state(root, state)
@@ -1288,7 +1346,7 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
         t2_rc, t2_rep = _run_tier2_vlm(
             tier1_report_path=t1_path,
             asset_id=state["asset_id"],
-            prompt=opts.get("prompt", ""),
+            prompt=vlm_prompt,
             category=state["category"],
             out_path=t2_path,
             state_file=t2_state,
@@ -1312,6 +1370,16 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
         if not t2_ok:
             state["status"] = "FAILED"
             state["last_error"] = f"tier2_vlm_failed rc={t2_rc}"
+            _write_job_state(root, state)
+            return state
+
+    # 英雄動畫硬閘：要求動作的英雄，發佈檔內必須真的有動畫軌（v25 英雄 manifest 寫 rigged，實際 GLB 連骨架都沒有）
+    if state["category"] == "hero" and opts.get("motion_prompts") and not opts.get("dry_run_gen", False):
+        anims = glb_animation_names(master_glb)
+        state["stages"]["hero_animation_gate"] = {"passed": bool(anims), "animations": anims, "glb": os.path.basename(master_glb)}
+        if not anims:
+            state["status"] = "FAILED"
+            state["last_error"] = "HERO_NO_ANIMATION: published GLB has 0 animations"
             _write_job_state(root, state)
             return state
 

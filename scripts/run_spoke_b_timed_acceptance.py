@@ -134,6 +134,22 @@ def apply_suffix(theme: dict[str, Any], suffix: str) -> dict[str, Any]:
     return t
 
 
+def _unity_import_checks(world_ids: list[str]) -> list[dict[str, Any]]:
+    """Unity 6 真實匯入（glTFast 6.22＋NavMesh）：舊版只編譯一個 .cs 檔、沒有匯入任何 GLB。
+    v26 起另要求每個英雄至少帶 1 段動畫片段（Unity 端讀得到）。"""
+    sys.path.insert(0, os.path.join(REPO_ROOT, "scripts"))
+    from unity_world_import_check import run_import_check
+
+    out = []
+    for wid in world_ids:
+        r = run_import_check(os.path.join(WORLDS_ROOT, wid))
+        clips = r.get("hero_clips") or {}
+        r["heroes_animated"] = bool(clips) and all(len(v or []) >= 1 for v in clips.values())
+        r["ok"] = bool(r.get("ok")) and r["heroes_animated"]
+        out.append(r)
+    return out
+
+
 def kit_items(theme: dict[str, Any]) -> list[dict[str, Any]]:
     items: list[dict[str, Any]] = []
     for role_key, aid in theme["assets"].items():
@@ -145,6 +161,7 @@ def kit_items(theme: dict[str, Any]) -> list[dict[str, Any]]:
             "profile": "personal_unrestricted",
             "prompt": theme["prompts"][role_key],
             "enable_rigging": cat == "hero",
+            "motion_prompts": ["idle breathing", "walk forward"] if cat == "hero" else None,
             "target_tris": 24000 if cat == "hero" else (18000 if cat == "modular" else 12000),
             "tex_size": 1024,
             "mesh_engine": "trellis32",
@@ -206,6 +223,14 @@ def run_theme(theme: dict[str, Any], *, record_video: bool, frames: int) -> dict
         "failed": [j for j in kit.get("jobs", []) if j.get("status") != "PUBLISHED"],
     }
     res["vlm"] = count_vlm_invalid(set(theme["assets"].values()), t_kit)
+    # 英雄必須真的帶 idle＋walk 動畫（v25 英雄全是 A-pose 滑行）
+    from src.asset_factory.dag_orchestrator import glb_animation_names
+
+    heroes = {}
+    for role_key, aid in theme["assets"].items():
+        if role_key.startswith("hero"):
+            heroes[aid] = glb_animation_names(os.path.join(PUBLISHED_ROOT, "hero", aid, "asset_master.glb"))
+    res["hero_animations"] = heroes
 
     # ---- 可破碎木桶
     t_frac = time.time()
@@ -274,6 +299,7 @@ def evaluate(r: dict[str, Any], limit_s: float) -> dict[str, Any]:
         "vlm_invalid_zero": r["vlm"]["vlm_output_invalid"] == 0,
         "unhandled_zero": not r["unhandled_exceptions"],
         "world_all_gates": bool(r.get("world", {}).get("passed")),
+        "heroes_walk_animated": bool(r.get("hero_animations")) and all(any("walk" in n.lower() for n in v) for v in r["hero_animations"].values()),
     }
     return {"passed": all(checks.values()), "checks": checks}
 
@@ -338,7 +364,7 @@ def world_recompile_main(args: argparse.Namespace) -> int:
         print(f"=== {t['world_id']} recompile done world_passed={r.get('world', {}).get('passed')} {json.dumps(r.get('world', {}).get('gates', []))[:600]}", flush=True)
     free_comfy_vram()
     passed_worlds = [r["world_id"] for r in report["themes"] if r.get("world", {}).get("passed")]
-    report["unity_spot_check"] = _spot_check_unity_worlds(passed_worlds[:2])
+    report["unity_spot_check"] = _unity_import_checks(passed_worlds[:2])
     report["rag"] = rag_check(themes)
     try:
         from src.world_factory.world_qc_runner import verify_cross_world_divergence
@@ -397,7 +423,7 @@ def main() -> int:
         report["total_time_ok"] = report["total_elapsed_s"] <= 4 * 3600
         # 以下驗證在計時之外（不計入 4 小時）
         passed_worlds = [r["world_id"] for r in report["themes"] if r.get("world", {}).get("passed")]
-        report["unity_spot_check"] = _spot_check_unity_worlds(passed_worlds[:2])
+        report["unity_spot_check"] = _unity_import_checks(passed_worlds[:2])
         report["rag"] = rag_check(themes)
         try:
             from src.world_factory.world_qc_runner import verify_cross_world_divergence

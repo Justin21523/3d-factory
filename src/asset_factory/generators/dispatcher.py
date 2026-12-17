@@ -525,18 +525,53 @@ def free_comfy_vram(comfy_url: str = "http://127.0.0.1:8188") -> None:
         pass
 
 
-def _build_safe_concept_prompt(prompt: str, category: str) -> str:
+# 植被概念圖：要求厚實雕塑感的樹冠團塊，從源頭降低細碎針葉造成的體素爆量（OOM）與碎片化
+VEGETATION_CONCEPT_KEYWORDS: tuple[str, ...] = (
+    "tree", "canopy", "foliage", "bush", "shrub", "hedge", "willow", "maple", "birch", "pine", "oak", "elm",
+    "palm", "cottonwood", "bamboo", "fern", "topiary", "sapling",
+)
+VEGETATION_CONCEPT_SUFFIX = (
+    ", stylized chunky sculpted foliage clusters, layered solid canopy clumps, thick sturdy trunk, "
+    "no thin scattered needles"
+)
+
+
+def is_vegetation(asset_id: str, prompt: str) -> bool:
+    """樹木類（概念圖加厚實樹冠提示、單件走植被階梯）：詞級判斷，見 asset_factory/vegetation.py。"""
+    try:
+        from ..vegetation import is_vegetation as _veg
+    except ImportError:  # 以腳本身分跑 worker 時沒有套件上下文
+        if REPO_ROOT not in sys.path:
+            sys.path.insert(0, REPO_ROOT)
+        from src.asset_factory.vegetation import is_vegetation as _veg
+    return _veg(asset_id, prompt, trees_only=True)
+
+
+def concept_prompt_boosts(asset_id: str, prompt: str) -> str:
+    try:
+        from ..emissive_glow import concept_prompt_boost
+    except ImportError:  # 以腳本身分跑 --_worker-batch-concept2d 時沒有套件上下文
+        if REPO_ROOT not in sys.path:
+            sys.path.insert(0, REPO_ROOT)
+        from src.asset_factory.emissive_glow import concept_prompt_boost
+
+    extra = VEGETATION_CONCEPT_SUFFIX if is_vegetation(asset_id, prompt) else ""
+    return extra + concept_prompt_boost(asset_id, prompt)
+
+
+def _build_safe_concept_prompt(prompt: str, category: str, asset_id: str = "") -> str:
     clean = (prompt or "").strip()
+    boost = concept_prompt_boosts(asset_id, clean)
     if category in ("prop", "modular"):
         for bad_w in ("cozy RPG", "RPG", "adventurer", "adventure", "village", "merchant"):
             clean = clean.replace(bad_w, "stylized game")
         return (
-            f"still life product shot of {clean}, inanimate object only, "
+            f"still life product shot of {clean}{boost}, inanimate object only, "
             "isolated single object centered on plain pure white studio background, "
             "clean even lighting, 3D game prop render"
         )
     return (
-        f"{clean}, full body A-pose front view, centered in frame, "
+        f"{clean}{boost}, full body A-pose front view, centered in frame, "
         "plain pure white seamless background, clear facial features, no cropping, no text"
     )
 
@@ -768,7 +803,7 @@ def _run_comfy_worker(args: argparse.Namespace) -> int:
     concept_path: str | None = None
 
     if args.mode == "text_to_3d":
-        safe_prompt = _build_safe_concept_prompt(args.prompt, getattr(args, "category", "prop"))
+        safe_prompt = _build_safe_concept_prompt(args.prompt, getattr(args, "category", "prop"), str(getattr(args, "tag", "") or ""))
         g_concept = ns.wf_concept(args.concept_engine, safe_prompt, args.seed, prefix)
         # Only override prompt for prop/modular assets; NEVER overwrite hero A-pose prompt!
         if getattr(args, "category", "prop") in ("prop", "modular"):
@@ -826,16 +861,29 @@ def _run_comfy_worker(args: argparse.Namespace) -> int:
             mv_rgbas.append(mv_rgbas[0])
         peak_vram = max(peak_vram, _sample_rtx5080_vram_mib())
 
-    # Generate 3D mesh via read-only mesh_engines.py
-    mesh_engines.generate(
-        ns,
-        args.engine,
-        front_rgba,
-        mv_rgbas,
-        os.path.abspath(args.out_glb),
-        int(args.seed),
-        args.tag,
+    # Generate 3D mesh via read-only mesh_engines.py —— 與批次（kit）完全相同的防 OOM 設定：
+    # 1024 上採樣＋remesh 階梯＋單件逾時中斷＋同引擎降階（v26 前盤點：單件 /gen3d 仍走 asset3d 預設 1536）。
+    profile = install_trellis_vram_profile(ns, item_timeout_s=int(getattr(args, "item_timeout", 0) or DEFAULT_3D_ITEM_TIMEOUT_S))
+
+    def _reset_vram() -> None:
+        try:
+            ns.comfy_free_real()
+        except Exception:
+            pass
+        free_comfy_vram()
+
+    out_abs = os.path.abspath(args.out_glb)
+    gen_res = run_3d_with_fallback(
+        lambda engine, seed, tag: mesh_engines.generate(ns, engine, front_rgba, mv_rgbas, out_abs, seed, tag),
+        profile,
+        engine=args.engine,
+        seed=int(args.seed),
+        tag=args.tag,
+        reset=_reset_vram,
+        low_vram_first=is_vegetation(str(args.tag or ""), str(args.prompt or "")),
     )
+    if not gen_res.get("ok"):
+        raise RuntimeError(f"3D generation failed after fallback ladder: {str(gen_res.get('error'))[:600]}")
     peak_vram = max(peak_vram, _sample_rtx5080_vram_mib())
     try:
         ns.comfy_free()
@@ -851,6 +899,8 @@ def _run_comfy_worker(args: argparse.Namespace) -> int:
         "vram_before_mib": vram_before,
         "vram_peak_mib": peak_vram,
         "elapsed_s": round(time.monotonic() - t0, 2),
+        "vram_profile": {"upsample": TRELLIS_UPSAMPLE_RESOLUTION, "tier": ACTIVE_VRAM_TIER},
+        "fallback": {k: gen_res.get(k) for k in ("attempts", "cascade", "oom", "fallback")},
     }
     print("DISPATCH_WORKER_OK " + json.dumps(meta, ensure_ascii=False))
     return 0
@@ -879,7 +929,7 @@ def _run_batch_concept2d_worker(args: argparse.Namespace) -> int:
             continue
         t_it = time.monotonic()
         try:
-            safe_prompt = _build_safe_concept_prompt(item["prompt"], item.get("category", "prop"))
+            safe_prompt = _build_safe_concept_prompt(item["prompt"], item.get("category", "prop"), aid)
             tag = f"{_sanitize_tag(aid)}_bc2d"
             prefix = f"p36/{tag}"
             g_concept = ns.wf_concept(item.get("concept_engine", "flux"), safe_prompt, int(item.get("seed", 42)), prefix)
@@ -913,6 +963,25 @@ def _run_batch_concept2d_worker(args: argparse.Namespace) -> int:
 TRELLIS_UPSAMPLE_RESOLUTION = int(os.environ.get("KIT_TRELLIS_UPSAMPLE", "1024"))
 TRELLIS_REMESH_LADDER = (int(os.environ.get("KIT_TRELLIS_REMESH", "768")), 512)
 TRELLIS_DECIMATE_FACES = int(os.environ.get("KIT_TRELLIS_DECIMATE", "120000"))
+VEGETATION_REMESH = 512
+
+# 依顯示卡 VRAM 分級的能力表。本機 RTX 5080 = 16gb：以下 24gb 項目都會 OOM 或放不下，
+# 留待未來 RTX 3090（24 GB）再開，不要在 16 GB 上嘗試。
+VRAM_TIERS: dict[str, dict[str, object]] = {
+    "16gb": {
+        "gpu": "RTX 5080",
+        "trellis_upsample": TRELLIS_UPSAMPLE_RESOLUTION,
+        "trellis_remesh_ladder": TRELLIS_REMESH_LADDER,
+        "vegetation": "upsample 1024 + remesh 512 first; 512 no-cascade only after a real CUDA OOM",
+        "texture": 1024,
+    },
+    "24gb": {
+        "gpu": "RTX 3090 (future)",
+        "features": ["trellis_upsample_1536", "sparse_structure_64^3", "Direct3D-S2", "X-Part", "Puppeteer"],
+        "note": "all of these OOM or do not fit on 16 GB; enable only on a 24 GB card",
+    },
+}
+ACTIVE_VRAM_TIER = os.environ.get("SPOKE_B_VRAM_TIER", "16gb")
 DEFAULT_3D_ITEM_TIMEOUT_S = 300
 RETRY_SEED_STEP = 1009
 
@@ -988,8 +1057,12 @@ def run_3d_with_fallback(generate, profile: dict[str, int], *, engine: str, seed
         (engine, TRELLIS_REMESH_LADDER[1], seed + RETRY_SEED_STEP, 1),
     ]
     if low_vram_first:
-        # 植被（茂密樹冠）在 1024 cascade 必定 OOM（3A 三輪 8/8 次）；直接從 512 形狀開始
-        ladder = [ladder[1], ladder[0]]
+        # 植被：先用 1024 上採樣＋remesh 512（盡量用滿 RTX 5080 16 GB 的細節），只有真的 CUDA OOM 才降到
+        # 512 形狀（無 cascade）。v25 是一律直接 512，樹冠細節不足、碎片化（架構師審片意見）。
+        ladder = [
+            (engine, VEGETATION_REMESH, seed, 1),
+            (engine, VEGETATION_REMESH, seed, 0),
+        ]
     t0 = time.monotonic()
     errors: list[str] = []
     oom = False

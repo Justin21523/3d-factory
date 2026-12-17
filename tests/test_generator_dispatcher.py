@@ -142,16 +142,25 @@ class TestGeneratorDispatcher(unittest.TestCase):
         )
         self.assertEqual(spec_c["split"], "off")
 
-        state = submit_asset_job(
-            asset_id="dryrun_hero_m12d",
-            category="hero",
-            profile="personal_unrestricted",
-            prompt="stylized knight A-pose",
-            enable_rigging=True,
-            dry_run_gen=True,
-            artifacts_root=os.path.join(self.tmp_root, "artifacts"),
-            auto_run=True,
-        )
+        # v26：英雄單件預設改走 dispatcher（1024 防 OOM）；M12d 路線仍可用 DAG_HERO_PIPELINE=m12d 開啟
+        from src.asset_factory import dag_orchestrator as _dag
+
+        self.assertEqual(_dag.HERO_PIPELINE, "dispatcher")
+        _prev = _dag.HERO_PIPELINE
+        _dag.HERO_PIPELINE = "m12d"
+        try:
+            state = submit_asset_job(
+                asset_id="dryrun_hero_m12d",
+                category="hero",
+                profile="personal_unrestricted",
+                prompt="stylized knight A-pose",
+                enable_rigging=True,
+                dry_run_gen=True,
+                artifacts_root=os.path.join(self.tmp_root, "artifacts"),
+                auto_run=True,
+            )
+        finally:
+            _dag.HERO_PIPELINE = _prev
         self.assertEqual(state["stages"]["generate"]["pipeline"], "asset3d_m12d")
         self.assertEqual(state["stages"]["generate"]["split"], "p3sam")
         self.assertTrue(state["stages"]["generate"]["dry_run"])

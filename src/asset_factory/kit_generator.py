@@ -255,6 +255,7 @@ def run_theme_kit_batch(
                 reference_images=item.get("reference_images"),
                 part_split=bool(item.get("part_split", False)),
                 enable_rigging=bool(item.get("enable_rigging", False)),
+                motion_prompts=item.get("motion_prompts"),
                 target_tris=int(item.get("target_tris") or 0),
                 tex_size=int(item.get("tex_size") or 1024),
                 dry_run_gen=dry_run,

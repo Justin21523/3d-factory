@@ -192,6 +192,12 @@ def _run_threejs_1080p_walkthrough(
                         Image.open(frame_png).convert("RGB").save(aj, quality=90)
                         audit_jpgs.append(aj)
                 stats = page.evaluate("() => window.__WORLD_QA__.getStats()")
+                # 水面見證：從高處俯看最近的水域盆地（不計入錄影，只供人眼與畫廊檢查）
+                if (stats.get("water") or {}).get("basins") and page.evaluate("() => Boolean(window.__WORLD_QA__.renderWaterView)"):
+                    page.evaluate("() => window.__WORLD_QA__.renderWaterView()")
+                    wv_png = os.path.join(tmp, "water_view.png")
+                    page.screenshot(path=wv_png)
+                    Image.open(wv_png).convert("RGB").save(os.path.join(witness_dir, "water_view.jpg"), quality=90)
 
                 if record_video and shutil.which("ffmpeg"):
                     if n_frames >= 170:
@@ -434,6 +440,9 @@ def run_world_qc_and_walkthrough(
         explored_span = float(t_stats.get("exploredBboxSpanM", 0.0))
         density_ok = (buildings_cnt >= 12 and max_bld_h >= 12.0 and tree_cnt >= 200)
         cam_ok = (cam_inside == 0) and (explored_span >= 65.0 if "exploredBboxSpanM" in t_stats else True)
+        # 水面：啟用水域的世界，盆地探針點地形必須低於水面，且錄影期間至少有幀看得到水（v25 水面全埋在地下）
+        water = t_stats.get("water") or {}
+        water_ok = (not water.get("enabled")) or bool(water.get("visible"))
         w8_ok = (
             w5_three["pixel_std"] > 20.0
             and (not record_video or bool(w5_three.get("walkthrough_mp4")))
@@ -442,13 +451,14 @@ def run_world_qc_and_walkthrough(
             and any_portal
             and density_ok
             and cam_ok
+            and water_ok
             and (bool(vlm_res.get("ok")) or not use_vlm)
         )
         gates.append({
             "id": "W8",
             "name": "3rd-Person Ground RPG Playthrough (1080p std>20 + Density + SpringArm + Quest + VLM)",
             "passed": w8_ok,
-            "detail": f"std={w5_three['pixel_std']}, buildings={buildings_cnt}, max_h={max_bld_h}m, trees={tree_cnt}, cam_inside={cam_inside}, span={explored_span}m, roofFade={any_roof}, barrelShatter={any_barrel}, portal={any_portal}, vlm={vlm_res.get('ok')}",
+            "detail": f"std={w5_three['pixel_std']}, buildings={buildings_cnt}, max_h={max_bld_h}m, trees={tree_cnt}, cam_inside={cam_inside}, span={explored_span}m, roofFade={any_roof}, barrelShatter={any_barrel}, portal={any_portal}, water={'n/a' if not water.get('enabled') else str(water.get('visible')) + '(' + str(water.get('inViewFrames')) + 'f)'}, vlm={vlm_res.get('ok')}",
         })
         max_float_m = float(t_stats.get("maxBuildingFloatM", 0.0))
         legacy_tokens = ("Embervale", "Sir Whiskers", "Archmage Elio", "Ancient Moss Chest")

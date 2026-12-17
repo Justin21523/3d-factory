@@ -14,6 +14,7 @@
 | Stage 3B（5 主題從零 ≤4 h） | **總時 2.63 h ✅**；發佈 98/100 ❌；首過 83/100（83% < 85%）❌；OOM 1 ❌；VLM 無效輸出 0 ✅；未處理例外 0 ✅；世界 W1–W9 **1/5** ❌ |
 | 3B 後修正＋世界重編（不計時，資產沿用從零結果） | **5/5 世界 W1–W9 全過**；Unity 2 座 rc=0／cs_errors=0；跨世界差異 OK（10 對）；2 件缺件補做仍失敗，用角色替代 |
 | 全專案單元測試 | **164 項：163 OK／1 跳過（需真實 VLM 端點）／0 失敗** |
+| **v26b 從零重跑（12-17 21:37 → 12-18 00:49，見第 9 節）** | **總時 3.19 h ✅**；發佈 **99/100** ❌（法杖）；首過 **95/100** ✅；OOM 7 次（全數降級救回）❌；VLM 無效 0 ✅；世界 W1–W9 **5/5** ✅；英雄 10/10 有 idle＋walk ✅；Unity 2 座真實匯入 ✅；全專案測試 185 項 OK（1 跳過） |
 
 **誠實評語**：3D 生成速度與穩定性已回到合理範圍（5 主題 100 件資產從零 2.63 h，原本 AgY 跑 20+ h 未完成）。但 3B「從零一次過」的硬門檻沒有全部達標：首過率 83%、2 件資產未發佈、4 座世界在 W8（VLM 4 幀審計／屋頂淡出）失敗。失敗原因都是真實缺陷（不是 VLM 誤判），已修正並重編世界驗證，但**修正後沒有再從零重跑整個 3B**（時間不允許），這一點請以「3B 從零：未全數通過」看待。
 
@@ -147,3 +148,70 @@ VLM prompt 校準的負面對照：r1 真實的 9.8 m 仙人掌幀仍被判 absu
 - `free_comfy_vram()` 已執行；`gpu-lease status`：RTX 5080 util 0%、VRAM 1046/16303 MiB（ComfyUI 常駐基線），ComfyUI 佇列閒置，無未知 GPU 程序。
 - 無殘留的驗收、Blender、Chromium 程序。:8790 Web App 與 Discord bot 不是本人啟動，未動。
 - Git：本機 commit `3baf5a2`（未 push）。本節以後續 commit 補記。
+
+## 9. v26 修正輪與 v26b 從零重跑（2026-12-17 晚間 → 12-18）
+
+依 Justin 指示（先修 4 大項再從零跑 `_v26`），並同意安裝 Unity 套件。第 7 節中「英雄動作為空」「Unity 只做編譯層級驗證」兩項限制，已在本輪解決。
+
+### 9.1 修正內容（均附測試 `tests/test_spoke_b_v26_prep.py`）
+
+| 主題 | 修正 |
+|---|---|
+| **發佈 bug（重大）** | `_move_to_published` 先前複製的是修復**前**的 `asset_master.glb`：v25 英雄雖然綁骨成功，發佈檔卻沒有骨架。改為發佈最終階段 GLB，並把修復前檔保留為 `asset_master_prerepair.glb` |
+| 英雄動作 | 英雄預設 `motion_prompts=["idle breathing","walk forward"]` → `generate_and_pack_multi_motion(clean_foot_sliding=True)`，失敗時改用 `rescue_difficult_character_rig`；發佈前門禁 `HERO_NO_ANIMATION`。motion3d 的 rc=3（動作已寫入，但自身 QA 標記手部／撕裂）記為 `qa_warn` 並放行；以 `merge_clips=None` 修正重複的 `_1/_2` 軌 |
+| 英雄路由 | M12d（asset3d）寫死 1536 上採樣，英雄預設改走 dispatcher（`DAG_HERO_PIPELINE=m12d` 可切回） |
+| 樹木 | 概念圖加上 chunky foliage 提示；先跑 1024 上採樣＋remesh 512，真的 OOM 才降級；修復時面數保留下限 0.55；開放曲面殼數上限 8 |
+| 植被分類器 | `vegetation.py` 改成以詞為單位比對（v26 第一輪因 "oak" 木料被判成樹而中止，見 9.2） |
+| VRAM 分級 | `1536 / 64^3 / Direct3D-S2 / X-Part / Puppeteer` 標為 `vram_tier: 24gb` |
+| 發光道具 | 新增 `emissive_glow.py`：把概念圖正交投影到網格（輪廓 IoU 選軸、法線朝向遮罩），暖色像素寫入 emissive 貼圖，並設 `KHR_materials_emissive_strength 2.0`；VLM prompt 加上發光說明。範圍限燈具或熔岩類 |
+| 水體 | 水面改為相對 `pz`；挖出盆地，路線、建物與網格都避開；splatmap 的 3×3 色塊改成細顆粒弧線；W8 新增水面可見檢查，並輸出 `water_view.jpg` |
+| 樹與路線 | 樹冠與路線距離 ≥ max(10, 樹冠半徑＋8.5 m)，相機不再穿進樹冠 |
+| 四端統一 | Web `:8790`／Discord／FastMCP `:8770`／Hermes CLI 共用 `dag_orchestrator.submit_asset_job`（單元測試以 `is` 鎖定）；`tex_size` 下限 1024；單件 `/gen3d` 也走 VRAM profile 與降級階梯 |
+| Unity | 安裝 `com.unity.cloud.gltfast 6.22.0`、`ai.navigation 2.0.17`、`cinemachine 3.1.8`、`inputsystem 1.20.2`、`newtonsoft-json 3.2.2`（Justin 同意）。新增 `SpokeBWorldBuilder.cs`（glTFast 匯入、碰撞體、NavMesh bake、動畫片段統計）與 `scripts/unity_world_import_check.py`。**未安裝 URP** |
+| 規格文件 | `docs/LOCAL_AGENT_3D_BENCHMARK_SPEC.md`：零雲端考題 3 題。工具數更正為 **23**（create 17＋game 6），不是 28 |
+
+### 9.2 v26 第一輪中止（照實記錄）
+
+- `_v26` 在第 1 主題結束後中止，是我的 bug：植被判斷用子字串比對，"oak barrel／oak table" 被判成樹。
+  - 結果加了樹葉 prompt，木桶變成盆栽，VLM 判退。
+  - 兩次 OOM 也出在這裡。
+  - 世界缺木桶，因此 `FileNotFoundError`。
+- 另外發現 elm⊂helmet、oak⊂cloak、tree⊂street 等誤判。
+- 紀錄：`artifacts/timed_acceptance/stage_3b_v26_aborted.log`、`stage_3b_v26_aborted_after_theme1.json`。
+- 修正後改用 `--suffix _v26b` 從零重跑。
+
+### 9.3 v26b 從零結果（`artifacts/timed_acceptance/stage_3b_v26b.json`）
+
+| 主題 | 時間 | 發佈 | 首過 | OOM | 世界 | 水面 | 英雄動作 |
+|---|---|---|---|---|---|---|---|
+| clockwork_steampunk_port | 35.6 min | 19/20 | 19 | 0 | W1–W9 ✅ | ✅ 180 幀 | 2/2 idle＋walk |
+| elven_bioluminescent_grove | 35.7 min | 20/20 | 20 | 2 | ✅ | ✅ 33 幀 | 2/2 |
+| volcanic_obsidian_forge | **46.2 min** ❌ | 20/20 | 17 | 2 | ✅ | ✅ 199 幀 | 2/2 |
+| coral_atlantis_lagoon | 32.8 min | 20/20 | 20 | 1 | ✅ | ✅ 198 幀 | 2/2 |
+| witch_autumn_hollow | 40.9 min | 20/20 | 19 | 2 | ✅ | n/a（主題規格無水） | 2/2 |
+| **合計** | **3.19 h ✅** | **99/100 ❌** | **95% ✅** | **7 ❌** | **5/5 ✅** | 4/4 ✅ | **10/10 ✅** |
+
+- VLM 無效輸出 0、未處理例外 0；跨世界差異 OK；RAG 17/20（3 個未命中都是中文「木桶」查詢）。
+- **Unity 真實匯入**（steampunk、elven）：
+  - 兩座都是 rc 0、C# 錯誤 0、匯入 32 件、失敗 0；
+  - NavMesh 三角形分別為 653 與 1178；
+  - 每座有 8 個動畫片段，英雄都有 idle＋walk；
+  - 各約 14 s。
+- **法杖失敗**（`steam_tesla_coil_wand_v26b`）：
+  - VLM 三輪都說缺少發光的藍色電弧環，其中一輪是 Tier-1 分離殼 8>1。
+  - 法杖不在發光處理範圍（只處理燈具與熔岩），TRELLIS 也做不出發光電弧。
+  - 世界改用扳手替代。為保持從零計時的一致，跑的途中沒有改程式。
+- **OOM 7 次全部救回**（gen_failed 0）：
+  - 都發生在 TRELLIS.2 VAE decode（`vae.py:_apply_plan`），由 ComfyUI journal 時間比對到資產：
+    - 樹 5 次：glow willow、ember ash ×2、staghorn、gnarled birch；
+    - 岩石 2 次：luminous crystal、moss pumpkin rock。
+  - 這符合「樹先試 1024，真的 OOM 才降 512」的設計，但門檻「OOM 0」照實判為未過。
+  - 若要歸零，樹可以直接從 512 開始，但會犧牲細節。
+- **火山主題超時 1.2 min**：3 件首輪判退後重做（3D 階段 330 s），加上 ember ash 樹兩次 OOM。
+- motion3d 對 10 隻英雄的 QA 多有手部／撕裂警告（rc=3），動作已寫入且 Three.js／Unity 都能播放，但手部品質未逐一人工檢查。
+
+### 9.4 驗證與收尾
+
+- 全專案單元測試 **185 項 OK（1 跳過，需真實 VLM 端點）**，在 GPU 閒置下執行。
+- 圖庫 `artifacts/verification_v24_mega/index.html` 已重建；Chromium 實測 71 張圖 0 張破圖、8 支影片、0 個 console 錯誤，含 v26b、水面截圖、Unity 段落。
+- 6TB：`scripts/archive_to_6tb.sh` rsync 完成；新增 `/mnt/backup6tb/3d_factory_archive/SHA256SUMS_SPOKE_B_V26B.txt`（2522 個檔：v26b worlds／kits／published、timed_acceptance、gallery），`sha256sum -c` 對 6TB 與本機來源兩邊都通過。

@@ -479,6 +479,7 @@ def deploy_threejs_world(blueprint_path: str, assembled_scene_path: str, scatter
             "terrain_profile": scene.get("terrain_profile") or {},
             "water_plane": scene.get("water_plane") or {},
             "quest_waypoints": scene.get("quest_waypoints") or [],
+            "water_basins": scene.get("water_basins") or [],
             "theme_dialogues": scene.get("theme_dialogues") or {},
             "theme_visuals": scene.get("theme_visuals") or {},
             "plaza_props": [
@@ -769,7 +770,48 @@ function smoothstep(e0, e1, x) {
   const t = Math.max(0, Math.min(1, (x - e0) / (e1 - e0)));
   return t * t * (3 - 2 * t);
 }
+// 水域盆地：地形在盆地內下凹，水面固定在 pz + water_plane.y（v25 水面整片埋在地面下看不見）
+const waterBasins = (manifest.water_plane && manifest.water_plane.enabled) ? (manifest.water_basins || []) : [];
+const waterLevelY = pz + Number((manifest.water_plane || {}).y ?? -0.45);
+function basinSignedDist(b, x, z) {
+  if (b.kind === 'circle') return Math.hypot(x - b.x, z - b.z) - b.r;
+  const dx = Math.max(b.x0 - x, 0, x - b.x1);
+  const dz = Math.max(b.z0 - z, 0, z - b.z1);
+  if (dx === 0 && dz === 0) return -Math.min(x - b.x0, b.x1 - x, z - b.z0, b.z1 - z);
+  return Math.hypot(dx, dz);
+}
+function basinMask(x, z) {
+  let m = 0;
+  for (const b of waterBasins) m = Math.max(m, 1.0 - smoothstep(-4.0, 3.0, basinSignedDist(b, x, z)));
+  return m;
+}
 function getTerrainY(x, z) {
+  const y = getTerrainYDry(x, z);
+  if (!waterBasins.length) return y;
+  const m = basinMask(x, z);
+  if (m <= 0) return y;
+  const bed = waterLevelY - Number((waterBasins[0] || {}).depth_m || 1.6);
+  return y * (1 - m) + bed * m;
+}
+let waterInViewFrames = 0;
+let _waterProbe = null;
+function waterProbePoints() {
+  if (_waterProbe) return _waterProbe;
+  _waterProbe = [];
+  for (const b of waterBasins) {
+    const pts = b.kind === 'circle' ? [[b.x, b.z]] : [[(b.x0 + b.x1) / 2, (b.z0 + b.z1) / 2], [b.x0 + 6, (b.z0 + b.z1) / 2], [b.x1 - 6, (b.z0 + b.z1) / 2]];
+    for (const [x, z] of pts) _waterProbe.push(new THREE.Vector3(x, waterLevelY, z));
+  }
+  return _waterProbe;
+}
+function waterStats() {
+  const enabled = Boolean(manifest.water_plane && manifest.water_plane.enabled);
+  const probes = waterProbePoints().map((p) => ({ x: p.x, z: p.z, terrainY: Number(getTerrainY(p.x, p.z).toFixed(3)) }));
+  const submerged = probes.filter((p) => p.terrainY < waterLevelY - 0.3).length;
+  return { enabled, basins: waterBasins.length, level: Number(waterLevelY.toFixed(3)), probes, submergedProbes: submerged,
+           visible: enabled && waterBasins.length > 0 && submerged === probes.length && waterInViewFrames > 0, inViewFrames: waterInViewFrames };
+}
+function getTerrainYDry(x, z) {
   const r = Math.hypot(x, z);
   const micro = 0.06 * Math.sin(x * 0.05) * Math.cos(z * 0.05);
   if (r <= 34.0) return pz + micro;
@@ -885,13 +927,17 @@ function buildWorldSplatmap() {
     ctx.fillStyle = (i % 5 === 0) ? (tv.ground_speckle_a || '#73aa5a') : (i % 3 === 0 ? (tv.ground_speckle_b || '#4c7c3d') : (tv.ground_base_hex || '#659a51'));
     ctx.beginPath(); ctx.arc(px, py, r, 0, Math.PI * 2); ctx.fill();
   }
-  // Tiny wildflowers / surface details
-  for (let i = 0; i < 700; i++) {
-    const px = (i * 1987 + 91) % S;
-    const py = (i * 2711 + 43) % S;
-    ctx.fillStyle = (i % 3 === 0) ? (tv.accent_dot_a || '#fde68a') : (i % 2 === 0 ? (tv.accent_dot_b || '#fbcfe8') : '#ffffff');
-    ctx.fillRect(px, py, 3, 3);
+  // 細微地表顆粒：舊版 3×3 px 實心方塊在 240 m 地圖上是 35 cm 彩色紙屑（架構師審片）。
+  // 改為半透明、次像素大小的柔和微粒，只提供質感不搶畫面。
+  ctx.save();
+  ctx.globalAlpha = 0.22;
+  for (let i = 0; i < 2400; i++) {
+    const px = (i * 1987 + 91) % S + ((i * 37) % 7) / 7;
+    const py = (i * 2711 + 43) % S + ((i * 53) % 5) / 5;
+    ctx.fillStyle = (i % 3 === 0) ? (tv.accent_dot_a || '#fde68a') : (i % 2 === 0 ? (tv.accent_dot_b || '#fbcfe8') : (tv.ground_speckle_a || '#73aa5a'));
+    ctx.beginPath(); ctx.arc(px, py, 0.7, 0, Math.PI * 2); ctx.fill();
   }
+  ctx.restore();
 
   // Soft curved trails to West & East outer zones
   ctx.lineCap = 'round';
@@ -992,7 +1038,10 @@ if (manifest.water_plane && manifest.water_plane.enabled) {
     opacity: Number(wp.opacity ?? 0.82),
   });
   const waterMesh = new THREE.Mesh(waterGeo, waterMat);
-  waterMesh.position.set(Number(wp.x || 0), Number(wp.y ?? -0.38), Number(wp.z || 0));
+  // water_plane.y 是相對地形基準 pz 的偏移（舊版當成絕對高度，水面埋在 pz=2.0 地面以下）
+  waterMesh.position.set(Number(wp.x || 0), pz + Number(wp.y ?? -0.38), Number(wp.z || 0));
+  waterMesh.userData.isWater = true;
+  window.__waterInfo = { level: pz + Number(wp.y ?? -0.38), basins: waterBasins.length };
   scene.add(waterMesh);
 }
 
@@ -1246,7 +1295,8 @@ for (const n of manifest.npcs || []) {
   const { root } = placeNormalizedToHeight(gltf.scene, w0.x, w0.z, 0, n.target_height_m || 1.65);
   const mixer = new THREE.AnimationMixer(root);
   if (gltf.animations && gltf.animations.length > 0) {
-    const clip = gltf.animations.find((a) => a.name === n.walk_clip) || gltf.animations[0];
+    // 片段名依動作來源而異（rescue：walk-loop；motion3d：walk_forward-loop）：精確名找不到就模糊比對 walk
+    const clip = gltf.animations.find((a) => a.name === n.walk_clip) || gltf.animations.find((a) => /walk/i.test(a.name)) || gltf.animations[0];
     mixer.clipAction(clip).play();
   }
   npcActors.push({ meta: n, root, mixer, baseYOffset: root.position.y - getTerrainY(w0.x, w0.z) });
@@ -1602,9 +1652,25 @@ hud.textContent = `${manifest.world_id} | ${themeTitle} | Buildings: ${buildingO
 window.__WORLD_QA__ = {
   ready: true,
   renderFrame(tNorm) {
-    if (tNorm === 0) cameraInsideMeshFrames = 0;
+    if (tNorm === 0) { cameraInsideMeshFrames = 0; waterInViewFrames = 0; }
     applyPlaythroughAt(tNorm);
+    if (waterBasins.length) {
+      camera.updateMatrixWorld();
+      const fr = new THREE.Frustum().setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+      if (waterProbePoints().some((p) => fr.containsPoint(p) && p.distanceTo(camera.position) < 140)) waterInViewFrames++;
+    }
     return { t: tNorm, drawCalls: renderer.info.render.calls, triangles: renderer.info.render.triangles };
+  },
+  renderWaterView() {
+    const pts = waterProbePoints();
+    if (!pts.length) return false;
+    const target = pts.reduce((a, b) => (Math.hypot(a.x, a.z) <= Math.hypot(b.x, b.z) ? a : b));
+    const dir = new THREE.Vector3(target.x, 0, target.z).normalize();
+    const eye = new THREE.Vector3(target.x - dir.x * 42, getTerrainY(target.x - dir.x * 42, target.z - dir.z * 42) + 16, target.z - dir.z * 42);
+    camera.position.copy(eye);
+    camera.lookAt(target.x, waterLevelY, target.z);
+    renderer.render(scene, camera);
+    return true;
   },
   getStats() {
     return {
@@ -1618,6 +1684,7 @@ window.__WORLD_QA__ = {
       treeInstances,
       npcCount: npcActors.length,
       cameraInsideMeshFrames,
+      water: waterStats(),
       exploredBboxSpanM: Number(Math.max(maxExploredX - minExploredX, maxExploredZ - minExploredZ, 0).toFixed(2)),
       drawCalls: renderer.info.render.calls,
       triangles: renderer.info.render.triangles,

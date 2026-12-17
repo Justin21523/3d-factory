@@ -46,7 +46,7 @@ def submit_asset_job(
     components: list[str] | None = None,
     licenses: list[str] | None = None,
     target_tris: int = 0,
-    tex_size: int = 512,
+    tex_size: int = 1024,
     cpu_fallback: bool = True,
     rigged: bool = False,
     mock_vlm: bool = True,
@@ -239,7 +239,7 @@ def create_material_variant(
     input_path: str,
     out_path: str,
     variant: str = "snow",
-    tex_size: int = 512,
+    tex_size: int = 1024,
     compare_jpg: str = "",
 ) -> dict[str, Any]:
     """Create a snow/moss/battle_damaged PBR material variant GLB (Module M-E)."""

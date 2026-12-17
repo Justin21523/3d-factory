@@ -81,12 +81,14 @@ def main() -> int:
 
     def check_table(themes: list[dict]) -> str:
         keys = ["wall_time_ok", "first_pass_ok", "all_published", "oom_zero", "vlm_invalid_zero", "unhandled_zero", "world_all_gates"]
+        if any("heroes_walk_animated" in t["evaluation"]["checks"] for t in themes):
+            keys.append("heroes_walk_animated")
         head = "".join(f"<th>{k}</th>" for k in keys)
         body = ""
         for t in themes:
             ev = t["evaluation"]["checks"]
             k = t["kit"]
-            cells = "".join(f"<td class={'ok' if ev[x] else 'bad'}>{'PASS' if ev[x] else 'FAIL'}</td>" for x in keys)
+            cells = "".join((f"<td class={'ok' if ev[x] else 'bad'}>{'PASS' if ev[x] else 'FAIL'}</td>") if x in ev else "<td>-</td>" for x in keys)
             body += (f"<tr><td>{html.escape(t['world_id'])}</td><td>{t['total_elapsed_s'] / 60:.1f}</td>"
                      f"<td>{k.get('published_count')}/{k.get('item_count')}</td><td>{k.get('first_pass_published')}</td>"
                      f"<td>{k.get('oom_count')}</td>{cells}</tr>")
@@ -109,8 +111,23 @@ def main() -> int:
                 frames += (f'<figure><img src="{_rel(jp)}" loading="lazy" alt="{html.escape(f["frame"])}"/>'
                            f'<figcaption class={"ok" if f.get("clean") else "bad"}>{"clean" if f.get("clean") else ", ".join(flags) or "invalid"}</figcaption></figure>')
             gates = " ".join(f'<span class={"ok" if g["passed"] else "bad"}>{g["id"]}</span>' for g in cert.get("gates", []))
+            wv = os.path.join(wdir, "witness", "water_view.jpg")
+            if os.path.isfile(wv):
+                frames += f'<figure><img src="{_rel(wv)}" loading="lazy" alt="water view"/><figcaption class=ok>水面俯視</figcaption></figure>'
+            w8 = next((g.get("detail", "") for g in cert.get("gates", []) if g["id"] == "W8"), "")
+            ur_p = os.path.join(wdir, "unity_export", "unity_import_report.json")
+            unity_line = ""
+            if os.path.isfile(ur_p):
+                ur = json.load(open(ur_p, encoding="utf-8"))
+                hero_clips = {i["name"]: i.get("animation_clips") for i in ur.get("items", []) if i.get("role") == "hero"}
+                unity_line = (f'<p>Unity {html.escape(str(ur.get("unity_version")))}＋glTFast {html.escape(str(ur.get("gltfast_package")))} 真實匯入：'
+                              f'{ur.get("imported")} 件、失敗 {ur.get("failed")}、NavMesh 三角形 {ur.get("navmesh_triangles")}、'
+                              f'英雄動畫 {html.escape(json.dumps(hero_clips, ensure_ascii=False))}</p>')
+            ha = t.get("hero_animations")
+            hero_line = f'<p>英雄動畫軌：{html.escape(json.dumps(ha, ensure_ascii=False))}</p>' if ha is not None else ""
             world_cards += (f'<section class="card"><h3>{html.escape(t["theme_name"])} — <code>{html.escape(wid)}</code></h3>'
                             f'<p>{gates} · archetype <code>{html.escape(t["layout_archetype"])}</code> · GL: {html.escape(str(cert.get("w6", {}).get("gl_renderer", "")))}</p>'
+                            f'<p style="font-size:12px">W8: {html.escape(w8)}</p>{hero_line}{unity_line}'
                             f'{video}<div class="frames">{frames}</div></section>')
 
     orig_cards = ""
@@ -159,7 +176,7 @@ body{{font-family:system-ui,sans-serif;background:#0f172a;color:#e2e8f0;margin:0
 .card{{background:#1e293b;border:1px solid #334155;border-radius:10px;padding:16px;margin:16px 0}}
 table{{border-collapse:collapse;width:100%;font-size:13px}}td,th{{border-bottom:1px solid #334155;padding:6px;text-align:left}}
 .ok{{color:#22c55e;font-weight:600}}.bad{{color:#ef4444;font-weight:600}}video{{width:100%;max-width:960px;border-radius:8px}}
-.frames{{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:8px}}img{{width:100%;border-radius:6px}}
+.frames{{display:grid;grid-template-columns:repeat(5,1fr);gap:8px;margin-top:8px}}img{{width:100%;border-radius:6px}}
 figure{{margin:0}}figcaption{{font-size:12px}}code{{color:#93c5fd}}</style></head><body>
 <h1>Spoke B 20h 自主結案見證畫廊</h1>
 <p>資料來源：<code>artifacts/timed_acceptance/*.json</code>（真實計時）、各世界 <code>world_gate_certificate.json</code>。</p>

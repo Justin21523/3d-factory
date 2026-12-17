@@ -391,6 +391,8 @@ ROLE_SUBSTITUTES: dict[str, tuple[str, ...]] = {
     "table": ("shelf", "chest"),
     "shelf": ("table",),
     "chest": ("barrel", "table"),
+    # 木桶是任務道具（打破拿鑰匙）：缺件時以寶箱／桌子外形替代，世界不中止（v26 第一次大考缺木桶 → FileNotFoundError）
+    "barrel": ("chest", "table", "shelf"),
     "signpost": ("lamp", "fence"),
     "lamp": ("signpost",),
     "arch": ("fence",),
@@ -409,6 +411,65 @@ ROLE_SUBSTITUTES: dict[str, tuple[str, ...]] = {
 BUILDING_CLEARANCE_M = 3.4
 # 屋頂淡出半徑要依實際占地算；寫死 8.5 m 時，占地 11 m 以上的建物根本走不到觸發點（珊瑚主題 roofFade=False）。
 ENTERABLE_TRIGGER_MARGIN_M = 2.2
+
+# 水域盆地（three.js / 障礙格座標）：依原型給候選，離路線、建物、道具、遺跡 8 m 內者跳過，
+# 被採用的盆地加入障礙格，樹木／NPC／道具都不會落水。地形在盆地內下凹，水面＝pz + water_plane.y。
+TREE_CAMERA_MARGIN_M = 8.5  # 相機臂 6.8 m + 1.7 m 餘裕
+WATER_BASIN_MARGIN_M = 8.0
+WATER_BASIN_DEPTH_M = 1.6
+WATER_BASIN_CANDIDATES: dict[str, list[list[dict[str, float | str]]]] = {
+    "tiered_harbor_promenade": [[{"kind": "rect", "x0": -78.0, "x1": 78.0, "z0": 40.0, "z1": 82.0}],
+                                [{"kind": "rect", "x0": -78.0, "x1": 78.0, "z0": -82.0, "z1": -46.0}]],
+    "spiral_canopy_terraces": [[{"kind": "circle", "x": -48.0, "z": 46.0, "r": 13.0}],
+                               [{"kind": "circle", "x": 48.0, "z": -46.0, "r": 13.0}],
+                               [{"kind": "circle", "x": 50.0, "z": 44.0, "r": 12.0}]],
+    "canyon_lava_citadel": [[{"kind": "rect", "x0": -88.0, "x1": 88.0, "z0": -60.0, "z1": -46.0}],
+                            [{"kind": "rect", "x0": -88.0, "x1": 88.0, "z0": 44.0, "z1": 58.0}]],
+    "archipelago_causeway_lagoon": [[{"kind": "rect", "x0": -82.0, "x1": 82.0, "z0": 40.0, "z1": 80.0},
+                                     {"kind": "rect", "x0": -82.0, "x1": 82.0, "z0": -80.0, "z1": -46.0}],
+                                    [{"kind": "rect", "x0": -82.0, "x1": 82.0, "z0": 40.0, "z1": 80.0}]],
+    "mesa_switchback_mining_town": [[{"kind": "circle", "x": 50.0, "z": 42.0, "r": 11.0}],
+                                    [{"kind": "circle", "x": -50.0, "z": -42.0, "r": 11.0}]],
+}
+WATER_BASIN_FALLBACK = [[{"kind": "circle", "x": 52.0, "z": 46.0, "r": 11.0}], [{"kind": "circle", "x": -52.0, "z": -46.0, "r": 11.0}]]
+
+
+def _dist_to_poly(pts: list[tuple[float, float]], x: float, z: float) -> float:
+    """點到折線（線段）的最短距離。"""
+    if not pts:
+        return float("inf")
+    if len(pts) == 1:
+        return math.hypot(x - pts[0][0], z - pts[0][1])
+    best = float("inf")
+    for (ax, az), (bx, bz) in zip(pts, pts[1:]):
+        vx, vz = bx - ax, bz - az
+        L2 = vx * vx + vz * vz
+        t = 0.0 if L2 < 1e-9 else max(0.0, min(1.0, ((x - ax) * vx + (z - az) * vz) / L2))
+        best = min(best, math.hypot(x - (ax + t * vx), z - (az + t * vz)))
+    return best
+
+
+def _basin_dist(b: dict[str, Any], x: float, z: float) -> float:
+    """點到盆地邊界的有號距離（內部為負）。"""
+    if b["kind"] == "circle":
+        return math.hypot(x - float(b["x"]), z - float(b["z"])) - float(b["r"])
+    dx = max(float(b["x0"]) - x, 0.0, x - float(b["x1"]))
+    dz = max(float(b["z0"]) - z, 0.0, z - float(b["z1"]))
+    if dx == 0.0 and dz == 0.0:
+        return -min(x - float(b["x0"]), float(b["x1"]) - x, z - float(b["z0"]), float(b["z1"]) - z)
+    return math.hypot(dx, dz)
+
+
+def choose_water_basins(archetype: str, keep_out: list[tuple[float, float, float]]) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """keep_out = [(x, z, radius)]；回傳 (採用的盆地, 嘗試紀錄)。"""
+    tried: list[dict[str, Any]] = []
+    for cand in WATER_BASIN_CANDIDATES.get(archetype, []) + WATER_BASIN_FALLBACK:
+        clash = next(((x, z) for b in cand for (x, z, r) in keep_out if _basin_dist(b, x, z) < r + WATER_BASIN_MARGIN_M), None)
+        if clash is None:
+            return [dict(b) for b in cand], tried
+        tried.append({"basins": cand, "clash_at": [round(clash[0], 1), round(clash[1], 1)]})
+    return [], tried
+
 
 ROLE_MAX_FOOTPRINT_M: dict[str, float] = {
     "fountain": 7.5, "lamp": 2.6, "fence": 4.5, "boulder": 3.2, "barrel": 1.3, "table": 2.4,
@@ -516,6 +577,12 @@ def _assemble_themed_scene(
     fence = _require("fence")
     boulder = _require("boulder")
     barrel = _require("barrel")
+    # 木桶被替代時，替代資產沒有可破碎版本：即時產生（任務「打破木桶拿鑰匙」不能因缺件中止）
+    b_src = barrel.get("master_glb_path") or ""
+    if b_src and os.path.isfile(b_src) and not os.path.isfile(os.path.join(os.path.dirname(b_src), "destructible", "fractured.glb")):
+        from ..asset_factory.physics_variants import generate_destructible_pair
+
+        generate_destructible_pair(b_src, os.path.join(os.path.dirname(b_src), "destructible"), pieces=8)
     barrel_frac = _require("barrel", prefix=f"{spec.assets['barrel']}_fractured", subpath="destructible/fractured.glb")
     table = _require("table")
     shelf = _require("shelf")
@@ -831,12 +898,37 @@ def _assemble_themed_scene(
     visit_info["route_hits_trigger"] = _visit_hit(route_pts, visit_info)
     layout["waypoints"] = [list(p_) for p_ in route_pts]
 
+    # ---------------- 水域盆地（水面看得見：v25 水面整片埋在 pz=2.0 地面以下）
+    water_basins: list[dict[str, Any]] = []
+    basin_log: dict[str, Any] = {"enabled": bool((spec.water_plane or {}).get("enabled"))}
+    if basin_log["enabled"]:
+        keep_out: list[tuple[float, float, float]] = [(float(x_), float(z_), 0.0) for x_, z_ in route_pts]
+        keep_out += [(float(b_["center_xy"][0]), -float(b_["center_xy"][1]), max(b_.get("obb_footprint_m") or [8.0]) / 2.0) for b_ in buildings]
+        keep_out += [(float(o["x"]), float(o["z"]), max(o["footprint_m"]) / 2.0) for o in obstacle_log]
+        keep_out.append((float(ruins_center_x), float(ruins_center_z), 10.0))
+        water_basins, basin_tried = choose_water_basins(layout["archetype"], keep_out)
+        basin_log.update({"basins": water_basins, "rejected": basin_tried})
+        for b_ in water_basins:
+            if b_["kind"] == "circle":
+                grid.add_circle(float(b_["x"]), float(b_["z"]), float(b_["r"]) + 1.5)
+            else:
+                cx_, cz_ = (float(b_["x0"]) + float(b_["x1"])) / 2, (float(b_["z0"]) + float(b_["z1"])) / 2
+                grid.add_box(cx_, cz_, float(b_["x1"]) - float(b_["x0"]), float(b_["z1"]) - float(b_["z0"]), 0.0, 1.5)
+            b_["depth_m"] = WATER_BASIN_DEPTH_M
+
     # ---------------- 樹：避開路線走廊與遺跡
     rpg_trees: list[dict[str, Any]] = []
     rng = random.Random(spec.seed)
     tree_skip = layout["tree_skip"]
     attempts = 0
-    while len(rpg_trees) < 230 and attempts < 6000:
+    # 樹冠不是碰撞體、相機在角色後方 6.8 m：樹與路線的距離要算進「樹冠半徑」。
+    # v25 珊瑚樹 8 m×1.22 的樹冠半徑 >5 m，固定 10 m 會讓相機鑽進樹冠（錄影 t=20 s）。
+    canopy_r = {
+        "pine": 0.5 * max(_fp(tree1, h_map["tree_primary"] * 1.22)),
+        "oak": 0.5 * max(_fp(tree2, h_map["tree_secondary"] * 1.22)),
+    }
+    tree_route_clear = {k: max(10.0, v + TREE_CAMERA_MARGIN_M) for k, v in canopy_r.items()}
+    while len(rpg_trees) < 230 and attempts < 9000:
         attempts += 1
         rad = rng.uniform(18.0, 92.0)
         ang = rng.uniform(0, math.tau)
@@ -847,12 +939,11 @@ def _assemble_themed_scene(
             continue
         if not grid.is_free(tx, tz):
             continue
-        # 鏡頭在角色後方 6.8 m，樹冠不是碰撞體：樹必須離路線 >= 10 m
-        if any(math.hypot(tx - q[0], tz - q[1]) < 10.0 for q in route_pts):
+        sp = "pine" if (len(rpg_trees) % 3 != 0) else "oak"
+        if _dist_to_poly(route_pts, tx, tz) < tree_route_clear[sp]:
             continue
         if any((tx - t["x"]) ** 2 + (-tz - t["y"]) ** 2 < 17.5 for t in rpg_trees[-45:]):
             continue
-        sp = "pine" if (len(rpg_trees) % 3 != 0) else "oak"
         base_th = h_map["tree_primary"] if sp == "pine" else h_map["tree_secondary"]
         rpg_trees.append({"x": round(tx, 2), "y": round(-tz, 2), "z": plaza_z, "yaw_rad": round(rng.uniform(0, math.tau), 3), "scale": 1.0, "target_height_m": round(base_th * rng.uniform(0.88, 1.22), 2), "species": sp})
 
@@ -898,6 +989,8 @@ def _assemble_themed_scene(
         "waypoints_moved": route0["waypoints_moved"],
         "clearance_m": DEFAULT_CLEARANCE_M,
         "enterable_visit": visit_info,
+        "water_basins": basin_log,
+        "tree_route_clear_m": {k: round(v, 2) for k, v in tree_route_clear.items()},
         "obstacles": obstacle_log,
         "props_placed": {"lamps": len(street_lamps), "barrels": len(barrels), "fences": len(fences), "boulders": len(boulders),
                          "signposts": sum(1 for p_ in plaza_props if p_["prop_id"].startswith("signpost_")), "trees": len(rpg_trees)},
@@ -952,6 +1045,7 @@ def _assemble_themed_scene(
         "terrain_profile": spec.terrain_profile,
         "water_plane": spec.water_plane,
         "quest_waypoints": layout["waypoints"],
+        "water_basins": water_basins,
         "theme_dialogues": td,
         "theme_visuals": spec.theme_visuals,
         "plaza_z": plaza_z,

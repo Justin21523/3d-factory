@@ -343,7 +343,7 @@ class SpellcastImportRequest(BaseModel):
     enable_rigging: bool = False
     run_retopo_bake: bool = True
     target_tris: int = 4000
-    tex_size: int = 512
+    tex_size: int = 1024
     mock_vlm: bool = True
     sync: bool = False
 
@@ -465,7 +465,7 @@ def create_app() -> FastAPI:
         mock_vlm: bool = Form(False),
         dry_run_gen: bool = Form(False),
         target_tris: int = Form(4000),
-        tex_size: int = Form(512),
+        tex_size: int = Form(1024),
         ref_front: UploadFile | None = File(default=None),
         ref_back: UploadFile | None = File(default=None),
         ref_left: UploadFile | None = File(default=None),
