@@ -84,9 +84,9 @@ BASE_THRESHOLDS: dict[str, Any] = {
     "max_micro_fragment_faces": 20,
     "micro_fragment_volume_ratio": 0.005,
     # G5 (per profile)
-    "max_tris": 10000,
-    "max_tris_hard_cap": 10000,
-    "lod_budgets": {"lod0": 10000, "lod1": 3500, "lod2": 1200},
+    "max_tris": 18000,
+    "max_tris_hard_cap": 18000,
+    "lod_budgets": {"lod0": 18000, "lod1": 6000, "lod2": 2000},
     # G6
     "require_uv": True,
     "require_uv_within_unit_square": True,
@@ -128,10 +128,10 @@ BASE_THRESHOLDS: dict[str, Any] = {
     "weld_dist": 1e-6,
 }
 
-# DR-B1 4.1 gate 5 budgets:
+# P3-5A-Fix high-fidelity LOD0 budgets (paired with export_presets.py LOD1/LOD2):
 #   Hero    LOD0 <= 35,000 (hard cap 50,000) / LOD1 <= 12,000 / LOD2 <= 4,500
-#   Prop    LOD0 <= 10,000                  / LOD1 <= 3,500  / LOD2 <= 1,200
-#   Modular LOD0 <= 4,000                   / LOD1 <= 1,200  / LOD2 <= 400
+#   Prop    LOD0 <= 18,000                  / LOD1 <= 6,000  / LOD2 <= 2,000
+#   Modular LOD0 <= 25,000                  / LOD1 <= 8,500  / LOD2 <= 2,800
 DEFAULT_PROFILES: dict[str, dict[str, Any]] = {
     "hero": {
         "max_tris": 35000,
@@ -141,16 +141,16 @@ DEFAULT_PROFILES: dict[str, dict[str, Any]] = {
         "min_uv_utilization": 0.78,
     },
     "prop": {
-        "max_tris": 10000,
-        "max_tris_hard_cap": 10000,
-        "lod_budgets": {"lod0": 10000, "lod1": 3500, "lod2": 1200},
+        "max_tris": 18000,
+        "max_tris_hard_cap": 18000,
+        "lod_budgets": {"lod0": 18000, "lod1": 6000, "lod2": 2000},
         "max_disconnected_shells": 1,
         "min_uv_utilization": 0.70,
     },
     "modular": {
-        "max_tris": 4000,
-        "max_tris_hard_cap": 4000,
-        "lod_budgets": {"lod0": 4000, "lod1": 1200, "lod2": 400},
+        "max_tris": 25000,
+        "max_tris_hard_cap": 25000,
+        "lod_budgets": {"lod0": 25000, "lod1": 8500, "lod2": 2800},
         "max_disconnected_shells": 64,
         "min_uv_utilization": 0.70,
     },
@@ -200,6 +200,11 @@ def parse_args() -> argparse.Namespace:
         choices=["humanoid", "generic"],
         default="humanoid",
         help="humanoid: standard biped rig; generic: non-humanoid arbitrary bone count/names (still enforces <=4 GPU influences).",
+    )
+    ap.add_argument(
+        "--allow-open-surface",
+        action="store_true",
+        help="Allow clean open boundary edges (e.g. trees, foliage, coral, vines) while still rejecting >2-face non-manifold edges.",
     )
     return ap.parse_args(argv)
 
@@ -804,9 +809,16 @@ def analyze_scene(th: dict[str, Any]) -> tuple[dict[str, Any], GateCollector, li
         obj_faces = len(bm.faces)
         obj_loose_verts = sum(1 for v in bm.verts if len(v.link_edges) == 0)
         obj_loose_edges = sum(1 for e in bm.edges if len(e.link_faces) == 0)
-        obj_nm_edges = sum(1 for e in bm.edges if not e.is_manifold)
+        allow_open = bool(th.get("allow_open_surface"))
+        obj_nm_edges = sum(
+            1 for e in bm.edges
+            if (not e.is_manifold and (not allow_open or not e.is_boundary))
+        )
         obj_boundary_edges = sum(1 for e in bm.edges if e.is_boundary)
-        obj_nm_verts = sum(1 for v in bm.verts if not v.is_manifold)
+        obj_nm_verts = sum(
+            1 for v in bm.verts
+            if (not v.is_manifold and (not allow_open or not v.is_boundary))
+        )
 
         obj_zero_area = 0
         obj_degen_norm = 0
@@ -1009,7 +1021,7 @@ def analyze_scene(th: dict[str, Any]) -> tuple[dict[str, Any], GateCollector, li
             "G2_normal_orientation",
             f"degenerate_normals: {total['degenerate_normals']} face(s) with near-zero/non-finite normal",
         )
-    if th["require_positive_volume"]:
+    if th["require_positive_volume"] and not th.get("allow_open_surface") and total["boundary_edges"] == 0:
         for pm in total["per_mesh"]:
             if pm["non_manifold_edges"] == 0 and pm["faces"] > 0 and pm["signed_volume_m3"] <= 0.0:
                 gc.fail(
@@ -1267,6 +1279,8 @@ def main() -> int:
             raise FileNotFoundError(f"Input asset not found: {input_path}")
 
         th = load_thresholds(args.profile, args.config, args.asset_class)
+        if getattr(args, "allow_open_surface", False):
+            th["allow_open_surface"] = True
         gltf = inspect_gltf_asset(input_path, th)
         import_asset(input_path)
         metrics, gc, warnings = analyze_scene(th)

@@ -11,6 +11,8 @@ import threading
 import time
 import unittest
 
+from src.playwright_chromium import launch_chromium
+
 from fastapi.testclient import TestClient
 
 REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
@@ -174,7 +176,7 @@ class TestWebAppPlaywright(unittest.TestCase):
 
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch(
+                browser = launch_chromium(p, 
                     headless=True,
                     args=[
                         "--use-gl=angle",
@@ -279,7 +281,7 @@ class TestWebAppPlaywright(unittest.TestCase):
         page_errors: list[str] = []
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch(headless=True, args=["--disable-webgl", "--disable-3d-apis"])
+                browser = launch_chromium(p, headless=True, args=["--disable-webgl", "--disable-3d-apis"])
                 page = browser.new_page(viewport={"width": 1280, "height": 800})
                 page.on("pageerror", lambda err: page_errors.append(str(err)))
                 page.goto(f"http://127.0.0.1:{port}/", wait_until="networkidle", timeout=30000)

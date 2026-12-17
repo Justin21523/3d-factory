@@ -1,7 +1,17 @@
 # Spoke B（3D Factory）當前進度狀態
 
-- **最後更新**：2026-12-14（P3-4B / M-D：商用遊戲級 3D 程序化大世界生成管線、多角色 NPC 生態、三引擎同步部署與 1080p 漫遊見證，**Spoke B v2.4 完全體結案**）  
-- **目前階段**：**Spoke B v2.4 完全體結案（P3-4B 完成；全專案 130 項測試：129 通過 / 1 跳過實機 VLM / 0 失敗）**  
+- **2026-12-17 更新（Spoke B 20h 自主工單結案，Claude Code 接手 AgY P3-7）**：
+  - 報告：`docs/SPOKE_B_20H_AUTONOMOUS_CLOSURE_REPORT.md`；稽核：`artifacts/autonomous_20h_audit.json`。
+  - **根因**：AgY 26.86 h 中有 48.6% 耗在 TRELLIS.2 upsample 1536 的 CUDA OOM。已修 RC1–RC9：1024 解析度＋remesh 階梯、無 pixal3d 備援、重拓撲目標面數與 `enforce_manifold`、UV、voxel 修復預設關閉、kit 批次重做、QC 拼圖光向、VLM `enable_thinking:false`＋json_schema、世界編譯器改用 A* 真實占地路線與 4 幀 VLM 審計卡 W8。
+  - **3A**：第 4 輪（超出 3 輪上限）29.6 min 全數達標。
+  - **3B 從零**：5 主題 2.63 h ✅。未全過：發佈 98/100、首過 83%、OOM 1、世界 1/5。
+  - **3B 修正後重編**（資產沿用，不計時）：5/5 W1–W9 ✅，Unity 2 座 rc=0、cs_errors=0。熔岩提燈與楓樹未發佈，以角色替代。
+  - **測試**：全專案 164 項（163 OK／1 skip／0 fail）。
+  - **歸檔**：6TB 歸檔＋`SHA256SUMS_SPOKE_B_20H.txt`（2504 檔）校驗 OK。
+  - **已知限制**：植被品質中等、Unity 僅編譯層級（無 glTFast）、英雄無動作、Spellcast3D :8795 未啟動。
+
+- **最後更新**：2026-12-15（P3-5B：核心 3D 產線工業化提速硬化 ＋ 高精細「可愛卡通 RPG 探索大世界」`embervale_cozy_rpg_01` 實作與 `W1–W8` 1080p 地面實玩見證，**Spoke B v2.4 全棧完全體結案**）  
+- **目前階段**：**Spoke B v2.4 全棧完全體結案（P3-5B 完成；全專案 132 項測試：131 通過 / 1 跳過實機 VLM / 0 失敗）**  
 - **主專案底座基準**：`workstation_ops` M17 Phase D 結案（commit `4e50f87`，紅線違規 0）。  
 - **已就位之本機引擎與工具**：  
   - Blender `4.5.17 LTS`（`/mnt/c/ai_tools/blender/current/blender`）  
@@ -147,7 +157,37 @@
   - **單一基準分塊 NavMesh 與三引擎部署（`src/world_factory/navmesh_and_engines.py`）**：`recast-navigation` WASM（`cs=0.25m, ch=0.20m, tileSize=64`）烘焙 `world_navmesh.bin` 並證明 17 項路徑 100% 連通；同步輸出 Godot 4.7.2（Iteration-Zero 守衛＋AgX 霧效）、Three.js 0.187.0（離線 `/vendor/`＋`InstancedMesh`＋鎖步 QA）與 Unity 6000.4.9f1 匯入契約。
   - **W1–W6 品管、1080p 漫遊錄影與四端全互通（`src/world_factory/world_qc_runner.py`）**：示範大世界 **`embervale_crossroads_01`** 全數通過 W1–W6（`grade=0.070589`、`pad_diff=1e-06m`、`seam=1e-06deg`、`ground_err=0.0000m`、`veg_viol=0`、`checks=17/17`、`drawCalls=66`、`pixel_std=42.65`）並產出 1080p `walkthrough_threejs.mp4` 與見證頁；FastMCP `/mcp/world` 5 工具（全專案 **28 工具 `all_ok: true`**）、Web App `Generate 3D World (M-D)`（`?v=20261214v10`）、Discord Bot `/gen_world`（`.venv-bot` `BOT_BUILD_OK Client`）與 Hermes CLI `world-build` / `world-verify` 全線互通。
   - **總測試**：新增 `tests/test_world_factory_md.py`（4/4），全專案 **130 項測試（129 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
-- **下一步**：銜接下一順位共用底座 **`M18｜agent-autonomy-lab`**。
+- **P3-5A（2026-12-14，修補 Discord `/gen_kit` Bug ＋ 真機鍛造「可愛卡通 RPG」17 件全帶貼圖 3D 資產庫）**：
+  - **Part 1（Discord `/gen_kit` 修復）**：移除 `src/discord_bot/bot.py` `cmd_gen_kit` 內誤多貼之 `handle_gen_world,` 參數，補上 `test_bot_cmd_gen_kit_has_no_stray_handler_arg`，`.venv-bot` 實測 `BOT_BUILD_OK Client`。
+  - **Part 2（RTX 5080 真機鍛造 17 件統一風格帶貼圖資產）**：透過 `scripts/build_cartoon_rpg_kit.py`（含 ComfyUI `/free` VRAM 釋放、`pixal3d` OOM 回退與無頭 Voxel Fuse + Cycles EMIT 烘焙兜底）產出 `catknight_cartoon`、`merchant_bunny_cartoon`（雙英雄含 ARKit 52＋VRM 1.0＋X-Ray）、`cozy_guild_cottage`、`cartoon_wizard_tower`、`village_fountain`、`market_stall_cartoon`、`cartoon_pine_tree`、`cartoon_oak_tree`、`cartoon_street_lamp`、`mossy_boulder_cartoon`、`wooden_fence_cartoon`、`wooden_barrel_cartoon`、`tavern_table_cartoon`、`alchemy_shelf_cartoon`、`tool_wooden_sword`、`tool_glow_lantern`、`tool_magic_wand`，**17/17 Tier-1 9/9 PASS 且 100% 具備真實 `baseColorTexture`**。
+  - **M-C/M-E 強化**：`wooden_barrel_cartoon` 8 塊水密 `-convcol` 破片、`iron_chest_smoke` `moss` 材質變體與 `AssetLow` `hinge` 關節、`chibifox_v23` `hand_r_socket` 掛載 `tool_wooden_sword` 實測拼圖。
+  - **Part 3（LanceDB 26 筆雙語檢索＋總驗收畫廊）**：`asset_rag.py` 擴充中英雙語同義詞、重建 LanceDB（26 筆入庫），`松樹`/`法師塔`/`木桶`/`貓騎士`/`提燈`/`pine tree`/`wizard tower` 全數命中；產出 `artifacts/verification_v23/cartoon_rpg_kit.html` 與 `cartoon_rpg_kit_report.json`；全專案 **131 項測試（130 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **P3-5A-Fix（2026-12-14，全品類高精細重鍛＋2D 概念圖先行＋R9700 Live VLM 實審）**：
+  - **預算與保真管線升級**：`blender_qc_gate.py` 與 `retopo_bake.py` 同步放寬 `modular` LOD0 至 `25,000`、`prop` LOD0 至 `18,000`；`build_cartoon_rpg_kit.py` 廢除粗糙 `diag/90` 體素烘焙，改採原生網格/PBR 保真減面（`_preserve_native_mesh_and_decimate`＋`diag/130` 細網格備援），並新增前景暗部（亮度 `< 18` > `25%`）確定性偵測。
+  - **2D 概念圖先行＋Live VLM（`:8082`）實審**：新增 `generate_and_verify_concept_2d()`（`FLUX` + `BiRefNet` + VLM 把關，並覆寫 `asset3d` 預設之人物 `A-pose` 節點避免道具混入人物），對 12 件待升級／修復資產執行重鍛與 Live VLM 實審：
+    - `merchant_bunny_cartoon`（改為核准概念圖直通 Image-to-3D + `rescue_difficult_character_rig` + `--split off`，**20,066 面**、大長兔耳與可愛五官完整、Live VLM 5/5 PASS `confidence=0.82`）。
+    - `cozy_guild_cottage`（17,974 面、VLM PASS）、`market_stall_cartoon`（17,962 面、VLM PASS）、`cartoon_oak_tree`（10,380 面、VLM PASS）、`mossy_boulder_cartoon`（8,964 面、VLM PASS）、`wooden_fence_cartoon`（5,466 面、VLM PASS）、`wooden_barrel_cartoon`（9,000 面、VLM PASS＋M-C 8 塊水密破碎更新）、`tavern_table_cartoon`（9,000 面、VLM PASS）、`alchemy_shelf_cartoon`（8,992 面、VLM PASS）、`tool_magic_wand`（5,500 面、VLM PASS）、`tool_wooden_sword`（5,500 面、Tier-1 PASS＋`chibifox_v23` 掛載更新）、`tool_glow_lantern`（5,500 面、Tier-1 PASS）。
+  - **總結與測試**：17/17 資產全部 Tier-1 9/9 PASS、`all_textured=true`、暗部比例皆 `<= 0.007`；LanceDB 重建入庫 26 筆；[cartoon_rpg_kit.html](file:///mnt/c/ai_projects/3d-factory/artifacts/verification_v23/cartoon_rpg_kit.html) 與 `cartoon_rpg_kit_report.json` 已更新；全專案 **131 項測試（130 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **P3-5B（2026-12-15，核心 3D 產線工業化升級＋可愛卡通 RPG 大世界實戰，Spoke B v2.4 全棧完全體結案）**：
+  - **Part 1（核心產線工業化升級）**：
+    - `dispatcher.py`：`generate_and_verify_concept_2d()`（`FLUX` 1024×1024 白底概念圖＋`BiRefNet`＋R9700 `:8082` VLM `reasoning_effort="low"`, `max_tokens=1500` 把關＋`POST /free` 釋放顯存；`prop`/`modular` 絕對覆寫排除人物 `A-pose` 詞）。
+    - `dag_orchestrator.py`：智能 Q 版／動物角色分流（`_is_chibi_or_animal_hero()` 自動直通 Image-to-3D → `rescue_difficult_character_rig()` → `face_vrm_pipeline()`）＋`OutOfMemoryError` 自動降級 `pixal3d`＋輸出 `pipeline_telemetry.json`。
+    - `kit_generator.py`：真正階段式批次排程（`All 2D Concepts -> /free -> All 3D -> /free -> Parallel CPU Retopo/QC -> Parallel iGPU/VLM`）＋`pipeline_telemetry.json`；`retopo_bake.py` 鎖定「焊點 → `<1%` 碎片 → 非流形 → 補洞 → 減面 → 切線」順序。
+    - **核心 `submit_asset_job()` 基準實測**：`cozy_mailbox_cartoon` 實測 `PUBLISHED`、`oom_count=0`、`retry_count=0`、`concept_2d_attempts=1`、`vlm_notes="PASS"`、`total_elapsed_s=321.65s`（含 `gpu-lease` 60s 跨租約冷卻與 `trellis32` 199s），`pipeline_telemetry.json` 完整落盤。
+  - **Part 2 & 3（`artifacts/worlds/embervale_cozy_rpg_01/` 與 `W1–W8` 實玩見證）**：
+    - 100% 採用 `artifacts/published/` 真實帶貼圖 `.glb` 裝配 **4 大 RPG 分區**（村莊廣場、可進入室內公會小屋與法師塔含掀頂透視、微風森林含 M-C 8 塊可敲碎木桶、苔蘚遺跡含 `moss` 寶箱與傳送門），支援第三人稱操控（`chibifox_v23` 預設，可切換 `catknight_cartoon`／`hero_m12d_upgraded`）、`1/2/3` 手持工具切換、NPC 對話與 4 步主線任務。
+    - **`W1–W8` 全數 PASS**（SHA-256 `41f5e531d70e44587fc55016433cf2356a65ca669269550141505b12da678955`）：`W7` `cubes=0, assets=25, textured=True`、`W8` 150 幀 15.0s 1080p 地面視角實玩錄影 `walkthrough_threejs.mp4`（`pixel_std=58.63, roofFade=True, barrelShatter=True, portal=True, vlm=True`），見證頁位於 `artifacts/worlds/embervale_cozy_rpg_01/witness/index.html`。
+  - **總測試**：全專案 **132 項測試（131 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **P3-5C（2026-12-15，RPG 城鎮級空間設計重構：真實公制高度歸一化、高密度街區建築群、3D 環山密林與無縫石板路網，零 RTX 5080 消耗）**：
+  - **高密度「暖陽城鎮（Embervale Town）」都市計畫（`rag_world_assembler.py`）**：全面導入 `target_height_m` 真實公制高度基準（13.5m 法師塔、7.3–8.2m 10 棟公會民宅、3.4m 4 座市集攤位、3.6m 噴泉、4.2m 路燈、5.2m 5 座遺跡石拱門、8.5–13.0m 275 棵松樹／橡樹），並配置 4 位沿街巡邏與生活化 NPC（`catknight_cartoon`、`merchant_bunny_cartoon`、`hero_m12d_upgraded`、`wizard_v23`）與法師塔露天煉金庭院。
+  - **Three.js 電影級渲染與地形路網（`navmesh_and_engines.py`）**：實作 `placeNormalizedToHeight()` 與 `SkeletonUtils.clone()`、160×160 頂點 3D 環山地形＋離屏 `2048×2048` 無縫鵝卵石／石板／土路／草地 Splatmap、暖陽漸層天空球與 12 朵立體雲朵、三點柔和日照、建築溫和半透明透視（廢除整棟消失）與多層符文傳送陣，並採 Catmull-Rom 沿街中線平滑運鏡。
+  - **`W1–W8` 完整認證與 180 幀 1080p 見證**：`embervale_cozy_rpg_01` 全數 PASS（SHA-256 `ab7b9758756639054473cd7da823381752de0fe1d829e5f0c50bf0824e92d484`：`buildings=15, max_h=13.5m, trees=275, drawCalls=130, pixel_std=63.28, roofFade=True, barrelShatter=True, portal=True, vlm=True`），產出 180 幀 @ 12fps（15.0s）1080p `walkthrough_threejs.mp4`；全專案 **132 項測試（131 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **P3-6-MegaAcceptance（2026-12-16，Spoke B 工業化極速升級 × 五大主題可探索 3D RPG 世界 × 100+ 全新專屬資產總驗收）**：
+  - **Phase 0（單一租約批次熱機＋通用編譯器＋Spring-Arm）**：`dispatcher.py` 新增 `--_worker-batch-concept2d` / `--_worker-batch-3d`；`dag_orchestrator.py` 新增確定性人形籠架回退與四階純 Voxel＋Cycles EMIT 自癒；建立 `world_theme_compiler.py`（`WorldThemeSpec`＋`spatial_solver` 零碰撞 OBB 驗證）；`navmesh_and_engines.py` 與 `world_qc_runner.py` 導入 Spring-Arm 防穿牆相機與 `cam_inside==0` / `span>=65.0m` 硬斷言。
+  - **Phase 1（100/100 全新專屬資產入庫）**：橫跨 `sakura_shrine_town_01`、`sunspire_oasis_bazaar_01`、`frostpeak_viking_harbor_01`、`neon_cyber_alley_01`、`crystal_sky_citadel_01` 五大主題各 20 件（共 **100/100 `PUBLISHED`**，LanceDB RAG 總庫 **127 筆**，雙語查詢 5/5 命中 `rag_all_hit: true`）。
+  - **Phase 2（5 座可探索 RPG 世界 `W1–W8` 全 PASS＋300 幀 25s 1080p 錄影＋Unity 6 抽測）**：5 座世界全數通過 `W1–W8`（`buildings=15, max_h=13.5m, trees=250, cam_inside=0, span=68.91m, vlm=True`），Unity 6000.4.9f1 `-batchmode` 雙世界抽測 `rc=0, cs_errors=0`。
+  - **Phase 3（總見證儀表板＋6TB 歸檔＋134 項測試全過）**：產出 `artifacts/verification_v24_mega/index.html` 與 `mega_ecosystem_report.json`（`webapp_8790_ok`、`discord_bot_ok`、`tool_surfaces_ok`、`rag_all_hit` 全 `true`）；`scripts/archive_to_6tb.sh` 歸檔至 `/mnt/backup6tb/3d_factory_archive/` 並驗證 `SHA256SUMS.txt`；撰寫 [SPOKE_B_V2_MEGA_CLOSURE_REPORT.md](file:///mnt/c/ai_projects/3d-factory/docs/SPOKE_B_V2_MEGA_CLOSURE_REPORT.md)；全專案 **134 項測試（133 ok / 1 skipped `VLM_QC_LIVE=1` / 0 failures）**。
+- **下一步**：正式結案 **Spoke B v2.4**，銜接下一順位共用底座專項 **`M18｜agent-autonomy-lab`**。
 
 ## Unity 驗收（2026-12-13）
 

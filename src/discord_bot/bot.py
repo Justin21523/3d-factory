@@ -623,7 +623,6 @@ def build_discord_bot() -> Any:
         await interaction.response.defer(thinking=True)
         res = await asyncio.to_thread(
             handle_gen_kit,
-    handle_gen_world,
             user_id=interaction.user.id,
             is_bot=bool(interaction.user.bot),
             allowed_ids=allowed_ids,

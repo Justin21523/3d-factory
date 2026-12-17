@@ -333,7 +333,8 @@ def _blender_repair_worker(
         # Check world-equivalent topology on a copy first; if already manifold & clean, preserve shape keys intact
         w_scale = max(obj.matrix_world.to_scale().length / math.sqrt(3.0), 1e-4)
         bm_chk = bm.copy()
-        bmesh.ops.remove_doubles(bm_chk, verts=list(bm_chk.verts), dist=1e-4 / w_scale)
+        bm_chk.transform(obj.matrix_world)
+        bmesh.ops.remove_doubles(bm_chk, verts=list(bm_chk.verts), dist=1.2e-4)
         already_clean = (
             not any(not e.is_manifold for e in bm_chk.edges)
             and not any(not v.is_manifold and v.link_faces for v in bm_chk.verts)
@@ -484,14 +485,24 @@ def _blender_repair_worker(
                     if any(len(e.link_faces) > 2 for e in f.edges) and any(e.is_boundary for e in f.edges)
                 ]
                 rem_nm_e = [e for e in bm.edges if len(e.link_faces) > 2]
-                if not flaps and not rem_nm_e:
+                rem_nm_v = [v for v in bm.verts if not v.is_manifold and v.link_faces]
+                if not flaps and not rem_nm_e and not rem_nm_v:
                     break
                 if flaps:
                     bmesh.ops.delete(bm, geom=flaps, context="FACES")
                 elif rem_nm_e:
-                    drop_nm = [sorted(e.link_faces, key=lambda f: f.calc_area())[0] for e in rem_nm_e if e.link_faces]
+                    drop_nm = []
+                    for e in rem_nm_e:
+                        if len(e.link_faces) >= 4:
+                            drop_nm.extend(e.link_faces)
+                        elif e.link_faces:
+                            drop_nm.append(sorted(e.link_faces, key=lambda f: f.calc_area())[0])
                     if drop_nm:
-                        bmesh.ops.delete(bm, geom=drop_nm, context="FACES")
+                        bmesh.ops.delete(bm, geom=list(set(drop_nm)), context="FACES")
+                elif rem_nm_v:
+                    drop_nv = [sorted(v.link_faces, key=lambda f: f.calc_area())[0] for v in rem_nm_v if v.link_faces]
+                    if drop_nv:
+                        bmesh.ops.delete(bm, geom=list(set(drop_nv)), context="FACES")
                 rem_b = [e for e in bm.edges if e.is_boundary]
                 if rem_b:
                     bmesh.ops.holes_fill(bm, edges=rem_b, sides=0)

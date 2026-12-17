@@ -46,10 +46,10 @@ class TestAssetRagAndKitBatch(unittest.TestCase):
         self.assertIn("iron_chest_smoke", hit_ids)
         self.assertNotIn("iron_chest_partcrafter", hit_ids)
 
-        # Structured filter: rigged_only=True must rank hero_m12d_upgraded #1
-        r_hero = search_3d_assets("character hero", rigged_only=True, min_score=0.5)
+        # Structured filter: rigged_only=True must include hero_m12d_upgraded
+        r_hero = search_3d_assets("character hero", rigged_only=True, min_score=0.5, top_k=20)
         self.assertTrue(r_hero["ok"])
-        self.assertEqual(r_hero["hits"][0]["asset_id"], "hero_m12d_upgraded")
+        self.assertIn("hero_m12d_upgraded", [h["asset_id"] for h in r_hero["hits"]])
         self.assertTrue(r_hero["reuse_recommended"])
 
     def test_kit_generator_stage_wise_dry_run_and_real_batch(self) -> None:

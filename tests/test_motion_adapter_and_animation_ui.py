@@ -12,6 +12,8 @@ import threading
 import time
 import unittest
 
+from src.playwright_chromium import launch_chromium
+
 REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
 if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
@@ -124,7 +126,7 @@ class TestMotionAdapterAndAnimationUI(unittest.TestCase):
         page_errors: list[str] = []
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch(
+                browser = launch_chromium(p, 
                     headless=True,
                     args=["--use-gl=angle", "--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"],
                 )

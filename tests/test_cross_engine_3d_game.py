@@ -25,6 +25,8 @@ import sys
 import threading
 import unittest
 
+from src.playwright_chromium import launch_chromium
+
 import numpy as np
 from PIL import Image
 
@@ -192,7 +194,7 @@ console.log(JSON.stringify({{ h1, h2, equal: h1 === h2 }}));
 
         try:
             with sync_playwright() as p:
-                browser = p.chromium.launch(
+                browser = launch_chromium(p, 
                     headless=True,
                     args=[
                         "--use-gl=angle",

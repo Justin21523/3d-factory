@@ -38,19 +38,21 @@ import numpy as np
 from mathutils import Vector
 
 DEFAULT_TARGET_TRIS: dict[str, int] = {
-    "hero": 20000,
-    "prop": 5000,
-    "modular": 2000,
+    # TRELLIS 輸出約 12–20 萬面；2000/5000 面會把建築與細枝砍成破面，觸發修補鏈與體素兜底
+    "hero": 30000,
+    "prop": 14000,
+    "modular": 20000,
 }
 
-# Hard caps aligned with P2-1 blender_qc_gate.py G5
+# Hard caps aligned with P3-5A-Fix blender_qc_gate.py G5
 PROFILE_MAX_TRIS: dict[str, int] = {
     "hero": 35000,
-    "prop": 10000,
-    "modular": 4000,
+    "prop": 18000,
+    "modular": 25000,
 }
 
 SHARP_ANGLE_RAD = math.radians(35.0)
+UV_ISLAND_MARGIN = 0.0
 
 
 # --------------------------------------------------------------------------- #
@@ -123,10 +125,11 @@ def cleanup_bmesh(obj: bpy.types.Object, remove_micro_fragments: bool = True, we
     if loose_verts:
         bmesh.ops.delete(bm, geom=loose_verts, context="VERTS")
 
-    # Remove isolated micro-fragments when a dominant shell exists
+    # Step 2: Delete < 1% isolated inner shells & micro-fragments when a dominant shell exists
     removed_frags = 0
     if remove_micro_fragments and len(bm.faces) > 0:
         bm.faces.ensure_lookup_table()
+        total_faces = len(bm.faces)
         visited = set()
         components: list[list[bmesh.types.BMFace]] = []
         for f in bm.faces:
@@ -146,17 +149,51 @@ def cleanup_bmesh(obj: bpy.types.Object, remove_micro_fragments: bool = True, we
             components.append(comp)
         if len(components) > 1:
             components.sort(key=len, reverse=True)
-            largest = len(components[0])
+            cutoff = max(20, int(total_faces * 0.01))
             drop_faces = []
             for comp in components[1:]:
-                if len(comp) < 20 and len(comp) < largest * 0.1:
+                if len(comp) < cutoff:
                     drop_faces.extend(comp)
                     removed_frags += 1
-            if drop_faces:
+            if drop_faces and len(drop_faces) < total_faces * 0.45:
                 bmesh.ops.delete(bm, geom=drop_faces, context="FACES")
+
+    # Step 3: Remove non-manifold (>=3 faces on edge) and pinch fan faces
+    if len(bm.faces) > 0:
+        nm_faces = set()
+        for e in bm.edges:
+            if len(e.link_faces) >= 3:
+                for f in e.link_faces[2:]:
+                    nm_faces.add(f)
+        for v in bm.verts:
+            if not v.is_manifold and len(v.link_faces) > 0:
+                for f in v.link_faces:
+                    if any(e.is_boundary for e in f.edges):
+                        nm_faces.add(f)
+        if nm_faces and len(nm_faces) < len(bm.faces) * 0.25:
+            bmesh.ops.delete(bm, geom=list(nm_faces), context="FACES")
+
+    # Step 4: Fill small boundary holes and clean loose geometry
+    b_edges = [e for e in bm.edges if e.is_boundary]
+    if b_edges:
+        try:
+            bmesh.ops.holes_fill(bm, edges=b_edges, sides=8)
+        except Exception:
+            pass
+    loose_edges2 = [e for e in bm.edges if len(e.link_faces) == 0]
+    if loose_edges2:
+        bmesh.ops.delete(bm, geom=loose_edges2, context="EDGES")
+    loose_verts2 = [v for v in bm.verts if len(v.link_edges) == 0]
+    if loose_verts2:
+        bmesh.ops.delete(bm, geom=loose_verts2, context="VERTS")
 
     if len(bm.faces) > 0:
         bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+        try:
+            if bm.calc_volume(signed=True) < 0:
+                bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
+        except Exception:
+            pass
 
     bm.to_mesh(obj.data)
     bm.free()
@@ -166,6 +203,140 @@ def cleanup_bmesh(obj: bpy.types.Object, remove_micro_fragments: bool = True, we
         "verts_after": len(obj.data.vertices),
         "removed_micro_fragments": removed_frags,
     }
+
+
+def split_bowtie_vertex(bm: Any, v: Any, nudge_m: float = 2e-4) -> int:
+    """把只在頂點 v 相接的多個面扇拆開：第 2 個起的面扇改用新頂點重建（在 UV 展開前執行）。"""
+    faces = list(v.link_faces)
+    parent = {f: f for f in faces}
+
+    def find(f):
+        while parent[f] is not f:
+            parent[f] = parent[parent[f]]
+            f = parent[f]
+        return f
+
+    for e in v.link_edges:
+        lf = [f for f in e.link_faces if f in parent]
+        if len(lf) == 2:
+            parent[find(lf[0])] = find(lf[1])
+    fans: dict[Any, list[Any]] = {}
+    for f in faces:
+        fans.setdefault(find(f), []).append(f)
+    groups = sorted(fans.values(), key=len, reverse=True)
+    if len(groups) < 2:
+        return 0
+    for fan in groups[1:]:
+        c = sum((f.calc_center_median() for f in fan), Vector()) / len(fan)
+        d = c - v.co
+        nv = bm.verts.new(v.co + (d.normalized() * min(nudge_m, d.length * 0.25) if d.length > 1e-9 else Vector()))
+        specs = [([nv if x == v else x for x in f.verts], f.material_index, f.smooth) for f in fan]
+        for f in fan:
+            bm.faces.remove(f)
+        for verts, mat, smooth in specs:
+            try:
+                nf = bm.faces.new(verts)
+                nf.material_index, nf.smooth = mat, smooth
+            except ValueError:
+                pass
+    return len(groups) - 1
+
+
+def enforce_manifold(obj: bpy.types.Object, max_rounds: int = 10) -> dict[str, int]:
+    """減面後收尾：去掉非流形邊／蝴蝶結頂點周圍的面，再補洞，直到封閉流形。
+
+    只動壞掉的局部（通常 <0.5% 面），不做體素重建，保留原始造型。
+    """
+    bm = bmesh.new()
+    bm.from_mesh(obj.data)
+    removed = filled = 0
+    rounds = 0
+    diag = 0.0
+    if bm.verts:
+        xs = [v.co for v in bm.verts]
+        lo = Vector((min(c.x for c in xs), min(c.y for c in xs), min(c.z for c in xs)))
+        hi = Vector((max(c.x for c in xs), max(c.y for c in xs), max(c.z for c in xs)))
+        diag = (hi - lo).length
+    bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-6)
+    for rounds in range(1, max_rounds + 1):
+        if rounds > 1:
+            # 補不起來的小縫：只合併邊界頂點（距離隨輪數放大）
+            bverts = list({v for e in bm.edges if e.is_boundary for v in e.verts})
+            if bverts and diag > 0:
+                bmesh.ops.remove_doubles(bm, verts=bverts, dist=diag * 0.0015 * rounds)
+        # 蝴蝶結頂點：多個面扇只在一點相接 → 拆成各自的頂點，並往各自面扇內移 0.2 mm
+        # （QC 以 1e-6 m 焊接，若不移開會被重新合併）。只刪面的話茂密樹冠會刪掉近 18% 的面。
+        bowties = [v for v in bm.verts if v.link_faces and not v.is_manifold and not v.is_boundary
+                   and all(len(e.link_faces) <= 2 for e in v.link_edges)]
+        for v in bowties:
+            if not v.is_valid:
+                continue
+            split_bowtie_vertex(bm, v)
+        loose_e = [e for e in bm.edges if not e.link_faces]
+        if loose_e:
+            bmesh.ops.delete(bm, geom=loose_e, context="EDGES")
+        bad = {f for e in bm.edges if len(e.link_faces) >= 3 for f in e.link_faces}
+        bad |= {f for v in bm.verts if v.link_faces and not v.is_manifold and not v.is_boundary for f in v.link_faces}
+        if bad:
+            if len(bad) > len(bm.faces) * 0.15:
+                break
+            removed += len(bad)
+            bmesh.ops.delete(bm, geom=list(bad), context="FACES")
+        loose = [v for v in bm.verts if not v.link_faces]
+        if loose:
+            bmesh.ops.delete(bm, geom=loose, context="VERTS")
+        # 刪掉 <20 面的碎殼（刪面後常留下的小島）
+        seen: set[int] = set()
+        bm.faces.ensure_lookup_table()
+        small: list[Any] = []
+        for f in bm.faces:
+            if f.index in seen:
+                continue
+            comp, stack = [], [f]
+            seen.add(f.index)
+            while stack:
+                cur = stack.pop()
+                comp.append(cur)
+                for e in cur.edges:
+                    for nb in e.link_faces:
+                        if nb.index not in seen:
+                            seen.add(nb.index)
+                            stack.append(nb)
+            if len(comp) < 20:
+                small.extend(comp)
+        if small and len(small) < len(bm.faces) * 0.02:
+            bmesh.ops.delete(bm, geom=small, context="FACES")
+            loose = [v for v in bm.verts if not v.link_faces]
+            if loose:
+                bmesh.ops.delete(bm, geom=loose, context="VERTS")
+        b_edges = [e for e in bm.edges if e.is_boundary]
+        if b_edges:
+            res = bmesh.ops.holes_fill(bm, edges=b_edges, sides=0)
+            new_faces = res.get("faces", [])
+            filled += len(new_faces)
+            if new_faces:
+                bmesh.ops.triangulate(bm, faces=new_faces)
+        bmesh.ops.dissolve_degenerate(bm, dist=1e-6, edges=list(bm.edges))
+        # 匯出 glTF 時會三角化；先自己三角化，確保檢查到的拓撲就是匯出的拓撲
+        bmesh.ops.triangulate(bm, faces=list(bm.faces))
+        nm_e = sum(1 for e in bm.edges if not e.is_manifold)
+        nm_v = sum(1 for v in bm.verts if not v.is_manifold)
+        if nm_e == 0 and nm_v == 0:
+            break
+    if bm.faces:
+        bmesh.ops.recalc_face_normals(bm, faces=list(bm.faces))
+        try:
+            if bm.calc_volume(signed=True) < 0:
+                bmesh.ops.reverse_faces(bm, faces=list(bm.faces))
+        except Exception:
+            pass
+    nm_e = sum(1 for e in bm.edges if not e.is_manifold)
+    nm_v = sum(1 for v in bm.verts if not v.is_manifold)
+    bm.to_mesh(obj.data)
+    bm.free()
+    obj.data.update()
+    return {"rounds": rounds, "faces_removed": removed, "faces_filled": filled,
+            "non_manifold_edges_left": nm_e, "non_manifold_verts_left": nm_v}
 
 
 def ground_to_zero(obj: bpy.types.Object) -> float:
@@ -325,6 +496,7 @@ def retopologize_low_poly(
 
     # Final safety cleanup (no inverted/degenerate geometry)
     cleanup_bmesh(low_obj, remove_micro_fragments=False)
+    manifold_info = enforce_manifold(low_obj)
     tris_after = count_tris(low_obj)
     return {
         "method": method,
@@ -333,6 +505,7 @@ def retopologize_low_poly(
         "target_tris": target_tris,
         "sharp_edges_marked": sharp_edges,
         "cleanup": cleanup_info,
+        "manifold": manifold_info,
     }
 
 
@@ -383,12 +556,13 @@ def unwrap_and_pack_uv(obj: bpy.types.Object, tex_size: int, warnings: list[str]
         bpy.ops.mesh.select_all(action="SELECT")
         bpy.ops.uv.smart_project(
             angle_limit=math.radians(66.0),
-            island_margin=0.02,
+            # 減面後常有數千個 UV 島；每島 0.02 邊距會把總面積壓到 <1%（貼圖糊），
+            # 背景模式的 pack_islands 也會把 0.43 縮成 0.06。實測 margin=0 且不 repack 最佳。
+            island_margin=UV_ISLAND_MARGIN,
             area_weight=0.0,
             correct_aspect=True,
             scale_to_bounds=False,
         )
-        bpy.ops.uv.pack_islands(margin=0.01)
         bpy.ops.object.mode_set(mode="OBJECT")
 
     # Guarantee strictly inside [0, 1]^2 (G6 hard gate compliance)

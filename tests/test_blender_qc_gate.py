@@ -334,9 +334,9 @@ class TestBlenderQCGate(unittest.TestCase):
     def test_lod_budget_defaults_per_profile(self) -> None:
         cases = {
             "hero": {"max_tris": 35000, "max_tris_hard_cap": 50000, "lod": {"lod0": 35000, "lod1": 12000, "lod2": 4500}},
-            "prop": {"max_tris": 10000, "max_tris_hard_cap": 10000, "lod": {"lod0": 10000, "lod1": 3500, "lod2": 1200}},
-            "modular": {"max_tris": 4000, "max_tris_hard_cap": 4000, "lod": {"lod0": 4000, "lod1": 1200, "lod2": 400}},
-            "env": {"max_tris": 4000, "max_tris_hard_cap": 4000, "lod": {"lod0": 4000, "lod1": 1200, "lod2": 400}},
+            "prop": {"max_tris": 18000, "max_tris_hard_cap": 18000, "lod": {"lod0": 18000, "lod1": 6000, "lod2": 2000}},
+            "modular": {"max_tris": 25000, "max_tris_hard_cap": 25000, "lod": {"lod0": 25000, "lod1": 8500, "lod2": 2800}},
+            "env": {"max_tris": 25000, "max_tris_hard_cap": 25000, "lod": {"lod0": 25000, "lod1": 8500, "lod2": 2800}},
         }
         for profile, expect in cases.items():
             rc, rep = self._run(self.good_glb, profile=profile, out_name=f"lod_{profile}.json")

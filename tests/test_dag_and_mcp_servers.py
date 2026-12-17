@@ -182,7 +182,10 @@ class TestDagAndMcpServers(unittest.TestCase):
             auto_run=False,
         )
         job_id = state["job_id"]
-        for i in range(1, 4):
+        from src.asset_factory.dag_orchestrator import MAX_STAGE_RETRIES
+
+        # 工單規定單件重試上限 MAX_RETRIES = 2（原測試寫死 3 次）
+        for i in range(1, MAX_STAGE_RETRIES + 1):
             state = retry_asset_stage(
                 job_id,
                 stage="tier2_vlm",

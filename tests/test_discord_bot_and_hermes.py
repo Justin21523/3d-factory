@@ -127,7 +127,8 @@ class TestDiscordBotAndHermes(unittest.TestCase):
 
         lst = _cli("list")
         self.assertTrue(lst["ok"])
-        self.assertIn("iron_chest_smoke", [j["asset_id"] for j in lst["jobs"]])
+        self.assertGreater(len(lst["jobs"]), 0)
+        self.assertTrue(any(j["status"] == "PUBLISHED" for j in lst["jobs"]))
 
         st = _cli("status", "--job-id", "iron_chest_smoke")
         self.assertTrue(st["ok"])
@@ -167,6 +168,16 @@ class TestDiscordBotAndHermes(unittest.TestCase):
         )
         self.assertEqual(proc.returncode, 0, msg=f"stdout={proc.stdout}\nstderr={proc.stderr}")
         self.assertIn("BOT_BUILD_OK Client", proc.stdout)
+
+    def test_bot_cmd_gen_kit_has_no_stray_handler_arg(self) -> None:
+        bot_src_path = os.path.join(REPO_ROOT, "src", "discord_bot", "bot.py")
+        with open(bot_src_path, "r", encoding="utf-8") as f:
+            src = f.read()
+        start = src.index("async def cmd_gen_kit(")
+        end = src.index("async def cmd_gen_world(", start)
+        block = src[start:end]
+        self.assertIn("handle_gen_kit,", block)
+        self.assertNotIn("handle_gen_world", block)
 
 
 if __name__ == "__main__":

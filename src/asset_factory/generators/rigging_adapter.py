@@ -171,6 +171,9 @@ def _worker_rig(args: argparse.Namespace) -> int:
     rel_name = f"p24b_{args.tag}.glb"
     shutil.copy2(args.input, os.path.join(in_3d_dir, rel_name))
 
+    # SkinTokens 節點以 pygltflib 直接寫 <output>/p24b/<tag>_rigtmp.glb，不會自行建立子資料夾；
+    # 資料夾不存在時每次都 FileNotFoundError，英雄角色只能退回 cage_fallback（無動作）。
+    os.makedirs(os.path.join(ns.C_OUT, "p24b"), exist_ok=True)
     g = ns.wf_rig(f"3d/{rel_name}", f"p24b/{args.tag}")
     outs = ns.comfy_run(g, f"{args.tag}_skintokens", timeout=900)
     glb = ns.newest_with_ext(ns.out_files(outs), ".glb")

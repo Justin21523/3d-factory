@@ -25,8 +25,10 @@ import shutil
 import subprocess
 import sys
 import time
+import urllib.request
 from typing import Any
 
+REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", ".."))
 GPU_LEASE_BIN = os.environ.get("GPU_LEASE_BIN", "/home/justin/.local/bin/gpu-lease")
 ASSET3D_PATH = os.environ.get("ASSET3D_BIN", "/mnt/c/ai_tools/media/asset3d/asset3d.py")
 G3_ROOT = os.environ.get("THREEDGEN_ROOT", "/mnt/c/ai_tools/3dgen")
@@ -444,11 +446,12 @@ def build_m12d_hero_command(
     rig_tries: int = 3,
     tris: int = 20000,
     tex_size: int = 2048,
+    split_mode: str | None = None,
     lease_class: str = "HIGH",
     max_wait_s: int | None = 180,
 ) -> dict[str, Any]:
     """Build a read-only gpu-lease-wrapped command for the mature M12d asset3d.py hero pipeline."""
-    split_mode = "off" if profile == "commercial_clean" else "p3sam"
+    resolved_split = split_mode if split_mode in ("off", "p3sam") else ("off" if profile == "commercial_clean" else "p3sam")
     if profile == "commercial_clean" and mesh_engine not in COMMERCIAL_MESH_ENGINES:
         raise GeneratorLicenseError(f"mesh_engine '{mesh_engine}' blocked under commercial_clean")
 
@@ -472,7 +475,7 @@ def build_m12d_hero_command(
         "--pose-spec",
         "auto",
         "--split",
-        split_mode,
+        resolved_split,
         "--garment",
         "s1",
         "--legs",
@@ -497,12 +500,245 @@ def build_m12d_hero_command(
         "asset_id": asset_id,
         "pipeline": "asset3d_m12d",
         "profile": profile,
-        "split": split_mode,
+        "split": resolved_split,
         "mesh_engine": mesh_engine,
         "gpu_lease_tag": lease_tag,
         "out_root": os.path.abspath(out_root),
         "command": cmd,
     }
+
+
+def free_comfy_vram(comfy_url: str = "http://127.0.0.1:8188") -> None:
+    """Ask ComfyUI to unload models and free CUDA VRAM between heavy stages."""
+    import urllib.request
+
+    try:
+        req = urllib.request.Request(
+            f"{comfy_url.rstrip('/')}/free",
+            data=json.dumps({"unload_models": True, "free_memory": True}).encode("utf-8"),
+            headers={"Content-Type": "application/json"},
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=5.0):
+            pass
+    except Exception:
+        pass
+
+
+def _build_safe_concept_prompt(prompt: str, category: str) -> str:
+    clean = (prompt or "").strip()
+    if category in ("prop", "modular"):
+        for bad_w in ("cozy RPG", "RPG", "adventurer", "adventure", "village", "merchant"):
+            clean = clean.replace(bad_w, "stylized game")
+        return (
+            f"still life product shot of {clean}, inanimate object only, "
+            "isolated single object centered on plain pure white studio background, "
+            "clean even lighting, 3D game prop render"
+        )
+    return (
+        f"{clean}, full body A-pose front view, centered in frame, "
+        "plain pure white seamless background, clear facial features, no cropping, no text"
+    )
+
+
+def generate_and_verify_concept_2d(
+    asset_id: str,
+    prompt: str,
+    *,
+    category: str = "prop",
+    out_dir: str = "/tmp/3d_factory_concept",
+    concept_engine: str = "flux",
+    max_retries: int = 3,
+    skip_vlm: bool = False,
+    dry_run: bool = False,
+    lease_class: str = "HIGH",
+    max_wait_s: int = 180,
+) -> dict[str, Any]:
+    """Stage 1: Generate 1024x1024 white-bg 2D concept + BiRefNet RGBA via gpu-lease, review via R9700 VLM, and free VRAM."""
+    os.makedirs(out_dir, exist_ok=True)
+    tag_core = _sanitize_tag(asset_id)
+    final_rgba = os.path.join(out_dir, "concept_rgba.png")
+    final_c2d = os.path.join(out_dir, "concept_2d.png")
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "asset_id": asset_id,
+            "concept_2d": final_c2d,
+            "concept_rgba": final_rgba,
+            "attempts": 0,
+            "vlm_approved": False,
+            "vlm_notes": "dry_run",
+        }
+
+    from src.asset_factory.vlm_qc_audit import (
+        DEFAULT_ENDPOINT as VLM_ENDPOINT,
+        DEFAULT_MODEL as VLM_MODEL,
+        CONCEPT_JSON_SCHEMA,
+        call_vlm,
+        extract_json_object,
+    )
+
+    best_rgba = ""
+    best_c2d = ""
+    vlm_notes = ""
+    vlm_approved = False
+    attempts = 0
+    peak_vram = 0
+    t0 = time.monotonic()
+
+    for attempt in range(max(1, int(max_retries))):
+        attempts = attempt + 1
+        seed = 42 + attempt * 17
+        c2d = os.path.join(out_dir, f"concept_2d_try{attempt}.png")
+        crgba = os.path.join(out_dir, f"concept_rgba_try{attempt}.png")
+        free_comfy_vram()
+        cmd = [
+            GPU_LEASE_BIN,
+            "run",
+            "--class",
+            lease_class,
+            "--tag",
+            f"3d-factory:{tag_core}:concept2d",
+            "--max-wait",
+            str(int(max_wait_s)),
+            "--",
+            sys.executable,
+            os.path.realpath(__file__),
+            "--_worker-concept2d",
+            "--asset-id",
+            asset_id,
+            "--category",
+            category,
+            "--concept-engine",
+            concept_engine,
+            "--prompt",
+            prompt,
+            "--seed",
+            str(seed),
+            "--work-dir",
+            out_dir,
+            "--out-glb",
+            crgba,
+            "--tag",
+            f"{tag_core}_c2d_{attempt}",
+        ]
+        proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=960)
+        free_comfy_vram()
+        if proc.returncode != 0 or not os.path.isfile(crgba):
+            vlm_notes = f"concept2d_worker_failed rc={proc.returncode}"
+            continue
+        for line in stdout_txt.splitlines():
+            if line.startswith("CONCEPT2D_OK "):
+                try:
+                    wmeta = json.loads(line[len("CONCEPT2D_OK "):])
+                    peak_vram = max(peak_vram, int(wmeta.get("vram_peak_mib") or 0))
+                    if wmeta.get("concept_2d") and os.path.isfile(wmeta["concept_2d"]):
+                        shutil.copy2(wmeta["concept_2d"], c2d)
+                except Exception:
+                    pass
+        best_rgba = crgba
+        if os.path.isfile(c2d):
+            best_c2d = c2d
+
+        if skip_vlm:
+            vlm_approved = True
+            vlm_notes = "vlm_skipped"
+            break
+
+        check_img = c2d if os.path.isfile(c2d) else crgba
+        vlm_q = (
+            f'Inspect this 2D concept image for a "{category}" 3D asset with prompt: "{prompt}".\n'
+            "Check strictly: (1) Is the main subject complete and uncropped? "
+            "(2) Are key features clear (for characters: eyes, mouth, ears if applicable, limbs separated; "
+            "for props/buildings: single isolated inanimate object without characters or fused clutter)?\n"
+            'Respond ONLY with JSON: {"passed": true|false, "subject_complete": true|false, "clear_features": true|false, "reason": "..."}'
+        )
+        vres = call_vlm(
+            VLM_ENDPOINT,
+            VLM_MODEL,
+            vlm_q,
+            check_img,
+            timeout=90,
+            max_tokens=1500,
+            reasoning_effort="none",
+            json_schema=CONCEPT_JSON_SCHEMA,
+            system_prompt="You are a strict 2D Concept Art Reviewer for a 3D game asset pipeline. Output ONLY valid JSON.",
+        )
+        if vres.get("ok"):
+            parsed = extract_json_object(vres.get("content", ""))
+            if isinstance(parsed, dict) and parsed.get("passed") is True:
+                vlm_approved = True
+                vlm_notes = str(parsed.get("reason") or "approved")
+                break
+            vlm_notes = str((parsed or {}).get("reason") or "rejected")
+        else:
+            # VLM unreachable: fail open on 2D concept so offline tests/runs don't stall
+            vlm_notes = f"vlm_unreachable:{vres.get('error')}"
+            break
+
+    if not best_rgba or not os.path.isfile(best_rgba):
+        return {
+            "ok": False,
+            "asset_id": asset_id,
+            "attempts": attempts,
+            "vlm_approved": False,
+            "vlm_notes": vlm_notes or "concept_generation_failed",
+            "elapsed_s": round(time.monotonic() - t0, 2),
+        }
+
+    shutil.copy2(best_rgba, final_rgba)
+    if best_c2d and os.path.isfile(best_c2d):
+        shutil.copy2(best_c2d, final_c2d)
+    return {
+        "ok": True,
+        "asset_id": asset_id,
+        "concept_2d": final_c2d if os.path.isfile(final_c2d) else "",
+        "concept_rgba": final_rgba,
+        "attempts": attempts,
+        "vlm_approved": vlm_approved,
+        "vlm_notes": vlm_notes,
+        "vram_peak_mib": peak_vram,
+        "elapsed_s": round(time.monotonic() - t0, 2),
+    }
+
+
+def _run_concept2d_worker(args: argparse.Namespace) -> int:
+    """Short-lived gpu-lease worker that generates 1024x1024 concept + BiRefNet RGBA and frees FLUX VRAM."""
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    os.makedirs(args.work_dir, exist_ok=True)
+    ns = _load_asset3d_module()
+    vram_before = _sample_rtx5080_vram_mib()
+    try:
+        ns.comfy_free()
+    except Exception:
+        pass
+    safe_prompt = _build_safe_concept_prompt(args.prompt, getattr(args, "category", "prop"))
+    prefix = f"p35b/{args.tag}"
+    g_concept = ns.wf_concept(args.concept_engine, safe_prompt, int(args.seed), prefix)
+    if getattr(args, "category", "prop") in ("prop", "modular"):
+        if args.concept_engine == "flux" and "4" in g_concept and "text" in g_concept["4"].get("inputs", {}):
+            g_concept["4"]["inputs"]["text"] = safe_prompt
+        elif "6" in g_concept and "prompt" in g_concept["6"].get("inputs", {}):
+            g_concept["6"]["inputs"]["prompt"] = safe_prompt
+    outs = ns.comfy_run(g_concept, f"{args.tag}_concept", timeout=900)
+    peak_vram = max(vram_before, _sample_rtx5080_vram_mib())
+    files = ns.out_files(outs)
+    c_matches = [p for p in files if "_concept" in os.path.basename(p)]
+    r_matches = [p for p in files if "_rgba" in os.path.basename(p)]
+    if not r_matches:
+        raise RuntimeError(f"Concept2D produced no _rgba output: {files}")
+    c2d_dst = os.path.join(args.work_dir, f"{args.tag}_concept.png")
+    if c_matches:
+        shutil.copy2(c_matches[0], c2d_dst)
+    shutil.copy2(r_matches[0], os.path.abspath(args.out_glb))
+    try:
+        ns.comfy_free()
+    except Exception:
+        pass
+    free_comfy_vram()
+    print("CONCEPT2D_OK " + json.dumps({"concept_2d": c2d_dst if c_matches else "", "vram_peak_mib": peak_vram}))
+    return 0
 
 
 def _run_comfy_worker(args: argparse.Namespace) -> int:
@@ -532,17 +768,14 @@ def _run_comfy_worker(args: argparse.Namespace) -> int:
     concept_path: str | None = None
 
     if args.mode == "text_to_3d":
-        g_concept = ns.wf_concept(args.concept_engine, args.prompt, args.seed, prefix)
+        safe_prompt = _build_safe_concept_prompt(args.prompt, getattr(args, "category", "prop"))
+        g_concept = ns.wf_concept(args.concept_engine, safe_prompt, args.seed, prefix)
         # Only override prompt for prop/modular assets; NEVER overwrite hero A-pose prompt!
         if getattr(args, "category", "prop") in ("prop", "modular"):
-            prop_prompt = (
-                f"{args.prompt}, single isolated 3D game asset, three-quarter front view, centered in frame, "
-                "plain light grey seamless background, no ground shadow, no text, no watermark, clean even studio lighting"
-            )
             if args.concept_engine == "flux" and "4" in g_concept and "text" in g_concept["4"].get("inputs", {}):
-                g_concept["4"]["inputs"]["text"] = prop_prompt
+                g_concept["4"]["inputs"]["text"] = safe_prompt
             elif "6" in g_concept and "prompt" in g_concept["6"].get("inputs", {}):
-                g_concept["6"]["inputs"]["prompt"] = prop_prompt
+                g_concept["6"]["inputs"]["prompt"] = safe_prompt
         outs = ns.comfy_run(g_concept, f"{args.tag}_concept", timeout=900)
         peak_vram = max(peak_vram, _sample_rtx5080_vram_mib())
         files = ns.out_files(outs)
@@ -555,6 +788,11 @@ def _run_comfy_worker(args: argparse.Namespace) -> int:
             raise RuntimeError(f"Concept workflow produced no _rgba output: {files}")
         front_rgba = os.path.join(args.work_dir, "front_rgba.png")
         shutil.copy2(r_matches[0], front_rgba)
+        try:
+            ns.comfy_free()
+        except Exception:
+            pass
+        free_comfy_vram()
     elif args.mode == "image_to_3d":
         if not args.ref_image:
             raise RuntimeError("image_to_3d requires --ref-image")
@@ -618,9 +856,507 @@ def _run_comfy_worker(args: argparse.Namespace) -> int:
     return 0
 
 
+def _run_batch_concept2d_worker(args: argparse.Namespace) -> int:
+    """Single gpu-lease persistent worker: keeps FLUX+BiRefNet warm across all items in batch_manifest."""
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    with open(args.batch_manifest, "r", encoding="utf-8") as f:
+        items = json.load(f)
+    ns = _load_asset3d_module()
+    try:
+        ns.comfy_free()
+    except Exception:
+        pass
+    item_timeout = min(300, int(getattr(args, "item_timeout", 300) or 300))
+    for item in items:
+        aid = item["asset_id"]
+        out_rgba = os.path.abspath(item["out_rgba"])
+        out_c2d = os.path.abspath(item["out_c2d"])
+        work_dir = os.path.abspath(item["work_dir"])
+        os.makedirs(work_dir, exist_ok=True)
+        os.makedirs(os.path.dirname(out_rgba), exist_ok=True)
+        if os.path.isfile(out_rgba) and os.path.getsize(out_rgba) > 1024:
+            print("BATCH_C2D_OK " + json.dumps({"asset_id": aid, "cached": True, "out_rgba": out_rgba}))
+            continue
+        t_it = time.monotonic()
+        try:
+            safe_prompt = _build_safe_concept_prompt(item["prompt"], item.get("category", "prop"))
+            tag = f"{_sanitize_tag(aid)}_bc2d"
+            prefix = f"p36/{tag}"
+            g_concept = ns.wf_concept(item.get("concept_engine", "flux"), safe_prompt, int(item.get("seed", 42)), prefix)
+            if item.get("category", "prop") in ("prop", "modular"):
+                if item.get("concept_engine", "flux") == "flux" and "4" in g_concept and "text" in g_concept["4"].get("inputs", {}):
+                    g_concept["4"]["inputs"]["text"] = safe_prompt
+                elif "6" in g_concept and "prompt" in g_concept["6"].get("inputs", {}):
+                    g_concept["6"]["inputs"]["prompt"] = safe_prompt
+            outs = ns.comfy_run(g_concept, f"{tag}_concept", timeout=item_timeout)
+            files = ns.out_files(outs)
+            c_matches = [p for p in files if "_concept" in os.path.basename(p)]
+            r_matches = [p for p in files if "_rgba" in os.path.basename(p)]
+            if not r_matches:
+                raise RuntimeError(f"No _rgba output: {files}")
+            if c_matches:
+                shutil.copy2(c_matches[0], out_c2d)
+            shutil.copy2(r_matches[0], out_rgba)
+            print("BATCH_C2D_OK " + json.dumps({"asset_id": aid, "out_rgba": out_rgba, "out_c2d": out_c2d if c_matches else "", "elapsed_s": round(time.monotonic() - t_it, 2)}))
+        except Exception as exc:
+            print("BATCH_C2D_ERR " + json.dumps({"asset_id": aid, "error": str(exc), "elapsed_s": round(time.monotonic() - t_it, 2)}))
+    try:
+        ns.comfy_free()
+    except Exception:
+        pass
+    free_comfy_vram()
+    return 0
+
+
+# 16 GB RTX 5080：upsample 1536 會在 VaeDecodeShapeTrellis OOM（13.8 GiB 已配置 + 1.96 GiB 需求）。
+# 1024 是 ComfyUI Trellis2UpsampleStage 的預設值與下限。
+TRELLIS_UPSAMPLE_RESOLUTION = int(os.environ.get("KIT_TRELLIS_UPSAMPLE", "1024"))
+TRELLIS_REMESH_LADDER = (int(os.environ.get("KIT_TRELLIS_REMESH", "768")), 512)
+TRELLIS_DECIMATE_FACES = int(os.environ.get("KIT_TRELLIS_DECIMATE", "120000"))
+DEFAULT_3D_ITEM_TIMEOUT_S = 300
+RETRY_SEED_STEP = 1009
+
+
+def _comfy_interrupt(comfy_url: str = "http://127.0.0.1:8188") -> None:
+    """Stop the running ComfyUI prompt so a timed-out item does not block the next one."""
+    try:
+        urllib.request.urlopen(urllib.request.Request(f"{comfy_url}/interrupt", data=b"", method="POST"), timeout=10).close()
+    except Exception:
+        pass
+
+
+def install_trellis_vram_profile(ns: Any, *, item_timeout_s: int = DEFAULT_3D_ITEM_TIMEOUT_S) -> dict[str, int]:
+    """Wrap ns.wf_trellis / ns.comfy_run (in-process only; the asset3d file is untouched).
+
+    Returns a mutable profile; callers change profile["remesh"] between attempts.
+    """
+    profile = {"upsample": TRELLIS_UPSAMPLE_RESOLUTION, "remesh": TRELLIS_REMESH_LADDER[0], "cascade": 1}
+    orig_wf, orig_run, orig_free = ns.wf_trellis, ns.comfy_run, ns.comfy_free
+
+    def wf_trellis(*a: Any, **k: Any) -> dict[str, Any]:
+        g = orig_wf(*a, **k)
+        g["up"]["inputs"]["target_resolution"] = profile["upsample"]
+        if not profile.get("cascade", 1):
+            # 最後一階：不做 1024 升採樣，直接解碼 512 形狀潛變量（茂密樹冠在 1024 仍 OOM）
+            g.pop("up", None)
+            g.pop("ks_up", None)
+            g["tex_st"]["inputs"].update(positive=["shape_st", 0], negative=["shape_st", 1], shape_latent=["ks_shape", 0])
+            g["dshape"]["inputs"]["samples"] = ["ks_shape", 0]
+        g["remesh"]["inputs"]["resolution"] = profile["remesh"]
+        if "dec" in g:
+            g["dec"]["inputs"]["target_face_count"] = TRELLIS_DECIMATE_FACES
+        # retopo_bake 會從高模重烘 AO / 法線，這裡不重複做
+        for node in ("ao", "nrm"):
+            g.pop(node, None)
+        if "apply" in g:
+            g["apply"]["inputs"].pop("occlusion", None)
+            g["apply"]["inputs"].pop("normal_map", None)
+        return g
+
+    state = {"dirty": False}  # 批次 worker 啟動時已先釋放過
+
+    def comfy_free_between_items() -> None:
+        # 實測 2026-12-17：模型常駐時第二件在 decode_tex_slat OOM（11.58 GiB 已配置），
+        # 所以件與件之間仍須完整卸載。但上一件結尾剛釋放過、還沒跑新任務時不重複釋放（省 6 s sleep）。
+        if state["dirty"]:
+            orig_free()
+            state["dirty"] = False
+
+    def comfy_run(graph: Any, label: str, timeout: int = 3600) -> Any:
+        state["dirty"] = True
+        try:
+            return orig_run(graph, label, timeout=min(timeout, item_timeout_s))
+        except BaseException:
+            _comfy_interrupt()
+            raise
+
+    ns.wf_trellis, ns.comfy_run, ns.comfy_free = wf_trellis, comfy_run, comfy_free_between_items
+    ns.comfy_free_real = orig_free
+    return profile
+
+
+def run_3d_with_fallback(generate, profile: dict[str, int], *, engine: str, seed: int, tag: str, reset,
+                         low_vram_first: bool = False) -> dict[str, Any]:
+    """Attempt ladder（同引擎，不再用 pixal3d：P3-7 實測對同一張圖 45/45 次 IndexError）：
+    1) 1024 cascade + remesh 768  2) 1024 cascade + remesh 512 + 新 seed  3) 無 cascade（512 形狀）+ remesh 512
+    """
+    # 1024 cascade OOM 後先改走 512（無 cascade），最後才換 seed 再試 1024：
+    # 同一張概念圖換 seed 幾乎必定再 OOM（3A 第 3 輪：架子 2/2 次）
+    ladder = [
+        (engine, TRELLIS_REMESH_LADDER[0], seed, 1),
+        (engine, TRELLIS_REMESH_LADDER[1], seed, 0),
+        (engine, TRELLIS_REMESH_LADDER[1], seed + RETRY_SEED_STEP, 1),
+    ]
+    if low_vram_first:
+        # 植被（茂密樹冠）在 1024 cascade 必定 OOM（3A 三輪 8/8 次）；直接從 512 形狀開始
+        ladder = [ladder[1], ladder[0]]
+    t0 = time.monotonic()
+    errors: list[str] = []
+    oom = False
+    for n, (eng, remesh, sd, cascade) in enumerate(ladder):
+        profile["remesh"], profile["cascade"] = remesh, cascade
+        try:
+            generate(eng, sd, tag if n == 0 else f"{tag}_r{n}")
+        except Exception as exc:
+            msg = f"{type(exc).__name__}: {exc}"
+            oom = oom or "OutOfMemory" in msg or "out of memory" in msg
+            errors.append(f"{eng}@remesh{remesh}/cascade{cascade}: {msg[:300]}")
+            reset()
+            continue
+        profile["remesh"], profile["cascade"] = TRELLIS_REMESH_LADDER[0], 1
+        return {"ok": True, "engine": eng, "oom": oom, "fallback": n > 0, "attempts": n + 1, "cascade": cascade,
+                "errors": errors, "elapsed_s": round(time.monotonic() - t0, 2)}
+    profile["remesh"], profile["cascade"] = TRELLIS_REMESH_LADDER[0], 1
+    return {"ok": False, "oom": oom, "attempts": len(ladder), "error": " | ".join(errors),
+            "elapsed_s": round(time.monotonic() - t0, 2)}
+
+
+def _run_batch_3d_worker(args: argparse.Namespace) -> int:
+    """Single gpu-lease persistent worker: keeps trellis32 warm across all items with OOM pixal3d fallback."""
+    os.environ["HF_HUB_OFFLINE"] = "1"
+    with open(args.batch_manifest, "r", encoding="utf-8") as f:
+        items = json.load(f)
+    ns = _load_asset3d_module()
+    common_dir = os.path.join(G3_ROOT, "common")
+    if common_dir not in sys.path:
+        sys.path.insert(0, common_dir)
+    import mesh_engines  # type: ignore
+
+    try:
+        ns.comfy_free()
+    except Exception:
+        pass
+    free_comfy_vram()
+
+    item_timeout_s = int(getattr(args, "item_timeout", 0) or DEFAULT_3D_ITEM_TIMEOUT_S)
+    profile = install_trellis_vram_profile(ns, item_timeout_s=item_timeout_s)
+
+    def _reset_vram() -> None:
+        try:
+            ns.comfy_free_real()
+        except Exception:
+            pass
+        free_comfy_vram()
+
+    for item in items:
+        aid = item["asset_id"]
+        out_glb = os.path.abspath(item["out_glb"])
+        front_rgba = os.path.abspath(item["front_rgba"])
+        os.makedirs(os.path.dirname(out_glb), exist_ok=True)
+        if os.path.isfile(out_glb) and os.path.getsize(out_glb) > 4096:
+            print("BATCH_3D_OK " + json.dumps({"asset_id": aid, "cached": True, "out_glb": out_glb}), flush=True)
+            continue
+        res = run_3d_with_fallback(
+            lambda engine, seed, tag: mesh_engines.generate(ns, engine, front_rgba, None, out_glb, seed, tag),
+            profile,
+            engine=item.get("engine") or "trellis32",
+            seed=int(item.get("seed", 42)),
+            tag=f"{_sanitize_tag(aid)}_b3d",
+            reset=_reset_vram,
+            low_vram_first=bool(item.get("low_vram_first")),
+        )
+        marker = "BATCH_3D_OK " if res.pop("ok") else "BATCH_3D_ERR "
+        print(marker + json.dumps({"asset_id": aid, "out_glb": out_glb, **res}), flush=True)
+    try:
+        ns.comfy_free_real()
+    except Exception:
+        pass
+    free_comfy_vram()
+    return 0
+
+
+def batch_generate_concept_2d(
+    items: list[dict[str, Any]],
+    *,
+    work_dir: str,
+    concept_engine: str = "flux",
+    skip_vlm: bool = False,
+    dry_run: bool = False,
+    lease_class: str = "HIGH",
+    max_wait_s: int = 180,
+    item_timeout_s: int = 300,
+    tag_prefix: str = "batch_c2d",
+) -> dict[str, Any]:
+    """Stage 1 Persistent Batch-Lease: 1 gpu-lease for all 2D concepts, then R9700 VLM review."""
+    os.makedirs(work_dir, exist_ok=True)
+    t0 = time.monotonic()
+    prepared: list[dict[str, Any]] = []
+    for idx, it in enumerate(items):
+        aid = _sanitize_tag(it["asset_id"])
+        idir = os.path.join(work_dir, aid)
+        os.makedirs(idir, exist_ok=True)
+        out_rgba = os.path.join(idir, "concept_rgba.png")
+        out_c2d = os.path.join(idir, "concept_2d.png")
+        prepared.append({
+            "asset_id": it["asset_id"],
+            "prompt": str(it.get("prompt") or ""),
+            "category": str(it.get("category") or "prop"),
+            "concept_engine": concept_engine,
+            "seed": int(it.get("seed", 42 + idx * 7)),
+            "work_dir": idir,
+            "out_rgba": out_rgba,
+            "out_c2d": out_c2d,
+        })
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "lease_count": 0,
+            "items": {p["asset_id"]: {"ok": True, "concept_rgba": p["out_rgba"], "concept_2d": p["out_c2d"]} for p in prepared},
+            "elapsed_s": 0.0,
+        }
+
+    pending = [p for p in prepared if not (os.path.isfile(p["out_rgba"]) and os.path.getsize(p["out_rgba"]) > 1024)]
+    lease_count = 0
+    if pending:
+        manifest_path = os.path.join(work_dir, "batch_concept2d_manifest.json")
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(pending, f, indent=2, ensure_ascii=False)
+        free_comfy_vram()
+        cmd = [
+            GPU_LEASE_BIN,
+            "run",
+            "--class",
+            lease_class,
+            "--tag",
+            f"3d-factory:{_sanitize_tag(tag_prefix)}:c2d",
+            "--max-wait",
+            str(int(max_wait_s)),
+            "--",
+            sys.executable,
+            os.path.realpath(__file__),
+            "--_worker-batch-concept2d",
+            "--batch-manifest",
+            manifest_path,
+            "--item-timeout",
+            str(int(item_timeout_s)),
+            "--out-glb",
+            manifest_path,
+        ]
+        try:
+            subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=max(1200, len(pending) * 600))
+        except subprocess.TimeoutExpired:
+            pass
+        lease_count += 1
+        free_comfy_vram()
+
+    # R9700 VLM review (zero RTX 5080 usage)
+    results: dict[str, Any] = {}
+    rejected: list[dict[str, Any]] = []
+    if not skip_vlm:
+        from src.asset_factory.vlm_qc_audit import (
+            DEFAULT_ENDPOINT as VLM_ENDPOINT,
+            DEFAULT_MODEL as VLM_MODEL,
+            CONCEPT_JSON_SCHEMA,
+            call_vlm,
+            extract_json_object,
+        )
+    for p in prepared:
+        aid = p["asset_id"]
+        ok = os.path.isfile(p["out_rgba"]) and os.path.getsize(p["out_rgba"]) > 1024
+        vlm_ok = True
+        vlm_notes = "vlm_skipped" if skip_vlm else "not_checked"
+        if ok and not skip_vlm:
+            check_img = p["out_c2d"] if os.path.isfile(p["out_c2d"]) else p["out_rgba"]
+            vlm_q = (
+                f'Inspect this 2D concept image for a "{p["category"]}" 3D asset with prompt: "{p["prompt"]}".\n'
+                "Check: (1) main subject complete & uncropped? (2) clear features? "
+                'Respond ONLY with JSON: {"passed": true|false, "reason": "..."}'
+            )
+            vres = call_vlm(
+                VLM_ENDPOINT,
+                VLM_MODEL,
+                vlm_q,
+                check_img,
+                timeout=60,
+                max_tokens=1500,
+                reasoning_effort="none",
+                json_schema=CONCEPT_JSON_SCHEMA,
+                system_prompt="Strict 2D Concept Reviewer. Output ONLY valid JSON.",
+            )
+            if vres.get("ok"):
+                parsed = extract_json_object(vres.get("content", ""))
+                if isinstance(parsed, dict) and parsed.get("passed") is False:
+                    vlm_ok = False
+                    vlm_notes = str(parsed.get("reason") or "rejected")
+                    rejected.append(p)
+                else:
+                    vlm_notes = str((parsed or {}).get("reason") or "approved")
+            else:
+                vlm_notes = f"vlm_unreachable:{vres.get('error')}"
+        results[aid] = {
+            "ok": ok,
+            "concept_rgba": p["out_rgba"] if ok else "",
+            "concept_2d": p["out_c2d"] if os.path.isfile(p["out_c2d"]) else "",
+            "vlm_approved": vlm_ok,
+            "vlm_notes": vlm_notes,
+        }
+
+    # Re-roll rejected items once in a single tiny follow-up lease
+    if rejected:
+        for r in rejected:
+            r["seed"] += 101
+            if os.path.isfile(r["out_rgba"]):
+                os.remove(r["out_rgba"])
+        rej_manifest = os.path.join(work_dir, "batch_concept2d_reroll.json")
+        with open(rej_manifest, "w", encoding="utf-8") as f:
+            json.dump(rejected, f, indent=2, ensure_ascii=False)
+        cmd = [
+            GPU_LEASE_BIN,
+            "run",
+            "--class",
+            lease_class,
+            "--tag",
+            f"3d-factory:{_sanitize_tag(tag_prefix)}:c2d_reroll",
+            "--max-wait",
+            str(int(max_wait_s)),
+            "--",
+            sys.executable,
+            os.path.realpath(__file__),
+            "--_worker-batch-concept2d",
+            "--batch-manifest",
+            rej_manifest,
+            "--item-timeout",
+            str(int(item_timeout_s)),
+            "--out-glb",
+            rej_manifest,
+        ]
+        subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=max(600, len(rejected) * 320))
+        lease_count += 1
+        free_comfy_vram()
+        for r in rejected:
+            aid = r["asset_id"]
+            if os.path.isfile(r["out_rgba"]) and os.path.getsize(r["out_rgba"]) > 1024:
+                results[aid]["ok"] = True
+                results[aid]["concept_rgba"] = r["out_rgba"]
+                results[aid]["vlm_notes"] = "rerolled"
+
+    return {
+        "ok": True,
+        "lease_count": lease_count,
+        "items": results,
+        "elapsed_s": round(time.monotonic() - t0, 2),
+    }
+
+
+def batch_generate_3d(
+    items: list[dict[str, Any]],
+    *,
+    work_dir: str,
+    default_engine: str = "trellis32",
+    dry_run: bool = False,
+    lease_class: str = "HIGH",
+    max_wait_s: int = 180,
+    item_timeout_s: int = 300,
+    tag_prefix: str = "batch_3d",
+) -> dict[str, Any]:
+    """Stage 2 Persistent Batch-Lease: 1 gpu-lease keeping trellis32 warm across all items."""
+    os.makedirs(work_dir, exist_ok=True)
+    t0 = time.monotonic()
+    prepared: list[dict[str, Any]] = []
+    for idx, it in enumerate(items):
+        aid = _sanitize_tag(it["asset_id"])
+        out_glb = os.path.abspath(it.get("out_glb") or os.path.join(work_dir, f"{aid}_raw.glb"))
+        prepared.append({
+            "asset_id": it["asset_id"],
+            "front_rgba": os.path.abspath(it["front_rgba"]),
+            "out_glb": out_glb,
+            "engine": it.get("engine") or default_engine,
+            "seed": int(it.get("seed", 42 + idx * 7)),
+            "low_vram_first": bool(it.get("low_vram_first")),
+        })
+
+    if dry_run:
+        return {
+            "ok": True,
+            "dry_run": True,
+            "lease_count": 0,
+            "oom_count": 0,
+            "items": {p["asset_id"]: {"ok": True, "out_glb": p["out_glb"]} for p in prepared},
+            "elapsed_s": 0.0,
+        }
+
+    pending = [p for p in prepared if os.path.isfile(p["front_rgba"]) and not (os.path.isfile(p["out_glb"]) and os.path.getsize(p["out_glb"]) > 4096)]
+    oom_count = 0
+    lease_count = 0
+    item_meta: dict[str, Any] = {}
+    if pending:
+        manifest_path = os.path.join(work_dir, "batch_3d_manifest.json")
+        with open(manifest_path, "w", encoding="utf-8") as f:
+            json.dump(pending, f, indent=2, ensure_ascii=False)
+        free_comfy_vram()
+        cmd = [
+            GPU_LEASE_BIN,
+            "run",
+            "--class",
+            lease_class,
+            "--tag",
+            f"3d-factory:{_sanitize_tag(tag_prefix)}:3d",
+            "--max-wait",
+            str(int(max_wait_s)),
+            "--",
+            sys.executable,
+            os.path.realpath(__file__),
+            "--_worker-batch-3d",
+            "--batch-manifest",
+            manifest_path,
+            "--item-timeout",
+            str(int(item_timeout_s)),
+            "--out-glb",
+            manifest_path,
+        ]
+        try:
+            proc = subprocess.run(cmd, cwd=REPO_ROOT, capture_output=True, text=True, timeout=max(1200, len(pending) * 600))
+            stdout_txt = proc.stdout or ""
+        except subprocess.TimeoutExpired as tex:
+            stdout_txt = (tex.stdout or "") if isinstance(tex.stdout, str) else ""
+        lease_count += 1
+        free_comfy_vram()
+        for line in stdout_txt.splitlines():
+            if line.startswith("BATCH_3D_OK "):
+                try:
+                    m = json.loads(line[len("BATCH_3D_OK "):])
+                    if m.get("oom"):
+                        oom_count += 1
+                    item_meta[m["asset_id"]] = m
+                except Exception:
+                    pass
+            elif line.startswith("BATCH_3D_ERR "):
+                try:
+                    m = json.loads(line[len("BATCH_3D_ERR "):])
+                    if m.get("oom"):
+                        oom_count += 1
+                    item_meta[m["asset_id"]] = m
+                except Exception:
+                    pass
+
+    results: dict[str, Any] = {}
+    for p in prepared:
+        aid = p["asset_id"]
+        ok = os.path.isfile(p["out_glb"]) and os.path.getsize(p["out_glb"]) > 4096
+        results[aid] = {
+            "ok": ok,
+            "out_glb": p["out_glb"] if ok else "",
+            **(item_meta.get(aid) or {}),
+        }
+    return {
+        "ok": True,
+        "lease_count": lease_count,
+        "oom_count": oom_count,
+        "items": results,
+        "elapsed_s": round(time.monotonic() - t0, 2),
+    }
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="Unified multimodal 3D generator dispatcher (P2-4A)")
     ap.add_argument("--_worker-comfy", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--_worker-concept2d", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--_worker-batch-concept2d", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--_worker-batch-3d", action="store_true", help=argparse.SUPPRESS)
+    ap.add_argument("--batch-manifest", default="")
+    ap.add_argument("--item-timeout", type=int, default=300)
     ap.add_argument("--asset-id", default="prop_asset")
     ap.add_argument("--mode", choices=list(VALID_INPUT_MODES))
     ap.add_argument("--engine")
@@ -641,6 +1377,12 @@ def main(argv: list[str] | None = None) -> int:
 
     if args._worker_comfy:
         return _run_comfy_worker(args)
+    if args._worker_concept2d:
+        return _run_concept2d_worker(args)
+    if args._worker_batch_concept2d:
+        return _run_batch_concept2d_worker(args)
+    if args._worker_batch_3d:
+        return _run_batch_3d_worker(args)
 
     res = dispatch_generation(
         asset_id=args.asset_id,

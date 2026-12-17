@@ -35,6 +35,7 @@ import mimetypes
 import os
 import shutil
 import sys
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -72,7 +73,10 @@ SYSTEM_PROMPT = (
     "You are a strict 3D Game Asset Quality Auditor. Evaluate the attached 6-view contact sheet "
     "(Front/Back/Left/Right orthographic, 3/4 perspective, Wireframe+Rig diagnostic) together with "
     "the verified Tier-1 metric metadata. Judge only what is visible in the images plus the numeric "
-    "metadata; never assume the asset is correct because it was generated from a good prompt."
+    "metadata; never assume the asset is correct because it was generated from a good prompt. "
+    "NOTE: White scale-bar cubes, axis arrows, and dark ground planes/grids at the base are "
+    "rendering reference gizmos added by the QC sheet renderer — NEVER treat them as mesh defects "
+    "or floating fragments."
 )
 
 RESPONSE_SCHEMA_JSON = """{
@@ -142,6 +146,31 @@ TIER1_SUMMARY_KEYS = (
     "skin_verts_non_normalized_weights",
     "all_textures_pot",
 )
+
+
+VLM_MIN_MAX_TOKENS = 2048
+_BOOL_FIELDS = ("semantic_alignment", "structural_integrity", "anatomy_or_symmetry",
+                "pbr_texture_cleanliness", "scale_and_grounding_visual", "overall_pass")
+_RETRY_ACTIONS = ["NONE", "REGENERATE_2D", "REGENERATE_3D", "REBAKE_OR_DELIGHT", "RERIG_ONLY"]
+VERDICT_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "additionalProperties": False,
+    "properties": {
+        **{f: {"type": "boolean"} for f in _BOOL_FIELDS},
+        "confidence": {"type": "number", "minimum": 0, "maximum": 1},
+        "defects": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 8},
+        "retry_action": {"type": "string", "enum": _RETRY_ACTIONS},
+        "prompt_patch": {"type": "string", "maxLength": 400},
+    },
+    "required": [*_BOOL_FIELDS, "confidence", "defects", "retry_action", "prompt_patch"],
+}
+
+
+CONCEPT_JSON_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {"passed": {"type": "boolean"}, "reason": {"type": "string", "maxLength": 300}},
+    "required": ["passed", "reason"],
+}
 
 
 def now_iso() -> str:
@@ -254,11 +283,13 @@ def call_vlm(
     temperature: float = 0.0,
     reasoning_effort: str | None = "low",
     system_prompt: str = SYSTEM_PROMPT,
+    json_schema: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     """One chat completion. Local reasoning models can burn the whole budget on
     reasoning and return an empty content field, so the token budget escalates."""
     attempts: list[dict[str, Any]] = []
-    budget = max(int(max_tokens), 400)
+    budget = max(int(max_tokens), VLM_MIN_MAX_TOKENS)
+    use_schema = json_schema is not None
     result: dict[str, Any] = {"ok": False, "error": "not attempted"}
     for _ in range(3):
         content: list[dict[str, Any]] = [{"type": "text", "text": user_text}]
@@ -276,6 +307,11 @@ def call_vlm(
         }
         if reasoning_effort:
             body["reasoning_effort"] = reasoning_effort
+        if (reasoning_effort or "none") == "none":
+            body["chat_template_kwargs"] = {"enable_thinking": False}
+            body["enable_thinking"] = False
+        if use_schema:
+            body["response_format"] = {"type": "json_schema", "json_schema": {"name": "verdict", "strict": True, "schema": json_schema}}
         req = urllib.request.Request(
             endpoint.rstrip("/") + "/chat/completions",
             data=json.dumps(body).encode("utf-8"),
@@ -292,6 +328,9 @@ def call_vlm(
                 pass
             result = {"ok": False, "error": f"HTTPError {exc.code}: {err_body or exc.reason}"}
             attempts.append({"max_tokens": budget, "error": result["error"]})
+            if exc.code == 400 and use_schema:  # server without response_format support
+                use_schema = False
+                continue
             break
         except Exception as exc:  # noqa: BLE001
             result = {"ok": False, "error": f"{type(exc).__name__}: {exc}"}
@@ -547,14 +586,19 @@ def run_audit(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
         sys.path.insert(0, os.path.dirname(os.path.realpath(__file__)))
         from qc_sheet_cli import render_sheet  # local import: optional dependency path
 
-        rc, sheet_report, out, err = render_sheet(
-            input_path=args.input,
-            out_path=args.sheet_out,
-            report_path=os.path.splitext(args.sheet_out)[0] + "_report.json",
-            blender_bin=args.blender,
-            igpu_node=None if args.igpu_node in ("", "none") else args.igpu_node,
-            timeout=args.render_timeout,
-        )
+        # 兩個 DAG worker 同時在 iGPU 算圖偶發失敗（3A 第 3 輪十字鎬，單獨重跑正常）→ 重試一次
+        for _attempt in range(2):
+            rc, sheet_report, out, err = render_sheet(
+                input_path=args.input,
+                out_path=args.sheet_out,
+                report_path=os.path.splitext(args.sheet_out)[0] + "_report.json",
+                blender_bin=args.blender,
+                igpu_node=None if args.igpu_node in ("", "none") else args.igpu_node,
+                timeout=args.render_timeout,
+            )
+            if rc == 0 and os.path.isfile(args.sheet_out):
+                break
+            time.sleep(2.0)
         if rc != 0 or not os.path.isfile(args.sheet_out):
             result = {
                 "audit_status": "SHEET_RENDER_FAILED",
@@ -623,7 +667,8 @@ def run_audit(args: argparse.Namespace) -> tuple[int, dict[str, Any]]:
             call = call_vlm(
                 args.endpoint, args.model, prompt_text, sheet_path if use_image else None,
                 timeout=args.timeout, max_tokens=args.max_tokens,
-                reasoning_effort=None if str(args.reasoning_effort).lower() in ("", "none") else args.reasoning_effort,
+                reasoning_effort=str(args.reasoning_effort or "none"),
+                json_schema=VERDICT_JSON_SCHEMA,
             )
         if not call.get("ok"):
             vlm_meta = {"error": call.get("error"), "attempts": attempt + 1}
@@ -789,8 +834,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     ap.add_argument("--endpoint", default=DEFAULT_ENDPOINT)
     ap.add_argument("--model", default=DEFAULT_MODEL)
     ap.add_argument("--timeout", type=int, default=180)
-    ap.add_argument("--max-tokens", type=int, default=1600)
-    ap.add_argument("--reasoning-effort", default="low", help="Sidecar reasoning effort: low|medium|xhigh|none")
+    ap.add_argument("--max-tokens", type=int, default=3200)
+    ap.add_argument("--reasoning-effort", default="none", help="Sidecar reasoning effort: low|medium|xhigh|none")
     ap.add_argument("--min-confidence", type=float, default=0.80)
     ap.add_argument("--max-attempts", type=int, default=3)
     ap.add_argument("--parse-retries", type=int, default=2, help="Extra VLM repair calls when the JSON answer is malformed")

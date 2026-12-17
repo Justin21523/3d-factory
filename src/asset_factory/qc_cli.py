@@ -34,6 +34,7 @@ def run_qc(
     timeout: int = 300,
     asset_class: str = "master",
     rig_type: str = "humanoid",
+    allow_open_surface: bool = False,
 ) -> tuple[int, dict[str, Any] | None, str, str]:
     """Run headless Blender QC gate and return (exit_code, report_dict, stdout, stderr)."""
     if not os.path.isfile(blender_bin):
@@ -71,6 +72,8 @@ def run_qc(
         "--rig-type",
         rig_type,
     ]
+    if allow_open_surface:
+        cmd.append("--allow-open-surface")
     if config_path:
         cmd += ["--config", os.path.abspath(config_path)]
 
@@ -110,6 +113,11 @@ def main(argv: list[str] | None = None) -> int:
         default="humanoid",
         help="humanoid (default) or generic (non-humanoid arbitrary bone count/names, still enforces G7 <=4 influences)",
     )
+    ap.add_argument(
+        "--allow-open-surface",
+        action="store_true",
+        help="Allow clean open boundary edges (foliage/trees/coral) while still rejecting >2-face non-manifold edges.",
+    )
     ap.add_argument("--blender", default=DEFAULT_BLENDER, help=f"Blender executable (default: {DEFAULT_BLENDER})")
     ap.add_argument("--timeout", type=int, default=300, help="Subprocess timeout in seconds (default: 300)")
     args = ap.parse_args(argv)
@@ -123,6 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         timeout=args.timeout,
         asset_class=args.asset_class,
         rig_type=args.rig_type,
+        allow_open_surface=args.allow_open_surface,
     )
 
     if report is None:

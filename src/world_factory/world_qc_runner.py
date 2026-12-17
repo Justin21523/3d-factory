@@ -33,6 +33,44 @@ from src.world_factory.world_planner import DEFAULT_WORLDS_ROOT, plan_world_blue
 
 GODOT_BIN = os.environ.get("GODOT_BIN", "/mnt/c/ai_tools/godot/current/Godot_v4.7.2-stable_linux.x86_64")
 VLM_ENDPOINT = os.environ.get("WORLD_VLM_URL", "http://127.0.0.1:8082/v1/chat/completions")
+SYSTEM_CHROMIUM = os.environ.get("WORLD_CHROMIUM_BIN", "/snap/bin/chromium")
+IGPU_RENDER_NODE = os.environ.get("WORLD_IGPU_NODE", "/dev/dri/renderD129")
+# 起始、中段、高台／水邊、終點
+AUDIT_FRAME_FRACTIONS = (0.0, 0.35, 0.6, 1.0)
+WORLD_AUDIT_SCHEMA: dict[str, Any] = {
+    "type": "object",
+    "properties": {
+        "floating_buildings": {"type": "boolean"},
+        "camera_clipping_into_geometry": {"type": "boolean"},
+        "absurd_scale": {"type": "boolean"},
+        "overlapping_objects": {"type": "boolean"},
+        "crushed_black_regions": {"type": "boolean"},
+        "defects": {"type": "array", "items": {"type": "string", "maxLength": 200}, "maxItems": 6},
+    },
+    "required": ["floating_buildings", "camera_clipping_into_geometry", "absurd_scale",
+                 "overlapping_objects", "crushed_black_regions", "defects"],
+}
+WORLD_AUDIT_FLAGS = ("floating_buildings", "camera_clipping_into_geometry", "absurd_scale",
+                     "overlapping_objects", "crushed_black_regions")
+
+
+def _browser_launch_spec() -> tuple[str | None, list[str]]:
+    """Chromium 執行檔與旗標：用 ANGLE gl-egl 綁 AMD iGPU（vulkan 會挑到 RTX 5080）。"""
+    exe: str | None = None
+    try:
+        from playwright.sync_api import sync_playwright
+
+        with sync_playwright() as p:
+            if not os.path.isfile(p.chromium.executable_path):
+                exe = SYSTEM_CHROMIUM
+    except Exception:
+        exe = SYSTEM_CHROMIUM
+    if os.path.exists(IGPU_RENDER_NODE):
+        args = ["--use-gl=angle", "--use-angle=gl-egl", f"--render-node-override={IGPU_RENDER_NODE}",
+                "--ignore-gpu-blocklist", "--enable-gpu", "--enable-webgl"]
+    else:
+        args = ["--enable-webgl", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=swiftshader"]
+    return exe, args
 
 
 def _now_iso() -> str:
@@ -109,16 +147,16 @@ def _run_threejs_1080p_walkthrough(
         env = dict(os.environ)
         env["CUDA_VISIBLE_DEVICES"] = ""
         with sync_playwright() as p:
-            browser = p.chromium.launch(
-                headless=True,
-                args=[
-                    "--enable-webgl",
-                    "--ignore-gpu-blocklist",
-                    "--use-gl=angle",
-                    "--use-angle=swiftshader",
-                ],
-            )
+            exe, launch_args = _browser_launch_spec()
+            browser = p.chromium.launch(headless=True, executable_path=exe, args=["--no-sandbox", *launch_args])
             page = browser.new_page(viewport={"width": 1920, "height": 1080})
+            gl_renderer = page.evaluate(
+                "() => { const g = document.createElement('canvas').getContext('webgl2');"
+                " const e = g && g.getExtension('WEBGL_debug_renderer_info');"
+                " return e ? g.getParameter(e.UNMASKED_RENDERER_WEBGL) : 'unknown'; }"
+            )
+            if "NVIDIA" in str(gl_renderer):
+                raise RuntimeError(f"walkthrough would render on RTX 5080 ({gl_renderer}); refusing")
             page.on(
                 "request",
                 lambda req: external_reqs.append(req.url)
@@ -135,20 +173,38 @@ def _run_threejs_1080p_walkthrough(
             with tempfile.TemporaryDirectory(prefix="world_frames_") as tmp:
                 n_frames = max(6, frames_count) if record_video else 3
                 mid_idx = n_frames // 2
+                audit_idx = {int(round(f * (n_frames - 1))): k for k, f in enumerate(AUDIT_FRAME_FRACTIONS)}
+                audit_jpgs: list[str] = []
+                game_states: list[dict[str, Any]] = []
                 for i in range(n_frames):
                     t_norm = i / max(1, n_frames - 1)
                     page.evaluate(f"() => window.__WORLD_QA__.renderFrame({t_norm:.6f})")
+                    if i in (0, int(n_frames * 0.35), int(n_frames * 0.60), n_frames - 1):
+                        gs = page.evaluate("() => window.__WORLD_QA__.getGameState ? window.__WORLD_QA__.getGameState() : null")
+                        if isinstance(gs, dict):
+                            game_states.append(gs)
                     frame_png = os.path.join(tmp, f"frame_{i:04d}.png")
                     page.screenshot(path=frame_png)
                     if i == mid_idx:
                         Image.open(frame_png).convert("RGB").save(keyframe_jpg, quality=92)
+                    if i in audit_idx:
+                        aj = os.path.join(witness_dir, f"audit_frame_{audit_idx[i]}.jpg")
+                        Image.open(frame_png).convert("RGB").save(aj, quality=90)
+                        audit_jpgs.append(aj)
+                stats = page.evaluate("() => window.__WORLD_QA__.getStats()")
 
                 if record_video and shutil.which("ffmpeg"):
+                    if n_frames >= 170:
+                        fps_str = "12"
+                    elif n_frames >= 140:
+                        fps_str = "10"
+                    else:
+                        fps_str = "30"
                     cmd = [
                         "ffmpeg",
                         "-y",
                         "-framerate",
-                        "30",
+                        fps_str,
                         "-i",
                         os.path.join(tmp, "frame_%04d.png"),
                         "-c:v",
@@ -159,7 +215,7 @@ def _run_threejs_1080p_walkthrough(
                         "+faststart",
                         mp4_path,
                     ]
-                    subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=120)
+                    subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=180)
 
             browser.close()
     finally:
@@ -174,43 +230,68 @@ def _run_threejs_1080p_walkthrough(
         "console_errors": console_errors,
         "page_errors": page_errors,
         "stats": stats,
+        "game_states": game_states,
         "pixel_std": px_std,
         "keyframe_jpg": keyframe_jpg,
+        "audit_frames": audit_jpgs,
+        "gl_renderer": gl_renderer,
         "walkthrough_mp4": mp4_path if os.path.isfile(mp4_path) else None,
         "frames_rendered": frames_count if record_video else 3,
     }
 
 
-def _vlm_audit_walkthrough(keyframe_jpg: str) -> dict[str, Any]:
-    try:
-        with open(keyframe_jpg, "rb") as f:
-            b64 = base64.b64encode(f.read()).decode("ascii")
-        payload = json.dumps(
-            {
-                "model": "llm-local/iq3s",
-                "messages": [
-                    {
-                        "role": "user",
-                        "content": [
-                            {"type": "text", "text": "Inspect this 3D open-world game screenshot. Reply in 1-2 sentences in Traditional Chinese on terrain continuity, buildings grounding, fog lighting, and visible artifacts."},
-                            {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
-                        ],
-                    }
-                ],
-                "max_tokens": 120,
-                "temperature": 0.1,
-            }
-        ).encode("utf-8")
-        req = urllib.request.Request(
-            VLM_ENDPOINT, data=payload, headers={"Content-Type": "application/json"}, method="POST"
-        )
-        with urllib.request.urlopen(req, timeout=12.0) as resp:
-            data = json.loads(resp.read().decode("utf-8"))
-        msg = data["choices"][0]["message"]
-        txt = (msg.get("content") or msg.get("reasoning_content") or "").strip()
-        return {"ok": bool(txt), "summary": txt}
-    except Exception as e:
-        return {"ok": False, "error": str(e)}
+def _vlm_audit_frame(jpg: str, timeout_s: float = 120.0) -> dict[str, Any]:
+    with open(jpg, "rb") as f:
+        b64 = base64.b64encode(f.read()).decode("ascii")
+    payload = {
+        "model": "llm-local/iq3s",
+        "temperature": 0.0,
+        "max_tokens": 2048,
+        "reasoning_effort": "none",
+        "chat_template_kwargs": {"enable_thinking": False},
+        "response_format": {"type": "json_schema", "json_schema": {"name": "world_audit", "strict": True, "schema": WORLD_AUDIT_SCHEMA}},
+        "messages": [
+            {"role": "system", "content": "You are a strict 3D game-world QA auditor. Output only the JSON object."},
+            {"role": "user", "content": [
+                {"type": "text", "text": (
+                    "This is a frame of a third-person stylized 3D RPG walkthrough. Reference sizes: the player character is about 1.5 m tall, "
+                    "houses 7-14 m, landmark tower up to 14 m, trees/cacti 4-12 m, boulders 1.5-3.5 m wide, lamps 2.5-4 m. "
+                    "Intended features, NOT defects: an enterable building close to the player becomes semi-transparent (roof fade); "
+                    "the stylized quest portal ring hovers by design; clouds are stylized. "
+                    "Set a flag true ONLY if the defect is clearly visible: floating_buildings (a building or large prop visibly hovering "
+                    "above the ground with a gap), camera_clipping_into_geometry (the view is inside a wall/mesh/tree), absurd_scale "
+                    "(an object at least ~2x outside the reference sizes above), overlapping_objects (solid objects interpenetrating), "
+                    "crushed_black_regions (large pure-black areas hiding content). List concrete defects.")},
+                {"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{b64}"}},
+            ]},
+        ],
+    }
+    req = urllib.request.Request(VLM_ENDPOINT, data=json.dumps(payload).encode("utf-8"),
+                                 headers={"Content-Type": "application/json"}, method="POST")
+    with urllib.request.urlopen(req, timeout=timeout_s) as resp:
+        data = json.loads(resp.read().decode("utf-8"))
+    txt = (data["choices"][0]["message"].get("content") or "").strip()
+    start, end = txt.find("{"), txt.rfind("}")
+    verdict = json.loads(txt[start:end + 1])
+    if not all(isinstance(verdict.get(k), bool) for k in WORLD_AUDIT_FLAGS):
+        raise ValueError(f"VLM_OUTPUT_INVALID: {txt[:200]}")
+    return verdict
+
+
+def _vlm_audit_walkthrough(frames: list[str]) -> dict[str, Any]:
+    """4 幀嚴格審計：任一幀有任一缺陷旗標即不通過；輸出不合法即記為 invalid。"""
+    per_frame: list[dict[str, Any]] = []
+    invalid = 0
+    for jpg in frames:
+        try:
+            v = _vlm_audit_frame(jpg)
+            per_frame.append({"frame": os.path.basename(jpg), **v,
+                              "clean": not any(v[k] for k in WORLD_AUDIT_FLAGS)})
+        except Exception as e:  # noqa: BLE001
+            invalid += 1
+            per_frame.append({"frame": os.path.basename(jpg), "clean": False, "error": str(e)[:300]})
+    ok = bool(frames) and invalid == 0 and all(f["clean"] for f in per_frame)
+    return {"ok": ok, "frames": per_frame, "vlm_output_invalid": invalid}
 
 
 def _build_world_witness_html(world_dir: str, cert: dict[str, Any]) -> str:
@@ -312,7 +393,7 @@ def run_world_qc_and_walkthrough(
     w5_ok = (w5_godot["ok"] and w5_three["ok"])
 
     # W6: 1080p walkthrough pixel_std > 12.0 + optional VLM review
-    vlm_res = _vlm_audit_walkthrough(w5_three["keyframe_jpg"]) if use_vlm else {"ok": False, "skipped": True}
+    vlm_res = _vlm_audit_walkthrough(w5_three.get("audit_frames") or [w5_three["keyframe_jpg"]]) if use_vlm else {"ok": False, "skipped": True}
     w6_ok = (w5_three["pixel_std"] > 12.0) and (not record_video or bool(w5_three.get("walkthrough_mp4")))
 
     gates = [
@@ -323,6 +404,70 @@ def run_world_qc_and_walkthrough(
         {"id": "W5", "name": "Godot 4.7 Headless & Three.js 0.187 Offline Load", "passed": w5_ok, "detail": f"godot={w5_godot['ok']}, three={w5_three['ok']}, ext_reqs={len(w5_three['external_requests'])}"},
         {"id": "W6", "name": "1080p Walkthrough Video (std>12) & Certificate", "passed": w6_ok, "detail": f"pixel_std={w5_three['pixel_std']}, mp4={bool(w5_three.get('walkthrough_mp4'))}"},
     ]
+    wman_path = os.path.join(world_dir, "world_manifest.json")
+    if scene.get("rpg_mode") or os.path.isfile(wman_path):
+        wman = {}
+        if os.path.isfile(wman_path):
+            with open(wman_path, "r", encoding="utf-8") as f:
+                wman = json.load(f)
+        w7_ok = (
+            int(wman.get("cube_placeholder_count", 1)) == 0
+            and bool(wman.get("all_from_published"))
+            and bool(wman.get("all_textured"))
+            and int(wman.get("asset_count", 0)) >= 15
+        )
+        gates.append({
+            "id": "W7",
+            "name": "Zero-Fake-Cube Art Gate (100% Published Textured GLB)",
+            "passed": w7_ok,
+            "detail": f"cubes={wman.get('cube_placeholder_count')}, assets={wman.get('asset_count')}, textured={wman.get('all_textured')}",
+        })
+        gs_list = w5_three.get("game_states") or []
+        any_roof = any(g.get("roofFaded") for g in gs_list)
+        any_barrel = any(g.get("barrelShattered") and g.get("hasKey") for g in gs_list)
+        any_portal = any(g.get("chestOpened") and g.get("portalActive") for g in gs_list)
+        t_stats = w5_three.get("stats") or {}
+        buildings_cnt = int(t_stats.get("buildings", 0))
+        max_bld_h = float(t_stats.get("maxBuildingHeightM", 0.0))
+        tree_cnt = int(t_stats.get("treeInstances", 0))
+        cam_inside = int(t_stats.get("cameraInsideMeshFrames", 0))
+        explored_span = float(t_stats.get("exploredBboxSpanM", 0.0))
+        density_ok = (buildings_cnt >= 12 and max_bld_h >= 12.0 and tree_cnt >= 200)
+        cam_ok = (cam_inside == 0) and (explored_span >= 65.0 if "exploredBboxSpanM" in t_stats else True)
+        w8_ok = (
+            w5_three["pixel_std"] > 20.0
+            and (not record_video or bool(w5_three.get("walkthrough_mp4")))
+            and any_roof
+            and any_barrel
+            and any_portal
+            and density_ok
+            and cam_ok
+            and (bool(vlm_res.get("ok")) or not use_vlm)
+        )
+        gates.append({
+            "id": "W8",
+            "name": "3rd-Person Ground RPG Playthrough (1080p std>20 + Density + SpringArm + Quest + VLM)",
+            "passed": w8_ok,
+            "detail": f"std={w5_three['pixel_std']}, buildings={buildings_cnt}, max_h={max_bld_h}m, trees={tree_cnt}, cam_inside={cam_inside}, span={explored_span}m, roofFade={any_roof}, barrelShatter={any_barrel}, portal={any_portal}, vlm={vlm_res.get('ok')}",
+        })
+        max_float_m = float(t_stats.get("maxBuildingFloatM", 0.0))
+        legacy_tokens = ("Embervale", "Sir Whiskers", "Archmage Elio", "Ancient Moss Chest")
+        leaks: list[str] = []
+        if "embervale" not in str(bp["world_id"]).lower():
+            for fname in (os.path.join(world_dir, "threejs_app", "cozy_rpg_app.js"), os.path.join(world_dir, "assembled_scene.json")):
+                if os.path.isfile(fname):
+                    with open(fname, "r", encoding="utf-8") as lf:
+                        txt = lf.read()
+                    for tok in legacy_tokens:
+                        if tok in txt:
+                            leaks.append(f"{os.path.basename(fname)}:{tok}")
+        w9_ok = (max_float_m <= 0.02) and (len(leaks) == 0)
+        gates.append({
+            "id": "W9",
+            "name": "Zero-Floating (<=0.02m) & Anti-Reskin Theme Purity",
+            "passed": w9_ok,
+            "detail": f"max_building_float_m={max_float_m:.4f}, legacy_leaks={leaks}",
+        })
     all_passed = all(g["passed"] for g in gates)
     cert: dict[str, Any] = {
         "schema_version": "1.0.0",
@@ -336,6 +481,8 @@ def run_world_qc_and_walkthrough(
             "walkthrough_mp4": w5_three.get("walkthrough_mp4"),
             "keyframe_jpg": w5_three.get("keyframe_jpg"),
             "vlm_audit": vlm_res,
+            "audit_frames": w5_three.get("audit_frames"),
+            "gl_renderer": w5_three.get("gl_renderer"),
         },
     }
     cert["sha256"] = hashlib.sha256(
@@ -363,9 +510,11 @@ def build_full_world(
     record_video: bool = True,
     use_vlm: bool = True,
     frames_count: int = 90,
+    rpg_mode: bool = False,
     worlds_root: str = DEFAULT_WORLDS_ROOT,
 ) -> dict[str, Any]:
-    """End-to-end M-D world factory: Plan -> Blender GN Chunks -> RAG & NPCs -> NavMesh & 3 Engines -> W1-W6."""
+    """End-to-end M-D world factory: Plan -> Blender GN Chunks -> RAG & NPCs -> NavMesh & 3 Engines -> W1-W8."""
+    is_rpg = bool(rpg_mode or (world_id and "cozy_rpg" in world_id))
     bp = plan_world_blueprint(
         prompt,
         world_id=world_id,
@@ -376,6 +525,12 @@ def build_full_world(
         use_llm=use_llm,
         worlds_root=worlds_root,
     )
+    if is_rpg:
+        bp["rpg_mode"] = True
+        with open(bp["blueprint_path"], "w", encoding="utf-8") as f:
+            json.dump(bp, f, indent=2, ensure_ascii=False)
+        if record_video and frames_count == 90:
+            frames_count = 180
     world_dir = os.path.dirname(bp["blueprint_path"])
     terrain = build_terrain_and_chunks(bp["blueprint_path"])
     scene = assemble_world_with_rag(bp["blueprint_path"])
@@ -402,4 +557,49 @@ def build_full_world(
         "walkthrough_mp4": cert["w6"].get("walkthrough_mp4"),
         "passed": cert["passed"],
         "gates": cert["gates"],
+    }
+
+
+def verify_cross_world_divergence(world_dirs: list[str], min_mean_dist_m: float = 4.0) -> dict[str, Any]:
+    """Verify pairwise layout divergence across compiled worlds (mean nearest-neighbor building distance > 4.0m)."""
+    import math
+
+    worlds_info: list[dict[str, Any]] = []
+    for wd in world_dirs:
+        sp = os.path.join(wd, "assembled_scene.json")
+        if not os.path.isfile(sp):
+            continue
+        with open(sp, "r", encoding="utf-8") as f:
+            sc = json.load(f)
+        pts = [(float(b["center_xy"][0]), float(b["center_xy"][1])) for b in sc.get("buildings", [])]
+        worlds_info.append({
+            "world_id": sc.get("world_id", os.path.basename(wd)),
+            "layout_archetype": sc.get("layout_archetype", "unknown"),
+            "pts": pts,
+        })
+
+    pairs: list[dict[str, Any]] = []
+    all_ok = len(worlds_info) >= 2
+    for i in range(len(worlds_info)):
+        for j in range(i + 1, len(worlds_info)):
+            a, b = worlds_info[i], worlds_info[j]
+            dists = [
+                min(math.hypot(ax - bx, ay - by) for bx, by in b["pts"])
+                for ax, ay in a["pts"]
+            ] if (a["pts"] and b["pts"]) else [0.0]
+            mean_d = sum(dists) / len(dists)
+            pair_ok = mean_d > min_mean_dist_m
+            if not pair_ok:
+                all_ok = False
+            pairs.append({
+                "pair": f"{a['world_id']} vs {b['world_id']}",
+                "archetypes": [a["layout_archetype"], b["layout_archetype"]],
+                "mean_nn_dist_m": round(mean_d, 2),
+                "ok": pair_ok,
+            })
+    return {
+        "ok": all_ok,
+        "world_count": len(worlds_info),
+        "min_mean_dist_m": min_mean_dist_m,
+        "pairs": pairs,
     }

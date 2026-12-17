@@ -120,6 +120,40 @@ class TestWorldFactoryMD(unittest.TestCase):
         mp4 = cert["w6"]["walkthrough_mp4"]
         self.assertTrue(mp4 and os.path.isfile(mp4) and os.path.getsize(mp4) > 20000)
 
+    def test_embervale_cozy_rpg_01_w1_to_w8_and_telemetry_contracts(self) -> None:
+        from src.asset_factory.dag_orchestrator import _is_chibi_or_animal_hero
+        from src.asset_factory.generators.dispatcher import _build_safe_concept_prompt, generate_and_verify_concept_2d
+
+        # 1. Core pipeline contracts
+        self.assertTrue(_is_chibi_or_animal_hero("merchant_bunny_cartoon", "chibi bunny merchant"))
+        self.assertFalse(_is_chibi_or_animal_hero("knight_npc", "realistic armored human knight"))
+        safe_prop = _build_safe_concept_prompt("cozy wooden barrel", "prop")
+        self.assertNotIn("A-pose", safe_prop)
+        c_dry = generate_and_verify_concept_2d("dry_prop", "wooden barrel", category="prop", dry_run=True)
+        self.assertTrue(c_dry["ok"] and c_dry["dry_run"])
+
+        # 2. cozy_mailbox_cartoon pipeline_telemetry.json contract
+        mailbox_tel = os.path.join(REPO_ROOT, "artifacts", "published", "prop", "cozy_mailbox_cartoon", "pipeline_telemetry.json")
+        if os.path.isfile(mailbox_tel):
+            with open(mailbox_tel, "r", encoding="utf-8") as f:
+                tel = json.load(f)
+            self.assertEqual(tel["oom_count"], 0)
+            self.assertIn("concept_2d", tel["stage_timings_s"])
+
+        # 3. embervale_cozy_rpg_01 W1-W8 certificate
+        wdir = os.path.join(REPO_ROOT, "artifacts", "worlds", "embervale_cozy_rpg_01")
+        cert_path = os.path.join(wdir, "world_gate_certificate.json")
+        if not os.path.isfile(cert_path):
+            self.skipTest("embervale_cozy_rpg_01 not built in this environment")
+        with open(cert_path, "r", encoding="utf-8") as f:
+            cert = json.load(f)
+        self.assertTrue(cert["passed"], cert)
+        self.assertEqual(len(cert["gates"]), 8)
+        for g in cert["gates"]:
+            self.assertTrue(g["passed"], g)
+        mp4 = cert["w6"]["walkthrough_mp4"]
+        self.assertTrue(mp4 and os.path.isfile(mp4) and os.path.getsize(mp4) > 20000)
+
 
 if __name__ == "__main__":
     unittest.main()

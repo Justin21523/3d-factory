@@ -16,6 +16,23 @@ REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__fi
 DEFAULT_PUBLISHED_ROOT = os.path.join(REPO_ROOT, "artifacts", "published")
 
 
+def _has_base_color_texture(glb_path: str) -> bool:
+    import struct
+
+    if not os.path.isfile(glb_path):
+        return False
+    with open(glb_path, "rb") as f:
+        raw = f.read()
+    if len(raw) < 20 or raw[:4] != b"glTF":
+        return False
+    jlen = struct.unpack_from("<I", raw, 12)[0]
+    gltf = json.loads(raw[20 : 20 + jlen].decode("utf-8"))
+    mats = gltf.get("materials") or []
+    imgs = gltf.get("images") or []
+    has_bc = any(isinstance((m.get("pbrMetallicRoughness") or {}).get("baseColorTexture"), dict) for m in mats)
+    return bool(has_bc and len(imgs) > 0)
+
+
 def _find_published_asset(asset_id: str, published_root: str = DEFAULT_PUBLISHED_ROOT) -> dict[str, Any] | None:
     for cat in ("hero", "prop", "modular"):
         pdir = os.path.join(published_root, cat, asset_id)
@@ -147,6 +164,447 @@ def _blender_build_modular_kit_worker(args: list[str]) -> None:
     _export_objs(tree_parts, os.path.join(out_dir, "pine_tree_master.glb"))
 
 
+def _assemble_cozy_rpg_world(
+    bp: dict[str, Any],
+    world_dir: str,
+    assets_dir: str,
+    published_root: str,
+    rag_store_dir: str,
+) -> dict[str, Any]:
+    """Assemble 100% real textured published GLBs into 4 Cozy RPG exploration zones (0 fake cubes)."""
+    reg = bp["metric_registry"]
+    s_min = float(reg["scale_tolerance"]["uniform_min"])
+    s_max = float(reg["scale_tolerance"]["uniform_max"])
+    plaza_z = float(bp["central_plaza"]["z_m"])
+
+    def _copy_track(src_path: str, prefix: str) -> dict[str, str]:
+        m_dst = os.path.join(assets_dir, f"{prefix}_master.glb")
+        w_dst = os.path.join(assets_dir, f"{prefix}_web.glb")
+        if os.path.abspath(src_path) != os.path.abspath(m_dst):
+            shutil.copy2(src_path, m_dst)
+        shutil.copy2(m_dst, w_dst)
+        return {"master_glb": m_dst, "web_glb": w_dst}
+
+    manifest_entries: list[dict[str, Any]] = []
+    asset_tracks: dict[str, dict[str, str]] = {}
+
+    def _require_pub(aid: str, prefix: str | None = None, subpath: str = "asset_master.glb") -> dict[str, Any]:
+        found = _find_published_asset(aid, published_root)
+        if not found:
+            raise FileNotFoundError(f"Required published asset '{aid}' not found under {published_root}")
+        src_p = os.path.join(os.path.dirname(found["master_glb_path"]), subpath)
+        if not os.path.isfile(src_p):
+            src_p = found["master_glb_path"]
+        key = prefix or aid
+        tracks = _copy_track(src_p, key)
+        asset_tracks[key] = tracks
+        has_tex = _has_base_color_texture(src_p)
+        manifest_entries.append(
+            {
+                "slot": key,
+                "asset_id": aid,
+                "category": found["category"],
+                "source": "published",
+                "published_path": src_p,
+                "web_glb": tracks["web_glb"],
+                "has_base_color_texture": has_tex,
+                "is_derivative": (subpath != "asset_master.glb" and "fractured" in subpath),
+                "is_cube_placeholder": False,
+            }
+        )
+        return {**found, **tracks}
+
+    # Resolve all real published assets across the 4 RPG zones
+    fountain = _require_pub("village_fountain")
+    stall = _require_pub("market_stall_cartoon")
+    lamp = _require_pub("cartoon_street_lamp")
+    cottage = _require_pub("cozy_guild_cottage")
+    tower = _require_pub("cartoon_wizard_tower")
+    pine = _require_pub("cartoon_pine_tree")
+    oak = _require_pub("cartoon_oak_tree")
+    fence = _require_pub("wooden_fence_cartoon")
+    boulder = _require_pub("mossy_boulder_cartoon")
+    barrel = _require_pub("wooden_barrel_cartoon")
+    barrel_frac = _require_pub("wooden_barrel_cartoon", prefix="wooden_barrel_fractured", subpath="destructible/fractured.glb")
+    table = _require_pub("tavern_table_cartoon")
+    shelf = _require_pub("alchemy_shelf_cartoon")
+    arch = _require_pub("stone_wall_arch")
+    chest = _require_pub("iron_chest_smoke")
+    chest_moss = _require_pub("iron_chest_smoke", prefix="iron_chest_moss", subpath="variant_moss.glb")
+    sword = _require_pub("tool_wooden_sword")
+    lantern = _require_pub("tool_glow_lantern")
+    wand = _require_pub("tool_magic_wand")
+    # Optional cozy_mailbox_cartoon if published in Part 1 benchmark
+    mailbox = _require_pub("cozy_mailbox_cartoon") if _find_published_asset("cozy_mailbox_cartoon", published_root) else None
+
+    # Heroes / Player Avatars & NPCs
+    chibifox = _require_pub("chibifox_v23", prefix="npc_chibifox_v23")
+    catknight = _require_pub("catknight_cartoon", prefix="npc_catknight_cartoon")
+    bunny = _require_pub("merchant_bunny_cartoon", prefix="npc_merchant_bunny_cartoon")
+    wizard = _require_pub("wizard_v23", prefix="npc_wizard_v23")
+    hero_m12d = _require_pub("hero_m12d_upgraded", prefix="npc_hero_m12d_upgraded")
+
+    # 4 Zones High-Density Embervale Town Layout (core town r<=34m, outer forest+mountains 36m-110m)
+    # Note: assembler (x, y) maps to Three.js (x, -y). So Three.js North (z=-28) => y=+28.
+    def _pt(tx: float, tz: float) -> tuple[float, float]:
+        return (tx, -tz)
+
+    cottage_specs = [
+        # North Avenue (4 cottages facing road tx=0)
+        ("cottage_n_w1", "North Ave West Cottage 1", -10.5, -14.5, math.pi * 0.5, 7.4, "#fff6eb", False),
+        ("cottage_n_e1", "North Ave East Cottage 1", 10.5, -14.5, -math.pi * 0.5, 7.6, "#f7e6da", False),
+        ("cottage_n_w2", "North Ave West Cottage 2", -10.5, -23.5, math.pi * 0.5, 7.8, "#f0ead8", False),
+        ("cottage_guild_hall", "Embervale Guild Hall (Enterable)", 10.5, -23.5, -math.pi * 0.5, 8.2, "#fbe5d6", True),
+        # West Avenue (3 cottages facing road tz=0)
+        ("cottage_w_n1", "West Ave North Cottage", -15.5, -9.8, 0.0, 7.3, "#e9efe4", False),
+        ("cottage_w_s1", "West Ave South Cottage", -15.5, 9.8, math.pi, 7.5, "#f9ede0", False),
+        ("cottage_w_n2", "West Gate Cottage", -24.5, -9.8, 0.0, 7.9, "#f3dfd3", False),
+        # East Avenue (3 cottages facing road tz=0)
+        ("cottage_e_n1", "East Ave North Cottage", 15.5, -9.8, 0.0, 7.4, "#eef2e6", False),
+        ("cottage_e_s1", "East Ave South Cottage", 15.5, 9.8, math.pi, 7.7, "#faecdc", False),
+        ("cottage_e_s2", "East Gate Cottage", 24.5, 9.8, math.pi, 8.0, "#f2e1d5", False),
+    ]
+
+    buildings_assembled: list[dict[str, Any]] = []
+    for cid, crole, tx, tz, yaw, h_m, tint, enterable in cottage_specs:
+        ax, ay = _pt(tx, tz)
+        b_entry: dict[str, Any] = {
+            "lot_id": cid,
+            "role": crole,
+            "query": "cozy_guild_cottage",
+            "center_xy": [ax, ay],
+            "yaw_rad": round(yaw, 4),
+            "footprint_m": [8.5, 8.5],
+            "z_pad_m": plaza_z,
+            "scale": 1.0,
+            "target_height_m": h_m,
+            "tint_hex": tint,
+            "enterable": enterable,
+            "interior_radius_m": 8.5 if enterable else 0.0,
+            "interior_props": (
+                [
+                    {"asset_key": "tavern_table_cartoon", "x": ax - 0.8, "y": ay + 0.5, "z": plaza_z, "yaw_rad": 0.2, "scale": 1.0, "target_height_m": 1.0, **table},
+                    {"asset_key": "alchemy_shelf_cartoon", "x": ax + 1.2, "y": ay + 1.5, "z": plaza_z, "yaw_rad": -math.pi * 0.5, "scale": 1.0, "target_height_m": 2.4, **shelf},
+                    {"asset_key": "iron_chest_smoke", "x": ax - 1.2, "y": ay - 1.2, "z": plaza_z, "yaw_rad": 0.6, "scale": 1.0, "target_height_m": 0.8, **chest},
+                ]
+                if enterable
+                else []
+            ),
+            **cottage,
+        }
+        buildings_assembled.append(b_entry)
+
+    # North Avenue Landmark: 13.5m Wizard Tower at (tx=0, tz=-28) => (ax=0, ay=28)
+    tw_x, tw_y = _pt(0.0, -28.0)
+    buildings_assembled.append(
+        {
+            "lot_id": "wizard_tower",
+            "role": "Archmage Wizard Tower (Landmark)",
+            "query": "cartoon_wizard_tower",
+            "center_xy": [tw_x, tw_y],
+            "yaw_rad": 0.0,
+            "footprint_m": [10.0, 10.0],
+            "z_pad_m": plaza_z,
+            "scale": 1.0,
+            "target_height_m": 13.5,
+            "tint_hex": "#ffffff",
+            "enterable": True,
+            "interior_radius_m": 11.5,
+            "interior_props": [],
+            **tower,
+        }
+    )
+
+    # 4 Market Stalls tightly framing the Central Fountain Plaza (facing center (0,0))
+    stall_coords = [
+        ("market_stall_nw", "Market Stall NW", -7.2, -6.2),
+        ("market_stall_ne", "Market Stall NE", 7.2, -6.2),
+        ("market_stall_sw", "Market Stall SW", -7.2, 6.2),
+        ("market_stall_se", "Market Stall SE", 7.2, 6.2),
+    ]
+    for sid, srole, tx, tz in stall_coords:
+        ax, ay = _pt(tx, tz)
+        syaw = round(math.atan2(-tx, -tz), 4)
+        buildings_assembled.append(
+            {
+                "lot_id": sid,
+                "role": srole,
+                "query": "market_stall_cartoon",
+                "center_xy": [ax, ay],
+                "yaw_rad": syaw,
+                "footprint_m": [4.5, 4.0],
+                "z_pad_m": plaza_z,
+                "scale": 1.0,
+                "target_height_m": 3.4,
+                "tint_hex": "#ffffff",
+                "enterable": False,
+                **stall,
+            }
+        )
+
+    # Central Fountain + Wizard Tower Open-Air Alchemy Courtyard + Cottage Front Mailboxes & Tables
+    plaza_props: list[dict[str, Any]] = [
+        {"prop_id": "plaza_fountain", "asset_key": "village_fountain", "x": 0.0, "y": 0.0, "z": plaza_z, "yaw_rad": 0.0, "scale": 1.0, "target_height_m": 3.6, **fountain},
+        # Wizard Tower open-air alchemy courtyard (tx in [-4, 4], tz in [-23, -19] => ay in [19, 23])
+        {"prop_id": "tower_alchemy_shelf", "asset_key": "alchemy_shelf_cartoon", "x": -3.0, "y": 22.0, "z": plaza_z, "yaw_rad": 0.4, "scale": 1.0, "target_height_m": 2.4, **shelf},
+        {"prop_id": "tower_alchemy_table", "asset_key": "tavern_table_cartoon", "x": 2.8, "y": 21.5, "z": plaza_z, "yaw_rad": -0.3, "scale": 1.0, "target_height_m": 1.0, **table},
+        {"prop_id": "tower_alchemy_chest", "asset_key": "iron_chest_smoke", "x": -2.6, "y": 19.6, "z": plaza_z, "yaw_rad": 0.8, "scale": 1.0, "target_height_m": 0.8, **chest},
+        # Plaza benches/tables beside stalls
+        {"prop_id": "plaza_table_w", "asset_key": "tavern_table_cartoon", "x": -5.5, "y": 0.0, "z": plaza_z, "yaw_rad": 0.0, "scale": 1.0, "target_height_m": 1.0, **table},
+        {"prop_id": "plaza_table_e", "asset_key": "tavern_table_cartoon", "x": 5.5, "y": 0.0, "z": plaza_z, "yaw_rad": 0.0, "scale": 1.0, "target_height_m": 1.0, **table},
+    ]
+    if mailbox:
+        for idx, (mx, mz, myaw) in enumerate([(-6.8, -14.5, 1.57), (6.8, -14.5, -1.57), (-15.5, -6.2, 0.0), (15.5, 6.2, 3.14)]):
+            ax, ay = _pt(mx, mz)
+            plaza_props.append({"prop_id": f"cottage_mailbox_{idx}", "asset_key": "cozy_mailbox_cartoon", "x": ax, "y": ay, "z": plaza_z, "yaw_rad": myaw, "scale": 1.0, "target_height_m": 1.35, **mailbox})
+
+    # Street lamps (6 around Central Plaza + avenues)
+    lamp_coords_three = [
+        (-8.8, -4.2), (8.8, -4.2), (-8.8, 4.2), (8.8, 4.2), (-4.2, -9.2), (4.2, 9.2),
+        (-4.8, -17.5), (4.8, -17.5), (-18.5, -4.2), (18.5, 4.2),
+    ]
+    street_lamps = [
+        {
+            "lamp_id": f"plaza_lamp_{i}",
+            "x": lx,
+            "y": -lz,
+            "z": plaza_z,
+            "yaw_rad": round(math.atan2(-lx, -lz), 4),
+            "scale": 1.0,
+            "target_height_m": 4.2,
+            **lamp,
+        }
+        for i, (lx, lz) in enumerate(lamp_coords_three)
+    ]
+
+    # Zone C: West Gate Whispering Woods (Three.js x in [-38, -22], z in [-8, 12] => y in [-12, 8])
+    barrels = [
+        # Group 1 (contains Relic Key)
+        {"barrel_id": "woods_barrel_0", "x": -30.5, "y": -3.5, "z": plaza_z, "yaw_rad": 0.2, "scale": 1.0, "target_height_m": 0.95, "has_key": True, **barrel, "fractured_web_glb": barrel_frac["web_glb"]},
+        {"barrel_id": "woods_barrel_1", "x": -31.8, "y": -4.6, "z": plaza_z, "yaw_rad": 1.1, "scale": 1.0, "target_height_m": 0.92, "has_key": False, **barrel, "fractured_web_glb": barrel_frac["web_glb"]},
+        # Group 2
+        {"barrel_id": "woods_barrel_2", "x": -34.2, "y": 2.4, "z": plaza_z, "yaw_rad": -0.7, "scale": 1.0, "target_height_m": 0.98, "has_key": False, **barrel, "fractured_web_glb": barrel_frac["web_glb"]},
+        {"barrel_id": "woods_barrel_3", "x": -35.4, "y": 3.5, "z": plaza_z, "yaw_rad": 0.5, "scale": 1.0, "target_height_m": 0.95, "has_key": False, **barrel, "fractured_web_glb": barrel_frac["web_glb"]},
+        # Market stall decorative barrels
+        {"barrel_id": "plaza_barrel_0", "x": -8.8, "y": 5.5, "z": plaza_z, "yaw_rad": 0.3, "scale": 1.0, "target_height_m": 0.95, "has_key": False, **barrel, "fractured_web_glb": barrel_frac["web_glb"]},
+        {"barrel_id": "plaza_barrel_1", "x": 8.8, "y": -5.5, "z": plaza_z, "yaw_rad": 1.4, "scale": 1.0, "target_height_m": 0.95, "has_key": False, **barrel, "fractured_web_glb": barrel_frac["web_glb"]},
+    ]
+    fence_coords_three = [
+        (-26.5, -5.2, 1.57), (-26.5, 5.2, 1.57),
+        (-6.2, -13.5, 0.0), (6.2, -13.5, 0.0),
+        (-13.5, -6.2, 1.57), (13.5, 6.2, 1.57),
+    ]
+    fences = [
+        {"fence_id": f"fence_{i}", "x": fx, "y": -fz, "z": plaza_z, "yaw_rad": fyaw, "scale": 1.0, "target_height_m": 1.35, **fence}
+        for i, (fx, fz, fyaw) in enumerate(fence_coords_three)
+    ]
+    boulder_coords_three = [
+        (-28.5, -6.5, 2.2), (-36.0, 6.5, 2.6), (-33.5, -7.5, 1.9), (36.5, -7.5, 2.4), (35.5, 8.2, 2.0),
+    ]
+    boulders = [
+        {"boulder_id": f"boulder_{i}", "x": bx, "y": -bz, "z": plaza_z, "yaw_rad": round(i * 1.1, 3), "scale": 1.0, "target_height_m": bh, **boulder}
+        for i, (bx, bz, bh) in enumerate(boulder_coords_three)
+    ]
+
+    # Zone D: East Gate Ancient Ruins Altar (Three.js x in [24, 38], z in [-8, 10])
+    # 5 stone_wall_arch (5.2m) in a semicircle around (tx=32, tz=0)
+    ruins_center_x, ruins_center_z = 31.5, 0.0
+    ruins_arches = []
+    for i, ang in enumerate([-1.15, -0.58, 0.0, 0.58, 1.15]):
+        ax_t = ruins_center_x + math.cos(ang) * 6.0
+        az_t = ruins_center_z + math.sin(ang) * 6.0
+        ruins_arches.append(
+            {
+                "arch_id": f"ruins_arch_{i}",
+                "x": round(ax_t, 3),
+                "y": round(-az_t, 3),
+                "z": plaza_z,
+                "yaw_rad": round(math.atan2(ruins_center_x - ax_t, ruins_center_z - az_t), 4),
+                "scale": 1.0,
+                "target_height_m": 5.2,
+                **arch,
+            }
+        )
+    ruins_chest = {
+        "chest_id": "ruins_moss_chest",
+        "x": 30.8,
+        "y": 0.0,
+        "z": plaza_z,
+        "yaw_rad": -1.57,
+        "scale": 1.0,
+        "target_height_m": 0.80,
+        **chest_moss,
+    }
+    ruins_portal = {"x": 34.2, "y": 0.0, "z": plaza_z}
+
+    # 270+ Ring Forest + Street Corner Trees (8.5m - 13.0m) without blocking roads or clipping buildings
+    rpg_trees: list[dict[str, Any]] = []
+    rng = __import__("random").Random(42)
+    # Street corner & town park trees (r in [13, 33], off-road and clear of buildings)
+    town_tree_spots = [
+        (-13.5, -19.5), (13.5, -19.5), (-19.5, -14.5), (19.5, -14.5),
+        (-19.5, 14.5), (19.5, 14.5), (-11.5, 14.5), (11.5, 14.5),
+        (-28.5, 14.5), (28.5, -14.5), (-14.5, 22.0), (14.5, 22.0),
+        (-29.0, -14.5), (29.0, 14.5), (-6.5, 17.5), (6.5, 17.5),
+    ]
+    for i, (tx, tz) in enumerate(town_tree_spots):
+        rpg_trees.append({
+            "x": tx,
+            "y": -tz,
+            "z": plaza_z,
+            "yaw_rad": round(rng.uniform(0, math.tau), 3),
+            "scale": 1.0,
+            "target_height_m": round(rng.uniform(8.5, 11.2), 2),
+            "species": "oak" if i % 2 == 0 else "pine",
+        })
+    # Dense surrounding forest (r in [36, 92], excluding West Woods clearing & East Ruins clearing)
+    attempts = 0
+    while len(rpg_trees) < 275 and attempts < 4000:
+        attempts += 1
+        rad = rng.uniform(35.5, 92.0)
+        ang = rng.uniform(0, math.tau)
+        tx = math.cos(ang) * rad
+        tz = math.sin(ang) * rad
+        # Keep clear of West Woods gameplay clearing and East Ruins clearing
+        if -38.5 <= tx <= -22.0 and -6.5 <= tz <= 8.5:
+            continue
+        if 24.0 <= tx <= 39.0 and -8.5 <= tz <= 8.5:
+            continue
+        # Minimum spacing 4.2m between trees
+        if any((tx - t["x"]) ** 2 + (-tz - t["y"]) ** 2 < 17.5 for t in rpg_trees[-45:]):
+            continue
+        rpg_trees.append({
+            "x": round(tx, 2),
+            "y": round(-tz, 2),
+            "z": plaza_z,
+            "yaw_rad": round(rng.uniform(0, math.tau), 3),
+            "scale": 1.0,
+            "target_height_m": round(rng.uniform(8.8, 13.0), 2),
+            "species": "pine" if (len(rpg_trees) % 3 != 0) else "oak",
+        })
+
+    # 4 Patrol & Ambient NPCs with real metric heights
+    npc_defs = [
+        {
+            "npc_id": "npc_catknight",
+            "name": "Sir Whiskers (Cat Knight)",
+            "asset": catknight,
+            "role": "Plaza Guard Captain",
+            "target_height_m": 1.60,
+            "waypoints": [{"x": 5.0, "y": 5.0, "z": plaza_z}, {"x": 5.0, "y": -5.0, "z": plaza_z}, {"x": -5.0, "y": -5.0, "z": plaza_z}, {"x": -5.0, "y": 5.0, "z": plaza_z}],
+            "dialogue": "Welcome to Embervale Town! Walk north down the cobblestone avenue to the 13.5m Wizard Tower and speak with Archmage Elio.",
+        },
+        {
+            "npc_id": "npc_bunny_merchant",
+            "name": "Pip (Bunny Merchant)",
+            "asset": bunny,
+            "role": "Plaza Market Merchant",
+            "target_height_m": 1.45,
+            "waypoints": [{"x": -5.6, "y": 4.2, "z": plaza_z}, {"x": -5.6, "y": -4.2, "z": plaza_z}],
+            "dialogue": "Fresh supplies at the Embervale Market! Press [1], [2], [3] to switch between Wooden Sword, Lantern, and Wand.",
+        },
+        {
+            "npc_id": "npc_hero_patrol",
+            "name": "Captain Rowan",
+            "asset": hero_m12d,
+            "role": "East Avenue Ranger",
+            "target_height_m": 1.75,
+            "waypoints": [{"x": 11.5, "y": 0.0, "z": plaza_z}, {"x": 23.0, "y": 0.0, "z": plaza_z}],
+            "dialogue": "The ancient stone arches beyond the East Gate hum with magic. Don't forget the Relic Key from the West Woods barrels!",
+        },
+        {
+            "npc_id": "npc_wizard_elio",
+            "name": "Archmage Elio",
+            "asset": wizard,
+            "role": "Tower Archmage",
+            "target_height_m": 1.75,
+            "waypoints": [{"x": 1.8, "y": 21.5, "z": plaza_z}],
+            "dialogue": "The Mossy Ruins portal sleeps! Equip Wooden Sword [1], cross the West Gate to smash the forest barrels for the Relic Key, then unlock the East Altar Chest.",
+        },
+    ]
+    npc_schedules: list[dict[str, Any]] = []
+    for nd in npc_defs:
+        a = nd["asset"]
+        anims = a.get("animations") or []
+        idle_clip = next((x for x in anims if "idle" in x.lower()), anims[0] if anims else "idle")
+        walk_clip = next((x for x in anims if "walk" in x.lower()), anims[-1] if anims else "walk")
+        npc_schedules.append(
+            {
+                "npc_id": nd["npc_id"],
+                "name": nd["name"],
+                "asset_id": a["asset_id"],
+                "role": nd["role"],
+                "behavior": "patrol_and_talk",
+                "scale": _calibrate_uniform_scale(float((a.get("dimensions_m") or [1, 1, 1.7])[2]), nd["target_height_m"], s_min, s_max),
+                "target_height_m": nd["target_height_m"],
+                "capsule_radius_m": float(reg["humanoid"]["capsule_radius_m"]),
+                "idle_clip": idle_clip,
+                "walk_clip": walk_clip,
+                "interaction_radius_m": 3.5,
+                "dialogue": nd["dialogue"],
+                "waypoints": nd["waypoints"],
+                "master_glb": a["master_glb"],
+                "web_glb": a["web_glb"],
+            }
+        )
+
+    schedules_path = os.path.join(world_dir, "npc_schedules.json")
+    with open(schedules_path, "w", encoding="utf-8") as f:
+        json.dump({"npcs": npc_schedules, "count": len(npc_schedules)}, f, indent=2, ensure_ascii=False)
+
+    # Write world_manifest.json for W7 Zero-Fake-Cube Art Gate
+    world_manifest = {
+        "schema_version": "1.0.0",
+        "world_id": bp["world_id"],
+        "cube_placeholder_count": 0,
+        "all_from_published": all(e["source"] == "published" for e in manifest_entries),
+        "all_textured": all(e["has_base_color_texture"] for e in manifest_entries if not e.get("is_derivative")),
+        "asset_count": len(manifest_entries),
+        "assets": manifest_entries,
+    }
+    world_manifest_path = os.path.join(world_dir, "world_manifest.json")
+    with open(world_manifest_path, "w", encoding="utf-8") as f:
+        json.dump(world_manifest, f, indent=2, ensure_ascii=False)
+
+    scene_data = {
+        "schema_version": "2.0.0",
+        "rpg_mode": True,
+        "world_id": bp["world_id"],
+        "plaza_z": plaza_z,
+        "buildings": buildings_assembled,
+        "plaza_props": plaza_props,
+        "chests": [ruins_chest],
+        "ruins_arches": ruins_arches,
+        "ruins_portal": ruins_portal,
+        "barrels": barrels,
+        "fences": fences,
+        "boulders": boulders,
+        "street_lamps": street_lamps,
+        "tree_asset": pine,
+        "oak_tree_asset": oak,
+        "rpg_trees": rpg_trees,
+        "player_avatars": {
+            "chibifox_v23": chibifox,
+            "catknight_cartoon": catknight,
+            "hero_m12d_upgraded": hero_m12d,
+        },
+        "tools": {
+            "sword": sword,
+            "lantern": lantern,
+            "wand": wand,
+        },
+        "npc_schedules_path": schedules_path,
+        "world_manifest_path": world_manifest_path,
+        "npcs": npc_schedules,
+        "rag_hits_summary": [{"slot": e["slot"], "rag_match_id": e["asset_id"], "source": "published_verified"} for e in manifest_entries],
+    }
+    scene_path = os.path.join(world_dir, "assembled_scene.json")
+    with open(scene_path, "w", encoding="utf-8") as f:
+        json.dump(scene_data, f, indent=2, ensure_ascii=False)
+    scene_data["assembled_scene_path"] = scene_path
+    return scene_data
+
+
 def assemble_world_with_rag(
     blueprint_path: str,
     *,
@@ -170,6 +628,9 @@ def assemble_world_with_rag(
             index_published_assets(published_root, store_dir=rag_store_dir)
         except Exception:
             pass
+
+    if bp.get("rpg_mode") or "cozy_rpg" in str(bp.get("world_id") or ""):
+        return _assemble_cozy_rpg_world(bp, world_dir, assets_dir, published_root, rag_store_dir)
 
     reg = bp["metric_registry"]
     s_min = float(reg["scale_tolerance"]["uniform_min"])

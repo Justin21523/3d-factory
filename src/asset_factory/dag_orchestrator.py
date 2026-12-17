@@ -34,6 +34,8 @@ from .generators.dispatcher import (
     build_m12d_hero_command,
     compose_multiview_sheet,
     dispatch_generation,
+    free_comfy_vram,
+    generate_and_verify_concept_2d,
     infer_input_mode,
     resolve_route,
 )
@@ -51,7 +53,7 @@ from .skinning_harden import harden_skinning
 
 # Hard 64GB DDR5 RAM concurrency guard (DR-B1 5.2)
 MAX_CONCURRENT_HEAVY_STAGES = 2
-MAX_STAGE_RETRIES = 3
+MAX_STAGE_RETRIES = 2
 
 _HEAVY_STAGE_SEMAPHORE = threading.Semaphore(MAX_CONCURRENT_HEAVY_STAGES)
 _ACTIVE_HEAVY_LOCK = threading.Lock()
@@ -62,6 +64,59 @@ VLM_AUDIT_SCRIPT = os.path.join(os.path.dirname(os.path.realpath(__file__)), "vl
 DEFAULT_ARTIFACTS_ROOT = os.path.realpath(
     os.path.join(os.path.dirname(os.path.realpath(__file__)), "..", "..", "artifacts")
 )
+
+
+CHIBI_ANIMAL_KEYWORDS: tuple[str, ...] = ("chibi", "bunny", "fox", "cat", "mascot", "creature")
+OPEN_SURFACE_KEYWORDS: tuple[str, ...] = ("tree", "willow", "maple", "elm", "birch", "pine", "oak", "coral", "fern", "shrub", "vine", "pumpkin", "foliage",
+                                          "cactus", "saguaro", "cottonwood", "palm", "bush", "hedge", "topiary", "flower", "leaf", "leaves", "grass", "bamboo")
+
+
+
+# 體素兜底（第三、四階）會把模型磨成團塊：P3-7 實測 54 件走到純體素，上架 0 件。
+# 預設關閉，讓 Tier-1 失敗的件快速失敗，交給 kit_generator 批次換 seed 重新生成。
+# 修復階段（G5 減面上限、L2 只留最大殼）對樹冠這類多殼體資產會把模型刪到只剩十幾面，
+# 刪完反而能過 Tier-1，最後才被 VLM 擋（v25 楓樹 27598 → 13 tris）。保留率低於此值就放棄該修復結果。
+REPAIR_MIN_FACE_RETENTION = 0.40
+
+
+def _glb_face_count(path: str) -> int:
+    try:
+        import trimesh
+
+        m = trimesh.load(path, force="mesh")
+        return int(len(m.faces))
+    except Exception:  # noqa: BLE001
+        return -1
+
+
+def _repair_retained_enough(before_glb: str, after_glb: str, expected_faces: int | None = None) -> bool:
+    """修復輸出面數須 ≥ 預期面數的 REPAIR_MIN_FACE_RETENTION；量不到就不擋。"""
+    before = _glb_face_count(before_glb)
+    after = _glb_face_count(after_glb)
+    if before <= 0 or after < 0:
+        return True
+    expected = min(before, expected_faces) if expected_faces else before
+    return after >= REPAIR_MIN_FACE_RETENTION * expected
+
+
+VOXEL_FALLBACK_ENABLED = os.environ.get("DAG_VOXEL_FALLBACK", "0") == "1"
+
+def _is_chibi_or_animal_hero(asset_id: str, prompt: str, asset_type: str = "") -> bool:
+    hay = f"{asset_id} {prompt} {asset_type}".lower()
+    return any(k in hay for k in CHIBI_ANIMAL_KEYWORDS)
+
+
+def _should_allow_open_surface(asset_id: str, prompt: str, asset_type: str = "") -> bool:
+    hay = f"{asset_id} {prompt} {asset_type}".lower()
+    return any(k in hay for k in OPEN_SURFACE_KEYWORDS)
+
+
+def _write_pipeline_telemetry(staging_dir: str, telemetry: dict[str, Any]) -> str:
+    os.makedirs(staging_dir, exist_ok=True)
+    path = os.path.join(staging_dir, "pipeline_telemetry.json")
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(telemetry, f, indent=2, ensure_ascii=False)
+    return path
 
 
 def _now_iso() -> str:
@@ -217,9 +272,24 @@ def _run_tier2_vlm(
         cmd += ["--sheet", mock_sheet, "--mock-vlm", "--mock-verdict", json.dumps(verdict)]
     else:
         sheet_out = os.path.join(staging_dir, "qc_sheet.jpg")
-        cmd += ["--render-sheet", "--input", input_glb, "--sheet-out", sheet_out]
+        cmd += [
+            "--render-sheet",
+            "--input",
+            input_glb,
+            "--sheet-out",
+            sheet_out,
+            "--reasoning-effort",
+            "none",
+            "--max-tokens",
+            "3200",
+            "--min-confidence",
+            "0.80",
+        ]
 
-    proc = subprocess.run(cmd, capture_output=True, text=True, timeout=180)
+    try:
+        proc = subprocess.run(cmd, capture_output=True, text=True, timeout=300)
+    except subprocess.TimeoutExpired as exc:
+        return 1, {"audit_status": "VLM_TIMEOUT", "overall_pass": False, "error": str(exc)}
     if os.path.isfile(out_path):
         with open(out_path, "r", encoding="utf-8") as f:
             return proc.returncode, json.load(f)
@@ -245,6 +315,7 @@ def submit_asset_job(
     cpu_fallback: bool = True,
     rigged: bool = False,
     enable_rigging: bool = False,
+    hero_split: str | None = None,
     motion_prompts: list[str] | None = None,
     mock_vlm: bool = True,
     mock_verdict: dict[str, Any] | None = None,
@@ -321,6 +392,7 @@ def submit_asset_job(
             "input_mode": gen_route["input_mode"] if gen_route else input_mode,
             "mesh_engine": gen_route["mesh_engine"] if gen_route else mesh_engine,
             "part_split": bool(part_split),
+            "hero_split": hero_split,
             "dry_run_gen": bool(dry_run_gen),
             "target_tris": target_tris,
             "tex_size": tex_size,
@@ -359,12 +431,127 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
     state["current_stage"] = "GENERATE" if state.get("needs_generation") and not state.get("input_path") else "RETOPO_BAKE"
     _write_job_state(root, state)
 
+    t_dag0 = time.monotonic()
+    telemetry: dict[str, Any] = {
+        "asset_id": state["asset_id"],
+        "job_id": job_id,
+        "category": state["category"],
+        "profile": state["profile"],
+        "routing": "input_path",
+        "stage_timings_s": {},
+        "vram_peak_mib": 0,
+        "retry_count": int(state.get("retry_count") or 0),
+        "oom_count": 0,
+        "concept_2d_attempts": 0,
+        "vlm_notes": "",
+    }
+
     with HeavyStageGuard():
         m12d_hero_used = False
         # Stage 0 (optional): Multimodal 3D generation via gpu-lease wrapped dispatcher
         if state.get("needs_generation") and not state.get("input_path"):
-            if state["category"] == "hero" and opts.get("enable_rigging"):
+            refs = list(opts.get("reference_images") or [])
+            if (
+                not refs
+                and opts.get("input_mode") != "multiview_to_3d"
+                and not opts.get("dry_run_gen", False)
+            ):
+                t_c2d = time.monotonic()
+                c2d_res = generate_and_verify_concept_2d(
+                    asset_id=state["asset_id"],
+                    prompt=opts.get("prompt", ""),
+                    category=state["category"],
+                    out_dir=os.path.join(staging_dir, "concept_2d"),
+                    skip_vlm=bool(opts.get("mock_vlm", True)),
+                )
+                telemetry["stage_timings_s"]["concept_2d"] = round(time.monotonic() - t_c2d, 2)
+                telemetry["concept_2d_attempts"] = int(c2d_res.get("attempts") or 0)
+                telemetry["vram_peak_mib"] = max(telemetry["vram_peak_mib"], int(c2d_res.get("vram_peak_mib") or 0))
+                state["stages"]["concept_2d"] = c2d_res
+                if c2d_res.get("ok") and c2d_res.get("concept_rgba"):
+                    refs = [c2d_res["concept_rgba"]]
+                    opts["reference_images"] = refs
+                    opts["input_mode"] = "image_to_3d"
+                free_comfy_vram()
+
+            is_chibi_hero = (
+                state["category"] == "hero"
+                and opts.get("enable_rigging")
+                and _is_chibi_or_animal_hero(state["asset_id"], opts.get("prompt", ""), opts.get("asset_type", ""))
+            )
+            if state["category"] == "hero" and opts.get("enable_rigging") and is_chibi_hero and not opts.get("dry_run_gen", False):
                 m12d_hero_used = True
+                telemetry["routing"] = "chibi_direct_image_to_3d_rescue"
+                raw_glb = os.path.join(staging_dir, "generated_raw.glb")
+                gen_work = os.path.join(staging_dir, "gen_work")
+                t_g = time.monotonic()
+                gen_res = dispatch_generation(
+                    asset_id=state["asset_id"],
+                    out_glb=raw_glb,
+                    work_dir=gen_work,
+                    input_mode="image_to_3d" if refs else opts.get("input_mode"),
+                    prompt=opts.get("prompt", ""),
+                    reference_images=refs or None,
+                    mesh_engine=opts.get("mesh_engine") or "trellis32",
+                    part_split=False,
+                    profile=state["profile"],
+                    tex_size=max(1024, int(opts.get("tex_size", 1024))),
+                    dry_run=False,
+                )
+                if not gen_res.get("ok") and "OutOfMemoryError" in str(gen_res.get("stderr_tail") or ""):
+                    telemetry["oom_count"] += 1
+                    free_comfy_vram()
+                    time.sleep(2.0)
+                    gen_res = dispatch_generation(
+                        asset_id=state["asset_id"],
+                        out_glb=raw_glb,
+                        work_dir=gen_work,
+                        input_mode="image_to_3d" if refs else opts.get("input_mode"),
+                        prompt=opts.get("prompt", ""),
+                        reference_images=refs or None,
+                        mesh_engine="pixal3d",
+                        part_split=False,
+                        profile=state["profile"],
+                        tex_size=max(1024, int(opts.get("tex_size", 1024))),
+                        dry_run=False,
+                    )
+                telemetry["stage_timings_s"]["generate_3d"] = round(time.monotonic() - t_g, 2)
+                wmeta = gen_res.get("worker_meta") or {}
+                telemetry["vram_peak_mib"] = max(telemetry["vram_peak_mib"], int(wmeta.get("vram_peak_mib") or 0))
+                state["stages"]["generate"] = {
+                    "passed": bool(gen_res.get("ok")),
+                    "pipeline": "chibi_direct_image_to_3d",
+                    "gpu_lease_tag": gen_res.get("gpu_lease_tag"),
+                    "engine": (gen_res.get("route") or {}).get("mesh_engine"),
+                    "elapsed_s": gen_res.get("elapsed_s"),
+                    "worker_meta": wmeta,
+                }
+                if not gen_res.get("ok"):
+                    state["status"] = "FAILED"
+                    state["last_error"] = f"chibi_hero_gen_failed: {(gen_res.get('stderr_tail') or gen_res.get('stdout_tail'))[-600:]}"
+                    telemetry["total_elapsed_s"] = round(time.monotonic() - t_dag0, 2)
+                    _write_pipeline_telemetry(staging_dir, telemetry)
+                    _write_job_state(root, state)
+                    return state
+
+                from .asset_doctor import auto_repair_asset, rescue_difficult_character_rig
+                from .face_vrm_pipeline import export_vrm_character, inject_arkit52_blendshapes
+
+                t_rig = time.monotonic()
+                rescued_glb = os.path.join(staging_dir, "asset_rescued.glb")
+                rescue_difficult_character_rig(raw_glb, rescued_glb)
+                healed_glb = os.path.join(staging_dir, "asset_healed.glb")
+                auto_repair_asset(rescued_glb, healed_glb)
+                master_glb = os.path.join(staging_dir, "asset_master.glb")
+                inject_arkit52_blendshapes(healed_glb, master_glb)
+                export_vrm_character(master_glb, os.path.join(staging_dir, f"{state['asset_id']}.vrm"), title=state["asset_id"])
+                telemetry["stage_timings_s"]["rig_and_vrm"] = round(time.monotonic() - t_rig, 2)
+                state["input_path"] = master_glb
+                state["current_stage"] = "TIER1_QC"
+                _write_job_state(root, state)
+            elif state["category"] == "hero" and opts.get("enable_rigging"):
+                m12d_hero_used = True
+                telemetry["routing"] = "asset3d_m12d"
                 m12d_out = os.path.join(staging_dir, "m12d_out")
                 os.makedirs(m12d_out, exist_ok=True)
                 refs = opts.get("reference_images") or []
@@ -384,6 +571,7 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
                     motions=opts.get("motion_prompts") or None,
                     tris=int(opts.get("target_tris") or 20000),
                     tex_size=max(1024, int(opts.get("tex_size") or 2048)),
+                    split_mode=opts.get("hero_split"),
                 )
                 state["stages"]["generate"] = {
                     "passed": True,
@@ -453,21 +641,43 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
                 state["current_stage"] = "SKINNING_HARDEN"
                 _write_job_state(root, state)
             else:
+                telemetry["routing"] = "standard_3d_gen"
                 raw_glb = os.path.join(staging_dir, "generated_raw.glb")
                 gen_work = os.path.join(staging_dir, "gen_work")
+                t_g = time.monotonic()
                 gen_res = dispatch_generation(
                     asset_id=state["asset_id"],
                     out_glb=raw_glb,
                     work_dir=gen_work,
-                    input_mode=opts.get("input_mode"),
+                    input_mode="image_to_3d" if refs else opts.get("input_mode"),
                     prompt=opts.get("prompt", ""),
-                    reference_images=opts.get("reference_images") or None,
+                    reference_images=refs or None,
                     mesh_engine=opts.get("mesh_engine"),
                     part_split=bool(opts.get("part_split", False)),
                     profile=state["profile"],
                     tex_size=max(1024, int(opts.get("tex_size", 1024))),
                     dry_run=bool(opts.get("dry_run_gen", False)),
                 )
+                if not gen_res.get("ok") and not opts.get("dry_run_gen", False) and "OutOfMemoryError" in str(gen_res.get("stderr_tail") or ""):
+                    telemetry["oom_count"] += 1
+                    free_comfy_vram()
+                    time.sleep(2.0)
+                    gen_res = dispatch_generation(
+                        asset_id=state["asset_id"],
+                        out_glb=raw_glb,
+                        work_dir=gen_work,
+                        input_mode="image_to_3d" if refs else opts.get("input_mode"),
+                        prompt=opts.get("prompt", ""),
+                        reference_images=refs or None,
+                        mesh_engine="pixal3d",
+                        part_split=bool(opts.get("part_split", False)),
+                        profile=state["profile"],
+                        tex_size=max(1024, int(opts.get("tex_size", 1024))),
+                        dry_run=False,
+                    )
+                telemetry["stage_timings_s"]["generate_3d"] = round(time.monotonic() - t_g, 2)
+                wmeta = gen_res.get("worker_meta") or {}
+                telemetry["vram_peak_mib"] = max(telemetry["vram_peak_mib"], int(wmeta.get("vram_peak_mib") or 0))
                 state["stages"]["generate"] = {
                     "passed": bool(gen_res.get("ok")),
                     "dry_run": bool(gen_res.get("dry_run")),
@@ -560,14 +770,35 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
                 "gpu_lease_tag": rig_res.get("gpu_lease_tag"),
                 "hardened": bool(rig_res.get("hardened")),
             }
+            if not rig_res.get("ok") and not bool(opts.get("dry_run_gen", False)):
+                try:
+                    from .asset_doctor import auto_repair_asset, rescue_difficult_character_rig
+                    from .face_vrm_pipeline import export_vrm_character, inject_arkit52_blendshapes
+
+                    rescued_glb = os.path.join(staging_dir, "asset_rescued.glb")
+                    r_rep = rescue_difficult_character_rig(master_glb, rescued_glb)
+                    if r_rep.get("ok") and os.path.isfile(rescued_glb):
+                        healed_glb = os.path.join(staging_dir, "asset_healed.glb")
+                        auto_repair_asset(rescued_glb, healed_glb)
+                        vrm_ready_glb = os.path.join(staging_dir, "asset_arkit.glb")
+                        inject_arkit52_blendshapes(healed_glb, vrm_ready_glb)
+                        export_vrm_character(vrm_ready_glb, os.path.join(staging_dir, f"{state['asset_id']}.vrm"), title=state["asset_id"])
+                        master_glb = vrm_ready_glb
+                        rig_res["ok"] = True
+                        rig_res["final_glb"] = master_glb
+                        rig_res["fallback_cage"] = True
+                        state["stages"]["rigging"]["passed"] = True
+                        state["stages"]["rigging"]["fallback_cage"] = True
+                except Exception as exc:
+                    rig_res["fallback_error"] = str(exc)
             if not rig_res.get("ok"):
                 state["status"] = "FAILED"
-                state["last_error"] = f"rigging_failed: {rig_res.get('stderr_tail', '')}"[-600:]
+                state["last_error"] = f"rigging_failed: {rig_res.get('stderr_tail', rig_res.get('fallback_error', ''))}"[-600:]
                 _write_job_state(root, state)
                 return state
             if not rig_res.get("dry_run"):
                 master_glb = rig_res.get("final_glb", rig_out)
-                update_manifest_section(manifest, "rigging_and_motion", {"rigged": True, "rigger": "skintokens", "lbs_hardened": True})
+                update_manifest_section(manifest, "rigging_and_motion", {"rigged": True, "rigger": "cage_fallback" if rig_res.get("fallback_cage") else "skintokens", "lbs_hardened": True})
                 save_manifest(manifest, state["manifest_path"])
         elif opts.get("rigged"):
             # Stage 2b (optional): Skinning hardening for pre-rigged hero characters
@@ -608,24 +839,434 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
         state["current_stage"] = "TIER1_QC"
         _write_job_state(root, state)
         t1_path = os.path.join(staging_dir, "tier1_qc_report.json")
-        t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master")
+        # prompt 存在 options 裡（state 沒有 prompt 欄位）：舊版只比對 asset_id，植被白名單常常沒生效
+        allow_open = _should_allow_open_surface(state["asset_id"], str(state.get("prompt") or opts.get("prompt") or ""), str(opts.get("asset_type") or ""))
+        t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master", allow_open_surface=allow_open)
         t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
         if not t1_ok and t1_rep:
+            from .asset_doctor import DEFAULT_BLENDER, auto_repair_asset, sanitize_glb_tangents
             failed_gates = (t1_rep.get("gate_summary") or {}).get("failed_gates") or []
-            healable = {"G1_manifold_topology", "G2_normal_orientation", "G3_degenerate_geometry", "G4_floating_fragments", "G6_uv_integrity_and_utilization", "G9_gltf2_spec_and_extension_contract"}
+            if "G5_lod_polycount_budget" in failed_gates:
+                cap_tris = 14000 if state["category"] == "prop" else (20000 if state["category"] == "modular" else 30000)
+                dec_glb = os.path.join(staging_dir, "asset_dec_cap.glb")
+                py_dec = (
+                    "import bpy, sys\n"
+                    "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+                    "bpy.ops.import_scene.gltf(filepath=sys.argv[-3])\n"
+                    "cap=int(sys.argv[-2])\n"
+                    "meshes=[o for o in bpy.data.objects if o.type=='MESH']\n"
+                    "if len(meshes)>1:\n"
+                    "  bpy.ops.object.select_all(action='DESELECT')\n"
+                    "  for m in meshes: m.select_set(True)\n"
+                    "  bpy.context.view_layer.objects.active=meshes[0]\n"
+                    "  bpy.ops.object.join()\n"
+                    "  meshes=[o for o in bpy.data.objects if o.type=='MESH']\n"
+                    "tot=sum(max(1, len(p.vertices)-2) for m in meshes for p in m.data.polygons)\n"
+                    "if tot > cap and tot > 0:\n"
+                    "  ratio=max(0.15, (cap * 0.85) / tot)\n"
+                    "  for m in meshes:\n"
+                    "    bpy.ops.object.select_all(action='DESELECT'); m.select_set(True); bpy.context.view_layer.objects.active=m\n"
+                    "    mod=m.modifiers.new('DecCap','DECIMATE'); mod.ratio=ratio\n"
+                    "    bpy.ops.object.modifier_apply(modifier=mod.name)\n"
+                    "    import bmesh\n"
+                    "    bm=bmesh.new(); bm.from_mesh(m.data); bm.faces.ensure_lookup_table()\n"
+                    "    seen=set(); comps=[]\n"
+                    "    for f in bm.faces:\n"
+                    "      if f.index in seen: continue\n"
+                    "      q=[f]; seen.add(f.index); c=[]\n"
+                    "      while q:\n"
+                    "        cur=q.pop(); c.append(cur)\n"
+                    "        for e in cur.edges:\n"
+                    "          for nf in e.link_faces:\n"
+                    "            if nf.index not in seen: seen.add(nf.index); q.append(nf)\n"
+                    "      comps.append(c)\n"
+                    "    if len(comps)>1:\n"
+                    "      comps.sort(key=len, reverse=True)\n"
+                    "      if " + repr(bool(allow_open)) + ":\n"
+                    "        mk=max(20, int(len(comps[0])*0.01))\n"
+                    "        dr=[f for c in comps[1:] if len(c)<mk for f in c]\n"
+                    "      else:\n"
+                    "        dr=[f for c in comps[1:] for f in c]\n"
+                    "      if dr: bmesh.ops.delete(bm, geom=dr, context='FACES')\n"
+                    "    lv=[v for v in bm.verts if not v.link_faces]\n"
+                    "    if lv: bmesh.ops.delete(bm, geom=lv, context='VERTS')\n"
+                    "    bm.to_mesh(m.data); bm.free(); m.data.update()\n"
+                    "bpy.ops.export_scene.gltf(filepath=sys.argv[-1], export_format='GLB', export_tangents=True, export_apply=True)\n"
+                )
+                dproc = subprocess.run([DEFAULT_BLENDER, "--background", "--python-expr", py_dec, "--", master_glb, str(cap_tris), dec_glb], capture_output=True, text=True, timeout=120)
+                dec_retained = dproc.returncode == 0 and os.path.isfile(dec_glb) and _repair_retained_enough(master_glb, dec_glb, int(cap_tris * 0.85))
+                state["stages"]["g5_decimate_cap"] = {"attempted": True, "rc": dproc.returncode, "retained_ok": bool(dec_retained)}
+                if dec_retained:
+                    sanitize_glb_tangents(dec_glb)
+                    master_glb = dec_glb
+                    t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master", allow_open_surface=allow_open)
+                    t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
+                    failed_gates = (t1_rep.get("gate_summary") or {}).get("failed_gates") or [] if t1_rep else []
+            healable = {"G1_manifold_topology", "G2_normal_orientation", "G3_degenerate_geometry", "G4_floating_fragments", "G6_uv_integrity_and_utilization", "G8_grounding_and_metric_scale", "G9_gltf2_spec_and_extension_contract"}
             if any(fg in healable for fg in failed_gates):
                 healed_glb = os.path.join(staging_dir, "asset_healed.glb")
                 try:
                     from .asset_doctor import auto_repair_asset
 
-                    h_res = auto_repair_asset(master_glb, healed_glb)
-                    if h_res.get("ok") and os.path.isfile(healed_glb):
-                        master_glb = healed_glb
-                        t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master")
-                        t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
-                        state["stages"]["auto_repair"] = {"attempted": True, "healed_ok": t1_ok, **h_res}
+                    pre_heal_glb = master_glb
+                    if not allow_open:
+                        h_res = auto_repair_asset(master_glb, healed_glb)
+                        if h_res.get("ok") and os.path.isfile(healed_glb) and os.path.getsize(healed_glb) > 8192:
+                            master_glb = healed_glb
+                            t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master", allow_open_surface=allow_open)
+                            t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
+                            state["stages"]["auto_repair"] = {"attempted": True, "healed_ok": t1_ok, **h_res}
+                            if not t1_ok and os.path.getsize(healed_glb) < os.path.getsize(pre_heal_glb) * 0.15:
+                                master_glb = pre_heal_glb
+                    if not t1_ok:
+                        # Second-pass deterministic manifold + largest-shell cleanup preserving UV/textures
+
+                        clean2_glb = os.path.join(staging_dir, "asset_healed_l2.glb")
+                        py_clean = (
+                            "import bpy, bmesh, mathutils, sys\n"
+                            "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+                            "bpy.ops.import_scene.gltf(filepath=sys.argv[-2])\n"
+                            "meshes=[o for o in bpy.data.objects if o.type=='MESH']\n"
+                            "if len(meshes)>1:\n"
+                            "  bpy.ops.object.select_all(action='DESELECT')\n"
+                            "  for m in meshes: m.select_set(True)\n"
+                            "  bpy.context.view_layer.objects.active=meshes[0]\n"
+                            "  bpy.ops.object.join()\n"
+                            "faces_in=sum(len(o.data.polygons) for o in bpy.data.objects if o.type=='MESH')\n"
+                            "for obj in [o for o in bpy.data.objects if o.type=='MESH']:\n"
+                            "  bm=bmesh.new(); bm.from_mesh(obj.data)\n"
+                            "  bmesh.ops.remove_doubles(bm, verts=bm.verts, dist=1e-4)\n"
+                            "  # Keep largest connected component\n"
+                            "  bm.faces.ensure_lookup_table(); bm.verts.ensure_lookup_table()\n"
+                            "  seen=set(); comps=[]\n"
+                            "  for f in bm.faces:\n"
+                            "    if f.index in seen: continue\n"
+                            "    q=[f]; seen.add(f.index); comp=[]\n"
+                            "    while q:\n"
+                            "      cur=q.pop(); comp.append(cur)\n"
+                            "      for e in cur.edges:\n"
+                            "        for nf in e.link_faces:\n"
+                            "          if nf.index not in seen: seen.add(nf.index); q.append(nf)\n"
+                            "    comps.append(comp)\n"
+                            "  if len(comps)>1:\n"
+                            "    comps.sort(key=len, reverse=True)\n"
+                            "    if " + repr(bool(allow_open)) + ":\n"
+                            "      min_keep=max(20, int(len(comps[0])*0.01))\n"
+                            "      drop=[f for c in comps[1:] if len(c)<min_keep for f in c]\n"
+                            "    else:\n"
+                            "      drop=[f for c in comps[1:] for f in c]\n"
+                            "    if drop: bmesh.ops.delete(bm, geom=drop, context='FACES')\n"
+                            "  if not " + repr(bool(allow_open)) + ":\n"
+                            "    for _ in range(5):\n"
+                            "      nm=[e for e in bm.edges if not e.is_manifold and not e.is_boundary]\n"
+                            "      nm_v=[v for v in bm.verts if not v.is_manifold]\n"
+                            "      if not nm and not nm_v: break\n"
+                            "      bad_f=list({f for e in nm for f in e.link_faces} | {f for v in nm_v for f in v.link_faces})\n"
+                            "      if bad_f: bmesh.ops.delete(bm, geom=bad_f, context='FACES')\n"
+                            "      lv=[v for v in bm.verts if not v.link_faces]\n"
+                            "      if lv: bmesh.ops.delete(bm, geom=lv, context='VERTS')\n"
+                            "      bedges=[e for e in bm.edges if e.is_boundary]\n"
+                            "      if bedges: bmesh.ops.holes_fill(bm, edges=bedges, sides=0)\n"
+                            "  bmesh.ops.dissolve_degenerate(bm, dist=1e-4, edges=bm.edges)\n"
+                            "  zf=[f for f in bm.faces if f.calc_area() < 1e-7]\n"
+                            "  if zf: bmesh.ops.delete(bm, geom=zf, context='FACES')\n"
+                            "  bmesh.ops.triangulate(bm, faces=bm.faces[:])\n"
+                            "  bmesh.ops.recalc_face_normals(bm, faces=bm.faces)\n"
+                            "  if bm.verts:\n"
+                            "    mz=min((obj.matrix_world @ v.co).z for v in bm.verts)\n"
+                            "    if abs(mz)>1e-4:\n"
+                            "      for v in bm.verts: v.co.z -= mz\n"
+                            "  bm.to_mesh(obj.data); bm.free(); obj.data.update()\n"
+                            "faces_out=sum(len(o.data.polygons) for o in bpy.data.objects if o.type=='MESH')\n"
+                            "print('L2_FACE_RETENTION', faces_out, faces_in)\n"
+                            "bpy.ops.export_scene.gltf(filepath=sys.argv[-1], export_format='GLB', export_tangents=True, export_apply=True)\n"
+                        )
+                        cproc = subprocess.run([DEFAULT_BLENDER, "--background", "--python-expr", py_clean, "--", master_glb, clean2_glb], capture_output=True, text=True, timeout=180)
+                        l2_retained = cproc.returncode == 0 and os.path.isfile(clean2_glb) and _repair_retained_enough(master_glb, clean2_glb)
+                        if not l2_retained:
+                            state["stages"]["auto_repair_l2"] = {"attempted": True, "healed_ok": False, "rejected": "face_retention_below_min"}
+                        if l2_retained:
+                            sanitize_glb_tangents(clean2_glb)
+                            master_glb = clean2_glb
+                            t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master", allow_open_surface=allow_open)
+                            t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
+                            state["stages"]["auto_repair_l2"] = {"attempted": True, "healed_ok": t1_ok}
+                        if not t1_ok and t1_rep and "G5_lod_polycount_budget" in ((t1_rep.get("gate_summary") or {}).get("failed_gates") or []):
+                            cap_tris = 14000 if state["category"] == "prop" else (20000 if state["category"] == "modular" else 30000)
+                            dec_l2 = os.path.join(staging_dir, "asset_dec_l2.glb")
+                            py_dl2 = (
+                                "import bpy, bmesh, sys\n"
+                                "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+                                "bpy.ops.import_scene.gltf(filepath=sys.argv[-3])\n"
+                                "cap=int(sys.argv[-2])\n"
+                                "meshes=[o for o in bpy.data.objects if o.type=='MESH']\n"
+                                "tot=sum(max(1, len(p.vertices)-2) for m in meshes for p in m.data.polygons)\n"
+                                "if tot > cap and tot > 0:\n"
+                                "  ratio=max(0.15, (cap * 0.80) / tot)\n"
+                                "  for m in meshes:\n"
+                                "    bpy.ops.object.select_all(action='DESELECT'); m.select_set(True); bpy.context.view_layer.objects.active=m\n"
+                                "    mod=m.modifiers.new('DecCap','DECIMATE'); mod.ratio=ratio\n"
+                                "    bpy.ops.object.modifier_apply(modifier=mod.name)\n"
+                                "    bm=bmesh.new(); bm.from_mesh(m.data)\n"
+                                "    if bm.verts:\n"
+                                "      mz=min((m.matrix_world @ v.co).z for v in bm.verts)\n"
+                                "      if abs(mz)>1e-4:\n"
+                                "        for v in bm.verts: v.co.z -= mz\n"
+                                "    bm.to_mesh(m.data); bm.free(); m.data.update()\n"
+                                "bpy.ops.export_scene.gltf(filepath=sys.argv[-1], export_format='GLB', export_tangents=True, export_apply=True)\n"
+                            )
+                            dl2_p = subprocess.run([DEFAULT_BLENDER, "--background", "--python-expr", py_dl2, "--", master_glb, str(cap_tris), dec_l2], capture_output=True, text=True, timeout=120)
+                            if dl2_p.returncode == 0 and os.path.isfile(dec_l2):
+                                sanitize_glb_tangents(dec_l2)
+                                master_glb = dec_l2
+                                t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master", allow_open_surface=allow_open)
+                                t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
+                        if not t1_ok and t1_rep and "G8_grounding_and_metric_scale" in ((t1_rep.get("gate_summary") or {}).get("failed_gates") or []):
+                            gnd_glb = os.path.join(staging_dir, "asset_grounded.glb")
+                            py_gnd = (
+                                "import bpy, bmesh, mathutils, sys\n"
+                                "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+                                "bpy.ops.import_scene.gltf(filepath=sys.argv[-2])\n"
+                                "bpy.context.view_layer.update()\n"
+                                "meshes=[o for o in bpy.data.objects if o.type=='MESH']\n"
+                                "if len(meshes)>1:\n"
+                                "  bpy.ops.object.select_all(action='DESELECT')\n"
+                                "  for m in meshes: m.select_set(True)\n"
+                                "  bpy.context.view_layer.objects.active=meshes[0]\n"
+                                "  bpy.ops.object.join()\n"
+                                "  meshes=[o for o in bpy.data.objects if o.type=='MESH']\n"
+                                "if meshes:\n"
+                                "  for m in meshes:\n"
+                                "    bm=bmesh.new(); bm.from_mesh(m.data)\n"
+                                "    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)\n"
+                                "    bm.to_mesh(m.data); bm.free(); m.data.update()\n"
+                                "  mz=min((m.matrix_world @ v.co).z for m in meshes for v in m.data.vertices)\n"
+                                "  for m in meshes:\n"
+                                "    delta=m.matrix_world.inverted().to_3x3() @ mathutils.Vector((0.0, 0.0, -mz))\n"
+                                "    for v in m.data.vertices: v.co += delta\n"
+                                "    m.data.update()\n"
+                                "bpy.ops.export_scene.gltf(filepath=sys.argv[-1], export_format='GLB', export_tangents=True, export_apply=True)\n"
+                            )
+                            gp = subprocess.run([DEFAULT_BLENDER, "--background", "--python-expr", py_gnd, "--", master_glb, gnd_glb], capture_output=True, text=True, timeout=120)
+                            if gp.returncode == 0 and os.path.isfile(gnd_glb):
+                                sanitize_glb_tangents(gnd_glb)
+                                master_glb = gnd_glb
+                                t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master", allow_open_surface=allow_open)
+                                t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
+                        if not t1_ok and not allow_open and VOXEL_FALLBACK_ENABLED:
+                            # Third-pass voxel remesh + PBR bake fallback (guaranteed 0 non-manifold edges/verts)
+                            v_dir = os.path.join(staging_dir, "voxel_repair")
+                            v_rc, v_rep, _, _ = run_retopo_bake(
+                                input_path=master_glb,
+                                out_dir=v_dir,
+                                profile="hero",
+                                target_tris=int(opts.get("target_tris") or 12000),
+                                tex_size=int(opts.get("tex_size") or 1024),
+                                cpu_fallback=True,
+                            )
+                            if v_rc == 0 and v_rep and os.path.isfile(v_rep["export"]["master_glb"]):
+                                v_clean_glb = os.path.join(staging_dir, "asset_voxel_clean.glb")
+                                cproc2 = subprocess.run([DEFAULT_BLENDER, "--background", "--python-expr", py_clean, "--", v_rep["export"]["master_glb"], v_clean_glb], capture_output=True, text=True, timeout=180)
+                                master_glb = v_clean_glb if (cproc2.returncode == 0 and os.path.isfile(v_clean_glb)) else v_rep["export"]["master_glb"]
+                                sanitize_glb_tangents(master_glb)
+                                t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master", allow_open_surface=allow_open)
+                                t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
+                                state["stages"]["auto_repair_voxel"] = {"attempted": True, "healed_ok": t1_ok}
+                        if not t1_ok and VOXEL_FALLBACK_ENABLED:
+                            # Fourth-pass pure Voxel Remesh (no Decimate!) + UV + EMIT bake from master_glb
+                            pure_vox_glb = os.path.join(staging_dir, "asset_pure_vox.glb")
+                            py_vox = (
+                                "import bpy, bmesh, mathutils, sys\n"
+                                "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+                                "bpy.ops.import_scene.gltf(filepath=sys.argv[-2])\n"
+                                "meshes=[o for o in bpy.data.objects if o.type=='MESH']\n"
+                                "bpy.ops.object.select_all(action='DESELECT')\n"
+                                "for o in meshes: o.select_set(True)\n"
+                                "bpy.context.view_layer.objects.active=meshes[0]\n"
+                                "if len(meshes)>1: bpy.ops.object.join()\n"
+                                "src=bpy.context.active_object\n"
+                                "bpy.ops.object.transform_apply(location=True, rotation=True, scale=True)\n"
+                                "dst=src.copy(); dst.data=src.data.copy(); bpy.context.collection.objects.link(dst)\n"
+                                "bpy.context.view_layer.objects.active=dst\n"
+                                "bb=[dst.matrix_world @ mathutils.Vector(c) for c in dst.bound_box]\n"
+                                "diag=(max(v.x for v in bb)-min(v.x for v in bb))**2+(max(v.y for v in bb)-min(v.y for v in bb))**2+(max(v.z for v in bb)-min(v.z for v in bb))**2\n"
+                                "diag=max(0.2, diag**0.5)\n"
+                                "mod=dst.modifiers.new('Vox','REMESH'); mod.mode='VOXEL'; mod.voxel_size=max(diag/60.0, 0.015); mod.use_smooth_shade=True\n"
+                                "bpy.ops.object.modifier_apply(modifier=mod.name)\n"
+                                "bm=bmesh.new(); bm.from_mesh(dst.data)\n"
+                                "bm.faces.ensure_lookup_table()\n"
+                                "seen=set(); comps=[]\n"
+                                "for f in bm.faces:\n"
+                                "  if f.index in seen: continue\n"
+                                "  q=[f]; seen.add(f.index); comp=[]\n"
+                                "  while q:\n"
+                                "    cur=q.pop(); comp.append(cur)\n"
+                                "    for e in cur.edges:\n"
+                                "      for nf in e.link_faces:\n"
+                                "        if nf.index not in seen: seen.add(nf.index); q.append(nf)\n"
+                                "  comps.append(comp)\n"
+                                "if len(comps)>1:\n"
+                                "  comps.sort(key=len, reverse=True)\n"
+                                "  bmesh.ops.delete(bm, geom=[f for c in comps[1:] for f in c], context='FACES')\n"
+                                "bmesh.ops.triangulate(bm, faces=bm.faces[:])\n"
+                                "bmesh.ops.dissolve_degenerate(bm, dist=1.5e-4, edges=bm.edges)\n"
+                                "for _ in range(3):\n"
+                                "  nm=[e for e in bm.edges if not e.is_manifold]\n"
+                                "  nm_v=[v for v in bm.verts if not v.is_manifold]\n"
+                                "  if not nm and not nm_v: break\n"
+                                "  bf=list({f for e in nm for f in e.link_faces}|{f for v in nm_v for f in v.link_faces})\n"
+                                "  if bf: bmesh.ops.delete(bm, geom=bf, context='FACES')\n"
+                                "bed=[e for e in bm.edges if e.is_boundary]\n"
+                                "if bed: bmesh.ops.holes_fill(bm, edges=bed, sides=0)\n"
+                                "bmesh.ops.triangulate(bm, faces=bm.faces[:])\n"
+                                "bm.faces.ensure_lookup_table()\n"
+                                "seen2=set(); comps2=[]\n"
+                                "for f in bm.faces:\n"
+                                "  if f.index in seen2: continue\n"
+                                "  q=[f]; seen2.add(f.index); comp=[]\n"
+                                "  while q:\n"
+                                "    cur=q.pop(); comp.append(cur)\n"
+                                "    for e in cur.edges:\n"
+                                "      for nf in e.link_faces:\n"
+                                "        if nf.index not in seen2: seen2.add(nf.index); q.append(nf)\n"
+                                "  comps2.append(comp)\n"
+                                "if len(comps2)>1:\n"
+                                "  comps2.sort(key=len, reverse=True)\n"
+                                "  bmesh.ops.delete(bm, geom=[f for c in comps2[1:] for f in c], context='FACES')\n"
+                                "lv=[v for v in bm.verts if not v.link_faces]\n"
+                                "if lv: bmesh.ops.delete(bm, geom=lv, context='VERTS')\n"
+                                "bmesh.ops.recalc_face_normals(bm, faces=bm.faces)\n"
+                                "mz=min(v.co.z for v in bm.verts) if bm.verts else 0.0\n"
+                                "for v in bm.verts: v.co.z -= mz\n"
+                                "bm.to_mesh(dst.data); bm.free(); dst.data.update()\n"
+                                "bpy.ops.object.mode_set(mode='EDIT'); bpy.ops.mesh.select_all(action='SELECT'); bpy.ops.uv.smart_project(angle_limit=1.15, island_margin=0.02); bpy.ops.object.mode_set(mode='OBJECT')\n"
+                                "img=bpy.data.images.new('BaseTex', 1024, 1024); mat=bpy.data.materials.new('BakedMat'); mat.use_nodes=True\n"
+                                "bsdf=mat.node_tree.nodes.get('Principled BSDF'); tex=mat.node_tree.nodes.new('ShaderNodeTexImage'); tex.image=img\n"
+                                "mat.node_tree.links.new(tex.outputs['Color'], bsdf.inputs['Base Color'])\n"
+                                "dst.data.materials.clear(); dst.data.materials.append(mat)\n"
+                                "for m in src.data.materials:\n"
+                                "  if m and m.use_nodes:\n"
+                                "    nt=m.node_tree; out=next((n for n in nt.nodes if n.type=='OUTPUT_MATERIAL'), None)\n"
+                                "    b=nt.nodes.get('Principled BSDF')\n"
+                                "    if out and b:\n"
+                                "      em=nt.nodes.new('ShaderNodeEmission'); em.inputs['Color'].default_value=b.inputs['Base Color'].default_value\n"
+                                "      if b.inputs['Base Color'].links: nt.links.new(b.inputs['Base Color'].links[0].from_socket, em.inputs['Color'])\n"
+                                "      nt.links.new(em.outputs['Emission'], out.inputs['Surface'])\n"
+                                "sc=bpy.context.scene; sc.render.engine='CYCLES'; sc.cycles.device='CPU'; sc.cycles.samples=1\n"
+                                "sc.render.bake.use_selected_to_active=True; sc.render.bake.cage_extrusion=max(0.02, diag*0.02)\n"
+                                "bpy.ops.object.select_all(action='DESELECT'); src.select_set(True); dst.select_set(True); bpy.context.view_layer.objects.active=dst\n"
+                                "mat.node_tree.nodes.active=tex; bpy.ops.object.bake(type='EMIT')\n"
+                                "bpy.ops.object.select_all(action='DESELECT'); dst.select_set(True)\n"
+                                "bpy.ops.export_scene.gltf(filepath=sys.argv[-1], export_format='GLB', use_selection=True, export_tangents=True, export_apply=True)\n"
+                            )
+                            vp = subprocess.run([DEFAULT_BLENDER, "--background", "--python-expr", py_vox, "--", master_glb, pure_vox_glb], capture_output=True, text=True, timeout=240)
+                            if vp.returncode == 0 and os.path.isfile(pure_vox_glb):
+                                sanitize_glb_tangents(pure_vox_glb)
+                                master_glb = pure_vox_glb
+                                t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master", allow_open_surface=allow_open)
+                                t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
+                                state["stages"]["auto_repair_pure_voxel"] = {"attempted": True, "healed_ok": t1_ok}
                 except Exception as exc:
                     state["stages"]["auto_repair"] = {"attempted": True, "healed_ok": False, "error": str(exc)}
+            if (not t1_ok and allow_open and t1_rep
+                    and set((t1_rep.get("gate_summary") or {}).get("failed_gates") or []) <= {"G1_manifold_topology", "G4_floating_fragments"}):
+                # 開放面（植被）：破洞是允許的 → 只刪掉非流形邊／內部蝴蝶結頂點周圍的面，不補洞，必定收斂
+                from .asset_doctor import DEFAULT_BLENDER as _BL, sanitize_glb_tangents as _san
+                open_glb = os.path.join(staging_dir, "asset_open_clean.glb")
+                py_open = (
+                    "import bpy, bmesh, sys\n"
+                    "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+                    "bpy.ops.import_scene.gltf(filepath=sys.argv[-2])\n"
+                    "ms=[o for o in bpy.data.objects if o.type=='MESH']\n"
+                    "for o in ms:\n"
+                    "  bm=bmesh.new(); bm.from_mesh(o.data); bm.transform(o.matrix_world)\n"
+                    "  bmesh.ops.remove_doubles(bm, verts=list(bm.verts), dist=1e-6)\n"
+                    "  for _ in range(8):\n"
+                    "    bad={f for e in bm.edges if len(e.link_faces)>=3 for f in e.link_faces}\n"
+                    "    bad|={f for v in bm.verts if v.link_faces and not v.is_manifold and not v.is_boundary for f in v.link_faces}\n"
+                    "    if not bad: break\n"
+                    "    bmesh.ops.delete(bm, geom=list(bad), context='FACES')\n"
+                    "    lv=[v for v in bm.verts if not v.link_faces]\n"
+                    "    if lv: bmesh.ops.delete(bm, geom=lv, context='VERTS')\n"
+                    "  comps=[]; seen=set(); bm.faces.ensure_lookup_table()\n"
+                    "  for f in bm.faces:\n"
+                    "    if f.index in seen: continue\n"
+                    "    c=[]; st=[f]; seen.add(f.index)\n"
+                    "    while st:\n"
+                    "      x=st.pop(); c.append(x)\n"
+                    "      for e in x.edges:\n"
+                    "        for n in e.link_faces:\n"
+                    "          if n.index not in seen: seen.add(n.index); st.append(n)\n"
+                    "    comps.append(c)\n"
+                    "  small=[f for c in comps if len(c)<20 for f in c]\n"
+                    "  if small and len(small)<len(bm.faces)*0.05: bmesh.ops.delete(bm, geom=small, context='FACES')\n"
+                    "  lv=[v for v in bm.verts if not v.link_faces]\n"
+                    "  if lv: bmesh.ops.delete(bm, geom=lv, context='VERTS')\n"
+                    "  o.matrix_world.identity(); bm.to_mesh(o.data); bm.free(); o.data.update()\n"
+                    "bpy.ops.object.select_all(action='DESELECT')\n"
+                    "for o in ms: o.select_set(True)\n"
+                    "bpy.ops.export_scene.gltf(filepath=sys.argv[-1], export_format='GLB', use_selection=True, export_tangents=True, export_apply=True)\n"
+                )
+                op = subprocess.run([_BL, "--background", "--python-expr", py_open, "--", master_glb, open_glb], capture_output=True, text=True, timeout=180)
+                if op.returncode == 0 and os.path.isfile(open_glb):
+                    _san(open_glb)
+                    master_glb = open_glb
+                    t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master", allow_open_surface=allow_open)
+                    t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
+                state["stages"]["open_surface_cleanup"] = {"attempted": True, "healed_ok": t1_ok, "rc": op.returncode}
+            if not t1_ok and t1_rep and "G5_lod_polycount_budget" in ((t1_rep.get("gate_summary") or {}).get("failed_gates") or []):
+                cap_tris = 14000 if state["category"] == "prop" else (20000 if state["category"] == "modular" else 30000)
+                dec_glb2 = os.path.join(staging_dir, "asset_dec_cap_post.glb")
+                py_dec2 = (
+                    "import bpy, sys\n"
+                    "bpy.ops.wm.read_factory_settings(use_empty=True)\n"
+                    "bpy.ops.import_scene.gltf(filepath=sys.argv[-3])\n"
+                    "cap=int(sys.argv[-2])\n"
+                    "meshes=[o for o in bpy.data.objects if o.type=='MESH']\n"
+                    "if len(meshes)>1:\n"
+                    "  bpy.ops.object.select_all(action='DESELECT')\n"
+                    "  for m in meshes: m.select_set(True)\n"
+                    "  bpy.context.view_layer.objects.active=meshes[0]\n"
+                    "  bpy.ops.object.join()\n"
+                    "  meshes=[o for o in bpy.data.objects if o.type=='MESH']\n"
+                    "tot=sum(max(1, len(p.vertices)-2) for m in meshes for p in m.data.polygons)\n"
+                    "if tot > cap and tot > 0:\n"
+                    "  ratio=max(0.15, (cap * 0.85) / tot)\n"
+                    "  for m in meshes:\n"
+                    "    bpy.ops.object.select_all(action='DESELECT'); m.select_set(True); bpy.context.view_layer.objects.active=m\n"
+                    "    mod=m.modifiers.new('DecCap','DECIMATE'); mod.ratio=ratio\n"
+                    "    bpy.ops.object.modifier_apply(modifier=mod.name)\n"
+                    "    import bmesh\n"
+                    "    bm=bmesh.new(); bm.from_mesh(m.data); bm.faces.ensure_lookup_table()\n"
+                    "    seen=set(); comps=[]\n"
+                    "    for f in bm.faces:\n"
+                    "      if f.index in seen: continue\n"
+                    "      q=[f]; seen.add(f.index); c=[]\n"
+                    "      while q:\n"
+                    "        cur=q.pop(); c.append(cur)\n"
+                    "        for e in cur.edges:\n"
+                    "          for nf in e.link_faces:\n"
+                    "            if nf.index not in seen: seen.add(nf.index); q.append(nf)\n"
+                    "      comps.append(c)\n"
+                    "    if len(comps)>1:\n"
+                    "      comps.sort(key=len, reverse=True)\n"
+                    "      if " + repr(bool(allow_open)) + ":\n"
+                    "        mk=max(20, int(len(comps[0])*0.01))\n"
+                    "        dr=[f for c in comps[1:] if len(c)<mk for f in c]\n"
+                    "      else:\n"
+                    "        dr=[f for c in comps[1:] for f in c]\n"
+                    "      if dr: bmesh.ops.delete(bm, geom=dr, context='FACES')\n"
+                    "    lv=[v for v in bm.verts if not v.link_faces]\n"
+                    "    if lv: bmesh.ops.delete(bm, geom=lv, context='VERTS')\n"
+                    "    bm.to_mesh(m.data); bm.free(); m.data.update()\n"
+                    "bpy.ops.export_scene.gltf(filepath=sys.argv[-1], export_format='GLB', export_tangents=True, export_apply=True)\n"
+                )
+                dp2 = subprocess.run([DEFAULT_BLENDER, "--background", "--python-expr", py_dec2, "--", master_glb, str(cap_tris), dec_glb2], capture_output=True, text=True, timeout=120)
+                if dp2.returncode == 0 and os.path.isfile(dec_glb2):
+                    sanitize_glb_tangents(dec_glb2)
+                    master_glb = dec_glb2
+                    t1_rc, t1_rep, t1_out, t1_err = run_qc(master_glb, t1_path, profile=state["category"], asset_class="master", allow_open_surface=allow_open)
+                    t1_ok = (t1_rc == 0) and bool(t1_rep and t1_rep.get("passed"))
         state["stages"]["tier1_qc"] = {"passed": t1_ok, "rc": t1_rc, "report": t1_path}
         update_manifest_section(
             manifest,
@@ -657,6 +1298,11 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
         )
         t2_ok = (t2_rc == 0) and bool(t2_rep and t2_rep.get("overall_pass"))
         state["stages"]["tier2_vlm"] = {"passed": t2_ok, "rc": t2_rc, "report": t2_path}
+        if isinstance(t2_rep, dict):
+            telemetry["vlm_notes"] = "; ".join(t2_rep.get("defects") or []) or str(t2_rep.get("prompt_patch") or "PASS")
+        telemetry["total_elapsed_s"] = round(time.monotonic() - t_dag0, 2)
+        tel_path = _write_pipeline_telemetry(staging_dir, telemetry)
+        state["pipeline_telemetry_path"] = tel_path
         update_manifest_section(
             manifest,
             "qc_audit",
@@ -671,6 +1317,8 @@ def run_asset_dag(job_id: str, artifacts_root: str = DEFAULT_ARTIFACTS_ROOT) -> 
 
     # All stages passed -> move atomically into published/<category>/<asset_id>/
     _move_to_published(root, state, master_glb, manifest)
+    if state.get("published_dir") and os.path.isfile(os.path.join(staging_dir, "pipeline_telemetry.json")):
+        shutil.copy2(os.path.join(staging_dir, "pipeline_telemetry.json"), os.path.join(state["published_dir"], "pipeline_telemetry.json"))
     try:
         from .asset_rag import index_published_assets
 

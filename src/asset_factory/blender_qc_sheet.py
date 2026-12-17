@@ -45,6 +45,8 @@ VIEW_DEFS: list[dict[str, Any]] = [
 ]
 
 BACKGROUND_SRGB = 0.5019607843  # #808080
+DEFAULT_MARGIN = 1.30
+LABEL_SHIFT_Y = 0.06  # 畫面中心上移，物件下沉，頂部留給標籤
 GRID_STEP_M = 0.25
 MAJOR_GRID_STEP_M = 1.0
 ENGINE_CANDIDATES = ("BLENDER_EEVEE_NEXT", "BLENDER_WORKBENCH", "CYCLES")
@@ -68,7 +70,7 @@ def parse_args() -> argparse.Namespace:
     ap.add_argument("--engine", default="auto", help="auto | BLENDER_EEVEE_NEXT | BLENDER_WORKBENCH | CYCLES")
     ap.add_argument("--no-diagnostic-pose", action="store_true", help="Do not apply the rig stress pose")
     ap.add_argument("--igpu-node", default=os.environ.get("MESA_VK_DEVICE_SELECT", "renderD129"))
-    ap.add_argument("--margin", type=float, default=1.15, help="Framing margin factor (default 1.15)")
+    ap.add_argument("--margin", type=float, default=DEFAULT_MARGIN, help="Framing margin factor")
     return ap.parse_args(argv)
 
 
@@ -212,9 +214,9 @@ def setup_studio(min_z: float, lo: Vector, hi: Vector) -> dict[str, Any]:
     center = (lo + hi) * 0.5
     lights: list[dict[str, Any]] = []
     for name, direction, energy in (
-        ("QC_Key", (0.55, -0.75, 0.95), 3.2),
-        ("QC_Fill", (-0.85, 0.35, 0.55), 1.5),
-        ("QC_Rim", (0.1, 0.9, 0.45), 1.4),
+        ("QC_Key", (0.55, -0.75, 0.95), 2.4),
+        ("QC_Fill", (-0.85, -0.35, 0.55), 1.1),
+        ("QC_Rim", (0.1, 0.9, 0.45), 1.1),
     ):
         data = bpy.data.lights.new(name, "SUN")
         data.energy = energy
@@ -222,7 +224,8 @@ def setup_studio(min_z: float, lo: Vector, hi: Vector) -> dict[str, Any]:
         obj = bpy.data.objects.new(name, data)
         scene.collection.objects.link(obj)
         d = Vector(direction).normalized()
-        obj.rotation_euler = (-d).to_track_quat("Z", "Y").to_euler()
+        # SUN 沿本地 -Z 發光：本地 +Z 必須指向光源方向 d
+        obj.rotation_euler = d.to_track_quat("Z", "Y").to_euler()
         obj.location = center + d * max(diag * 3.0, 5.0)
         lights.append({"name": name, "energy": energy})
 
@@ -231,7 +234,7 @@ def setup_studio(min_z: float, lo: Vector, hi: Vector) -> dict[str, Any]:
     ground_mat.use_nodes = True
     gbsdf = ground_mat.node_tree.nodes.get("Principled BSDF")
     if gbsdf:
-        gbsdf.inputs["Base Color"].default_value = (0.15, 0.15, 0.15, 1.0)
+        gbsdf.inputs["Base Color"].default_value = (0.35, 0.35, 0.35, 1.0)
         gbsdf.inputs["Roughness"].default_value = 0.9
     size = max(diag * 3.5, 1.5)
     bpy.ops.mesh.primitive_plane_add(size=size, location=(center.x, center.y, min_z))
@@ -239,78 +242,14 @@ def setup_studio(min_z: float, lo: Vector, hi: Vector) -> dict[str, Any]:
     ground.name = "QCGroundPlane"
     ground.data.materials.append(ground_mat)
 
-    # Metric ruler: minor ticks every 0.25 m, major every 1.0 m, along the two near edges.
-    tick_mat = bpy.data.materials.new("QCTickMat")
-    tick_mat.use_nodes = True
-    nt = tick_mat.node_tree
-    for node in list(nt.nodes):
-        if node.type != "OUTPUT_MATERIAL":
-            nt.nodes.remove(node)
-    em = nt.nodes.new("ShaderNodeEmission")
-    em.inputs[0].default_value = (0.9, 0.9, 0.9, 1.0)
-    em.inputs[1].default_value = 1.0
-    nt.links.new(em.outputs[0], nt.nodes["Material Output"].inputs[0])
-
-    bm = bmesh.new()
-    n_ticks = 0
-    # Continuous ground line strips along the two near edges (visible in ortho side views).
-    strip_h = max(diag * 0.012, 0.004)
-    strip_t = max(diag * 0.004, 0.0015)
-    span_x = hi.x - lo.x
-    span_y = hi.y - lo.y
-    for (cx, cy, sx, sy) in (
-        (lo.x + span_x * 0.5, lo.y - strip_t, span_x + 4 * strip_t, strip_t),
-        (lo.x - strip_t, lo.y + span_y * 0.5, strip_t, span_y + 4 * strip_t),
-    ):
-        res = bmesh.ops.create_cube(bm, size=1.0)
-        for v in res["verts"]:
-            v.co.x *= sx
-            v.co.y *= sy
-            v.co.z *= strip_h
-            v.co += Vector((cx, cy, min_z + strip_h * 0.5))
-
-    extent = max(hi.x - lo.x, hi.y - lo.y)
-    steps = int(math.ceil(extent / GRID_STEP_M)) + 1
-    for i in range(steps):
-        t = i * GRID_STEP_M
-        major = abs(t % MAJOR_GRID_STEP_M) < 1e-9
-        half = (MAJOR_GRID_STEP_M if major else GRID_STEP_M) * 0.06
-        thick = max(diag * 0.004, 0.002)
-        height = max((0.05 if major else 0.02) * max(diag, 1.0), 0.004)
-        # Ruler along X at the front (y = lo.y) edge
-        res = bmesh.ops.create_cube(bm, size=1.0)
-        verts = res["verts"]
-        for v in verts:
-            v.co.x *= half * 2.0
-            v.co.y *= thick * 2.0
-            v.co.z *= height * 2.0
-        for v in verts:
-            v.co += Vector((lo.x + t, lo.y - thick, min_z + height))
-        n_ticks += 1
-        # Ruler along Y at the left (x = lo.x) edge
-        res = bmesh.ops.create_cube(bm, size=1.0)
-        verts = res["verts"]
-        for v in verts:
-            v.co.x *= thick * 2.0
-            v.co.y *= half * 2.0
-            v.co.z *= height * 2.0
-        for v in verts:
-            v.co += Vector((lo.x - thick, lo.y + t, min_z + height))
-        n_ticks += 1
-    mesh = bpy.data.meshes.new("QCMetricRuler")
-    bm.to_mesh(mesh)
-    bm.free()
-    ruler = bpy.data.objects.new("QCMetricRuler", mesh)
-    scene.collection.objects.link(ruler)
-    ruler.data.materials.append(tick_mat)
-
+    # 不放任何量尺幾何：白色刻度塊會被 VLM 當成懸浮碎塊。尺寸改寫在標籤文字裡。
     return {
         "background_srgb": BACKGROUND_SRGB,
         "background_linear": round(gray, 6),
         "view_transform": "Standard",
         "lights": lights,
         "ground_z_m": round(min_z, 6),
-        "ruler_ticks": n_ticks,
+        "ruler_ticks": 0,
         "grid_step_m": GRID_STEP_M,
         "major_step_m": MAJOR_GRID_STEP_M,
     }
@@ -369,6 +308,7 @@ def add_camera(key: str, kind: str, lo: Vector, hi: Vector, azimuth_deg: float, 
             "lens_mm": lens, "distance_m": round(radius, 4),
             "position": [round(v, 4) for v in cam_obj.location],
         }
+    cam_data.shift_y = LABEL_SHIFT_Y
     info["camera"] = cam_obj.name
     return {"object": cam_obj, "info": info, "center": center, "diag": diag}
 
@@ -385,9 +325,9 @@ def add_label(text: str, cam_obj, kind: str, ortho_scale: float, distance: float
     else:
         half_vfov = math.atan(18.0 / lens)
         frame_h = 2.0 * abs(depth) * math.tan(half_vfov)
-    size = frame_h * 0.055
+    size = frame_h * 0.045
     x = -frame_h * 0.46
-    y = frame_h * 0.44
+    y = frame_h * (0.48 + LABEL_SHIFT_Y)
 
     curve = bpy.data.curves.new("QCLabelCurve", "FONT")
     curve.body = text
@@ -424,7 +364,7 @@ def add_label(text: str, cam_obj, kind: str, ortho_scale: float, distance: float
 def build_wireframe_duplicates(asset_objs: list[Any], diag_len: float) -> list[Any]:
     scene = bpy.context.scene
     out: list[Any] = []
-    thickness = max(diag_len * 0.0025, 0.0015)
+    thickness = max(diag_len * 0.0006, 0.0004)
     for src in asset_objs:
         dup = src.copy()
         dup.data = src.data.copy()
@@ -434,7 +374,7 @@ def build_wireframe_duplicates(asset_objs: list[Any], diag_len: float) -> list[A
         mod = dup.modifiers.new("QCSheetWire", "WIREFRAME")
         mod.thickness = thickness
         mod.use_even_offset = True
-        mod.use_replace = False
+        mod.use_replace = True  # 只留線框；面由下方 clay 副本提供
         out.append(dup)
     mat = bpy.data.materials.new("QCSheetWireMat")
     mat.use_nodes = True
@@ -448,6 +388,22 @@ def build_wireframe_duplicates(asset_objs: list[Any], diag_len: float) -> list[A
     nt.links.new(em.outputs[0], nt.nodes["Material Output"].inputs[0])
     for dup in out:
         dup.data.materials.append(mat)
+    clay = bpy.data.materials.new("QCSheetClayMat")
+    clay.use_nodes = True
+    cbsdf = clay.node_tree.nodes.get("Principled BSDF")
+    if cbsdf:
+        cbsdf.inputs["Base Color"].default_value = (0.55, 0.55, 0.55, 1.0)
+        cbsdf.inputs["Roughness"].default_value = 0.85
+    for src in asset_objs:
+        base = src.copy()
+        base.data = src.data.copy()
+        base.name = f"CLAY_{src.name}"
+        scene.collection.objects.link(base)
+        base.data.materials.clear()
+        base.data.materials.append(clay)
+        for poly in base.data.polygons:
+            poly.material_index = 0
+        out.append(base)
     return out
 
 
@@ -713,7 +669,7 @@ def main() -> int:
                 else f"PERSP {cam['info'].get('distance_m', 0.0):.2f} m"
             )
             label = add_label(
-                f"{view['label']}\n{scale_note} | GRID {GRID_STEP_M:.2f} m",
+                f"{view['label']}\n{scale_note} | H {hi.z - lo.z:.2f} m",
                 cam["object"], cam["info"]["kind"],
                 cam["object"].data.ortho_scale if cam["object"].data.type == "ORTHO" else 0.0,
                 cam["info"].get("distance_m", diag_len * 3.0),
