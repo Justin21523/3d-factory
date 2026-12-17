@@ -141,3 +141,9 @@ VLM prompt 校準的負面對照：r1 真實的 9.8 m 仙人掌幀仍被判 absu
 - **英雄角色動作為空**：綁骨已修好（SkinTokens），但 kit 沒有傳入動作 prompt，`motions: []`。
 - 未下載 Playwright 瀏覽器（改用系統 Chromium）。
 - 未改動 `/mnt/c/ai_tools`、`/mnt/c/ai_models`、Hub 服務（:8080/:8082/:8770）、`drive-git-sync`、GPU 驅動與安全核心。未 `git push`。
+
+## 8. 收尾狀態（2026-12-17 19:27）
+
+- `free_comfy_vram()` 已執行；`gpu-lease status`：RTX 5080 util 0%、VRAM 1046/16303 MiB（ComfyUI 常駐基線），ComfyUI 佇列閒置，無未知 GPU 程序。
+- 無殘留的驗收、Blender、Chromium 程序。:8790 Web App 與 Discord bot 不是本人啟動，未動。
+- Git：本機 commit `3baf5a2`（未 push）。本節以後續 commit 補記。
