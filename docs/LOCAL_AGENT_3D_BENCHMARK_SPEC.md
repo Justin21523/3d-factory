@@ -74,7 +74,15 @@ M18 的問題是：本地模型加本地 Agent，能不能在合理時間內自�
   - `python -m src.mcp_servers.world_server`
 - 註冊與直接呼叫的驗證：`python3 scripts/verify_tool_call_surfaces.py`（`total_tools == 28`）。
 - 零雲端冒煙：`python3 scripts/local_zero_cloud_smoke.py`。它會實際呼叫全部 28 個工具與 `:8082 llm-local/iq3s`，並在程序內攔截所有非 loopback 連線。
-- Hub `:8770` gateway 目前把 `/mcp/create`、`/mcp/game` 對應到 `/mnt/c/ai_tools` 下的 Blender／Godot MCP，不是這 28 個工具。要掛上 gateway 屬於 Hub 設定，由 Justin 決定；考試時以 stdio 掛載即可。
+- **Hub `:8770` 正式掛載（2026-12-18 上線）**：`http://127.0.0.1:8770/mcp/3d_create`（17）、`/mcp/3d_game`（6）、`/mcp/3d_world`（5），用 Bearer token（`MCP_GW_TOKEN_<CLIENT>`）認證，每次呼叫都寫入 `/mnt/c/ai_projects/agent_audit/gateway_YYYYMMDD.jsonl`。
+  - 既有 `/mcp/create`、`/mcp/game`（M17 的 Blender／Godot 沙箱 MCP）完全不變。
+  - 載入方式：`MCP_PROFILE=3d_factory claude-local …` 或 `MCP_PROFILE=3d_factory pi-local …`（profile 內容為 knowledge＋3d_create＋3d_game＋3d_world；不影響 coding／desktop 等既有 profile 的 token 預算）。hermes-local／omp-local 尚未加入這個 profile。
+  - **gateway 參數守門**：這 3 組 server 以 justin 身分執行，不在 agent-exec 沙箱內。因此 gateway 會檢查參數：
+    - 路徑類參數（`*_path`／`*_dir`／`out_*`／`*_glb`…）只允許落在 `3d-factory/artifacts`、`3d-factory/games`、`/mnt/c/ai_projects/agent_work` 底下。
+    - `asset_id`／`job_id`／`world_id`／`kit_name`／`clip_name` 只允許 `[A-Za-z0-9_.-]`，不得含 `..`。
+    - `agent_bridge_rpc` 的 `host` 只允許 loopback。
+    - 違規時回傳 `denied by gateway`，並寫進稽核紀錄。考生應把產出寫到 `artifacts/` 或 `agent_work/`。
+  - 考試時可用 gateway（建議，有稽核），也可用 stdio 直掛。
 
 考生必須只透過以下工具或等價 CLI 完成任務，不得直接改產線原始碼來繞過門禁。題 4 例外：題目本身就是改遊戲程式碼，但仍不得改門禁常數。
 

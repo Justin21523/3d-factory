@@ -300,3 +300,34 @@ VLM prompt 校準的負面對照：r1 真實的 9.8 m 仙人掌幀仍被判 absu
 - 全專案 `python3 -m unittest discover -s tests -v`：**199 項 OK（1 項跳過，需真實 VLM 端點）**。新增 `tests/test_spoke_b_p39_final_lock.py`，共 14 項。
 - 圖庫：Chromium 實測 78 張圖 0 張破圖、12 支影片、0 個 console 錯誤；新增 P3-9 區塊（法杖前後對照、QC sheet、28 工具冒煙表）。
 - 6TB：`scripts/archive_to_6tb.sh` 完成；新增 `SHA256SUMS_SPOKE_B_P39.txt`（1274 個檔：v26c、法杖補做、smoke_p39、timed_acceptance、圖庫），6TB 與本機來源兩邊都驗證通過。
+
+### 10.9 Hub `:8770` 正式掛載與 Claude Code 資料夾信任（2026-12-18 上午，Justin 批准）
+
+**掛載 28 個工具**（`/mnt/c/ai_tools/mcp-gateway/gateway.py`）
+- **備份**：`gateway.py.bak_p39_3dfactory`（與原檔 sha256 相同）、`profiles.bak_p39_3dfactory.tgz`。
+- **還原**：`cp gateway.py.bak_p39_3dfactory gateway.py && systemctl --user restart mcp-gateway`。
+- **新增路徑**：`/mcp/3d_create`（17）、`/mcp/3d_game`（6）、`/mcp/3d_world`（5）。後端是 `3d-factory/.venv-mcp/bin/python -m src.mcp_servers.<x>_server`，`cwd` 為 repo；每個 client 一個實例，閒置 600 s 後回收。稽核沿用既有的 AuditMW。
+- **新增 profile**：`profiles/claude-local.3d_factory.json`、`profiles/pi-local.3d_factory.json`（knowledge＋3 組）。這兩個 launcher 是直接讀 profile 檔，程式不用改。hermes-local／omp-local 的 profile 清單寫死在 launcher 裡，hermes 的 MCP servers 又是全域設定，加進去可能讓既有 profile 一起載入這些工具，所以本次不接。
+- **安全補強**：既有 `/mcp/create`、`/mcp/game` 都在 agent-exec 沙箱內執行，但這 3 組 server 以 justin 身分執行，而且接受任意路徑參數，沙箱內的 Agent 可能藉此寫到沙箱外。因此新增 `SpokeBGuardMW` 限制路徑、ID 與 host（規則見考卷第 2 節）。
+  - 離線測了 10 組規則，合法放行、越界與 `../` 都被擋下。
+  - 實機測試：`export_3d_print_stl` 寫到 `src/evil.stl` 被擋，檔案確認沒有產生；`agent_bridge_rpc` 連外部 IP 被擋。兩筆都有寫入稽核。
+- **重啟驗證**：`systemctl --user is-active mcp-gateway` → `active`。
+  - 既有 knowledge 4、create 10、game 4、desktop 14、web-read 8 個工具，重啟前後清單完全相同。
+  - 新路徑列出 17／6／5 個工具。
+  - 經 HTTP 實際呼叫 `search_3d_assets`（ok、3 筆）、`solve_spatial_layout`（converged）、`plan_world_blueprint`（`planner_source: llm-local/iq3s`），都成功。
+- **順手修掉的既有 bug**：`world_planner` 呼叫 `:8082` 時沒有關閉 thinking，且上限只有 450 token／8 s，所以**一直都會逾時，並靜默回退成決定性語意**（`planner_source: deterministic_fallback_offline`）。這次在 gateway 實測時看到才發現；10.5 的冒煙雖然 28/28，其實也是回退的結果。已改成 `enable_thinking: false`、1024 token、60 s，並加上測試鎖定。重跑 stdio 冒煙：28/28、`world_planner_source: llm-local/iq3s`。
+
+**`~/.local/bin/claude-trust-projects`**
+- **用途**：掃描 `/mnt/c/ai_projects/` 第一層子資料夾（略過隱藏資料夾、symlink 與檔案），把 `~/.claude.json` 的 `projects[path].hasTrustDialogAccepted` 設為 true。
+- **安全機制**：
+  - 寫入前備份成 `~/.claude.json.bak.<ts>`，以暫存檔原子取代並保留 600 權限。
+  - 寫入後逐欄比對，除了目標欄位外其他都沒變；比對不符就自動從備份還原。
+  - 偵測到 Claude Code 行程時拒絕寫入（除非加 `--force`）。
+  - 另有 `--dry-run`，以及 `--include-root`（連 `/mnt/c/ai_projects` 本身也設為信任）。
+- **dry-run 結果**：20 個子資料夾中，16 個會新設為信任，4 個本來就已信任。偵測到 5 個 Claude Code 行程，所以實際寫入要等 session 全部結束後由 Justin 手動執行。執行前後 `~/.claude.json` 的 sha256 不變，也沒有產生備份檔。
+- **要注意的發現**：工單點名的 `3d-factory`、`workstation_ops`、`agent-autonomy-lab` **原本就已經是信任狀態**。如果開這三個專案時仍跳出「不安全」，原因不在這個欄位。可能的方向是網頁版（雲端 session 透過 Remote Control 使用本機資料夾）另有一份資料夾清單，由桌面 App 的「Settings → Claude Code → Remote Control」管理，這點沒有實際驗證。這個腳本能解決的，是其他子資料夾和未來新 Spoke 第一次開啟時的信任提示。
+- **`init-gdrive-sync`**（`~/.local/bin/init-gdrive-sync`，唯讀檢查，未修改）：**不適合**接在信任腳本結尾。
+  - 它必須在單一 Git repo 內執行，並帶 Drive 資料夾名稱。
+  - 它會改 `.gitignore`、設定 `core.hooksPath`，並裝上會自動 `git push origin HEAD` 的 post-commit hook。
+  - 它會寫 `drive-git-sync` 的 systemd 單元。
+  - 這和「不 push」、「drive-git-sync 等 Justin 手動授權」兩項規則衝突。

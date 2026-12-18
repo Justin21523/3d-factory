@@ -252,6 +252,13 @@ class HudInitialValueTest(unittest.TestCase):
         self.assertIn('"Cat Knight"', src)
 
 
+class WorldPlannerLlmTest(unittest.TestCase):
+    def test_planner_disables_thinking(self):
+        src = _read("src/world_factory/world_planner.py")
+        self.assertIn('"chat_template_kwargs": {"enable_thinking": False}', src)
+        self.assertIn("urlopen(req, timeout=60.0)", src)
+
+
 class McpToolSurfaceTest(unittest.TestCase):
     def test_28_tools_registered_across_three_servers(self):
         from src.mcp_servers import create_server, game_server, world_server

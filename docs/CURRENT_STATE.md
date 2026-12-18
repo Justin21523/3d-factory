@@ -12,7 +12,7 @@
   - **考卷**：`LOCAL_AGENT_3D_BENCHMARK_SPEC.md` 升到 v2（題 4、輪數／Token 上限、三引擎驗收）。
   - **測試**：199 項 OK。
   - **6TB**：`SHA256SUMS_SPOKE_B_P39.txt`（1274 檔）校驗 OK。
-  - **待 Justin 決定**：28 個工具要不要掛上 Hub `:8770` gateway。
+  - **Hub `:8770` 正式上線（報告 10.9）**：`/mcp/3d_create`（17）、`/mcp/3d_game`（6）、`/mcp/3d_world`（5）。profile 為 `MCP_PROFILE=3d_factory`（claude-local／pi-local）。gateway 守門限制路徑、ID 與 host，既有 `/mcp/create`、`/mcp/game`、`/mcp/desktop` 工具清單沒有改變。順手修掉 world planner 呼叫 `:8082` 一直逾時回退的 bug。另新增 `~/.local/bin/claude-trust-projects`（已跑過 dry-run，尚未寫入）。
 
 - **2026-12-18 更新（v26 修正輪＋v26b 從零重跑，報告第 9 節）**：
   - **修正**：

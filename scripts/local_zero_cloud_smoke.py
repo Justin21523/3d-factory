@@ -203,6 +203,7 @@ def _learn(name: str, data: Any, ctx: dict[str, Any]) -> None:
     elif name == "solve_spatial_layout":
         ctx["resolved"] = data.get("resolved_transforms") or {}
     elif name == "plan_world_blueprint":
+        ctx["world_planner_source"] = data.get("planner_source")
         bp = data.get("blueprint_path") or data.get("path")
         ctx["blueprint"] = bp
         ctx["world_dir"] = os.path.dirname(bp) if bp else None
@@ -280,6 +281,7 @@ async def main_async(args: argparse.Namespace) -> dict[str, Any]:
         "zero_cloud_violations": len(viol),
         "violation_hosts": sorted({v["host"] for v in viol}),
         "skip_world": bool(args.skip_world),
+        "world_planner_source": ctx.get("world_planner_source"),
     }
     s = report["summary"]
     report["all_ok"] = (

@@ -112,13 +112,16 @@ def parse_semantic_world_prompt(
                     {"role": "user", "content": f"Compile 3D world semantic blueprint for: {prompt}"},
                 ],
                 "temperature": 0.2,
-                "max_tokens": 450,
+                # P3-9：iq3s 預設會先輸出 thinking，450 token／8 s 必定逾時而回退（smoke 實測 planner_source=deterministic_fallback_offline）；
+                # 與 VLM 審計相同，關閉 thinking 並放寬上限。
+                "max_tokens": 1024,
+                "chat_template_kwargs": {"enable_thinking": False},
             }
         ).encode("utf-8")
         req = urllib.request.Request(
             llm_endpoint, data=payload, headers={"Content-Type": "application/json"}, method="POST"
         )
-        with urllib.request.urlopen(req, timeout=8.0) as resp:
+        with urllib.request.urlopen(req, timeout=60.0) as resp:
             raw = json.loads(resp.read().decode("utf-8"))
         content = raw["choices"][0]["message"]["content"]
         m = re.search(r"\{.*\}", content, re.DOTALL)
