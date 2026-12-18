@@ -729,7 +729,7 @@ def generate_and_verify_concept_2d(
         if proc.returncode != 0 or not os.path.isfile(crgba):
             vlm_notes = f"concept2d_worker_failed rc={proc.returncode}"
             continue
-        for line in stdout_txt.splitlines():
+        for line in (proc.stdout or "").splitlines():
             if line.startswith("CONCEPT2D_OK "):
                 try:
                     wmeta = json.loads(line[len("CONCEPT2D_OK "):])
