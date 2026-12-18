@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Verify cross-agent tool-call surfaces for Spoke B (P2-5D):
-  1. FastMCP 4.2.7 stdio client lists all 5 tools from create_server.py & 6 tools from game_server.py
+  1. FastMCP lists all 28 tools: create_server.py 17 + game_server.py 6 + world_server.py 5
   2. Real stdio calls to solve_spatial_layout & run_asset_qc (if an asset exists)
   3. hermes_bridge.py CLI queries real published assets
 """
@@ -14,7 +14,9 @@ import sys
 from typing import Any
 
 REPO_ROOT = os.path.realpath(os.path.join(os.path.dirname(os.path.realpath(__file__)), ".."))
-FAST_MCP_PY = "/mnt/c/ai_tools/mcp-gateway/venv/bin/python"
+# 優先用 repo 內 .venv-mcp（fastmcp 4.1.8＋ai_env numpy/trimesh，可真正呼叫工具）；沒有才退回 gateway venv（只能列名）
+_REPO_VENV_MCP = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), ".venv-mcp", "bin", "python")
+FAST_MCP_PY = _REPO_VENV_MCP if os.path.isfile(_REPO_VENV_MCP) else "/mnt/c/ai_tools/mcp-gateway/venv/bin/python"
 
 
 def _check_mcp_servers_via_fastmcp() -> dict[str, Any]:
@@ -44,7 +46,7 @@ asyncio.run(main())
 
 def _check_direct_tool_calls() -> dict[str, Any]:
     sys.path.insert(0, REPO_ROOT)
-    from src.mcp_servers import create_server, game_server
+    from src.mcp_servers import create_server, game_server, world_server
 
     spec = {
         "schema_version": "1.0.0",
@@ -64,7 +66,12 @@ def _check_direct_tool_calls() -> dict[str, Any]:
     if os.path.isfile(smoke_glb):
         qc_res = create_server.run_asset_qc(smoke_glb, "/tmp/p2_5d_verify_qc.json", profile="prop")
         qc_ok = bool(qc_res.get("passed"))
-    return {"ok": bool(solved.get("converged")) and (qc_ok in (True, None)), "spatial_converged": solved.get("converged"), "qc_passed": qc_ok}
+    # world：實際呼叫 plan_world_blueprint（use_llm=False 走決定性語意，不占 :8082），確認回傳 blueprint 檔
+    bp = world_server.plan_world_blueprint("verify surfaces small village", world_id="verify_surfaces_world",
+                                           world_size_m=128.0, chunk_size_m=64.0, use_llm=False)
+    world_ok = os.path.isfile(str(bp.get("blueprint_path") or ""))
+    return {"ok": bool(solved.get("converged")) and (qc_ok in (True, None)) and world_ok, "spatial_converged": solved.get("converged"),
+            "qc_passed": qc_ok, "world_blueprint_ok": world_ok, "world_tools": sorted(world_server.TOOL_REGISTRY)}
 
 
 def _check_hermes_cli() -> dict[str, Any]:

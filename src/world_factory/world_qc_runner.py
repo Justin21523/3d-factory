@@ -461,10 +461,13 @@ def run_world_qc_and_walkthrough(
             "detail": f"std={w5_three['pixel_std']}, buildings={buildings_cnt}, max_h={max_bld_h}m, trees={tree_cnt}, cam_inside={cam_inside}, span={explored_span}m, roofFade={any_roof}, barrelShatter={any_barrel}, portal={any_portal}, water={'n/a' if not water.get('enabled') else str(water.get('visible')) + '(' + str(water.get('inViewFrames')) + 'f)'}, vlm={vlm_res.get('ok')}",
         })
         max_float_m = float(t_stats.get("maxBuildingFloatM", 0.0))
-        legacy_tokens = ("Embervale", "Sir Whiskers", "Archmage Elio", "Ancient Moss Chest")
+        # 含 HUD 第 0 幀初值（index.html）：v26 前 quest-text 寫死 Cat Knight／Village Plaza，直到第一次互動才換掉
+        legacy_tokens = ("Embervale", "Sir Whiskers", "Archmage Elio", "Ancient Moss Chest", "Cat Knight", "Village Plaza",
+                         "Moss Chest", "East Ruins")
         leaks: list[str] = []
         if "embervale" not in str(bp["world_id"]).lower():
-            for fname in (os.path.join(world_dir, "threejs_app", "cozy_rpg_app.js"), os.path.join(world_dir, "assembled_scene.json")):
+            for fname in (os.path.join(world_dir, "threejs_app", "cozy_rpg_app.js"), os.path.join(world_dir, "threejs_app", "index.html"),
+                          os.path.join(world_dir, "assembled_scene.json")):
                 if os.path.isfile(fname):
                     with open(fname, "r", encoding="utf-8") as lf:
                         txt = lf.read()

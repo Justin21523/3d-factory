@@ -66,6 +66,35 @@ def _rel(path: str) -> str:
     return os.path.relpath(path, OUT_DIR)
 
 
+def _p39_card() -> str:
+    """P3-9 FinalLock：法杖冷色發光補做、零雲端冒煙、上採樣預判（資料皆讀實際報告檔）。"""
+    parts = []
+    wand = os.path.join(REPO, "artifacts", "published", "prop", "steam_tesla_coil_wand_v26b")
+    js_p = os.path.join(wand, "job_state.json")
+    if os.path.isfile(js_p):
+        st = json.load(open(js_p, encoding="utf-8"))
+        em = (st.get("stages") or {}).get("emissive") or {}
+        vlm_p = os.path.join(wand, "tier2_vlm_audit.json")
+        vlm = json.load(open(vlm_p, encoding="utf-8")).get("verdict", {}) if os.path.isfile(vlm_p) else {}
+        cmp_jpg = os.path.join(TA, "p39_wand_concepts_before_after.jpg")
+        parts.append(f"<h3>法杖 <code>steam_tesla_coil_wand_v26b</code>（v26b 跑完後補做，不算首過）：{html.escape(st.get('status', ''))}</h3>"
+                     f"<p>emissive：mode={html.escape(str(em.get('projection_mode')))}、projected_ratio={em.get('projected_ratio')}、"
+                     f"IoU={em.get('silhouette_iou')}；VLM confidence={vlm.get('confidence')}、defects={html.escape(json.dumps(vlm.get('defects'), ensure_ascii=False))}</p>"
+                     f"<div class=\"frames\"><figure><img src=\"{_rel(cmp_jpg)}\" loading=\"lazy\" alt=\"wand concepts\"/><figcaption>左：v26b 原概念圖（細電弧）；右：P3-9 魔法發光提示</figcaption></figure>"
+                     f"<figure><img src=\"{_rel(os.path.join(wand, 'qc_sheet.jpg'))}\" loading=\"lazy\" alt=\"wand qc\"/><figcaption>發佈版 QC sheet</figcaption></figure></div>")
+    sm_p = os.path.join(REPO, "artifacts", "smoke_p39", "local_zero_cloud_smoke_report.json")
+    if os.path.isfile(sm_p):
+        sm = json.load(open(sm_p, encoding="utf-8"))
+        s = sm.get("summary", {})
+        rows = "".join(f"<tr><td>{html.escape(srv)}</td><td>{html.escape(c['tool'])}</td><td class={'ok' if c['ok'] else 'bad'}>{'OK' if c['ok'] else 'FAIL'}</td><td>{c['elapsed_s']}</td></tr>"
+                       for srv, v in sm.get("servers", {}).items() for c in v.get("calls", []))
+        parts.append(f"<h3>零雲端冒煙（MCP stdio，{html.escape(sm.get('finished_at', ''))}）：all_ok={sm.get('all_ok')}</h3>"
+                     f"<p>工具 {s.get('tools_ok')}/{s.get('tools_called')}（列出 {s.get('tools_listed_total')}）、:8082 {sm.get('local_llm_8082', {}).get('ok')}、"
+                     f"Hermes {sm.get('hermes_bridge', {}).get('ok')}、非 loopback 連線攔截 {s.get('zero_cloud_violations')} 次</p>"
+                     f"<table><tr><th>server</th><th>tool</th><th>result</th><th>s</th></tr>{rows}</table>")
+    return f'<section class="card"><h2>P3-9 FinalLock</h2>{"".join(parts) or "<p>尚未執行</p>"}</section>' if parts else ""
+
+
 def main() -> int:
     reports = sorted(glob.glob(os.path.join(TA, "stage_*.json")))
     if not reports:
@@ -102,6 +131,9 @@ def main() -> int:
             cert_p = os.path.join(wdir, "world_gate_certificate.json")
             cert = json.load(open(cert_p, encoding="utf-8")) if os.path.isfile(cert_p) else {}
             mp4 = os.path.join(wdir, "witness", "walkthrough_threejs.mp4")
+            if not os.path.isfile(mp4):  # 2026-12-18 08:25 起部分 witness 被外部改名為 walkthrough_threejs<N>.mp4（非本產線所為）
+                alt = sorted(glob.glob(os.path.join(wdir, "witness", "walkthrough_threejs*.mp4")))
+                mp4 = alt[0] if alt else mp4
             video = (f'<video controls muted loop playsinline preload="metadata" src="{_rel(mp4)}"></video>'
                      if os.path.isfile(mp4) else "<p>no video</p>")
             frames = ""
@@ -182,6 +214,7 @@ figure{{margin:0}}figcaption{{font-size:12px}}code{{color:#93c5fd}}</style></hea
 <p>資料來源：<code>artifacts/timed_acceptance/*.json</code>（真實計時）、各世界 <code>world_gate_certificate.json</code>。</p>
 <section class="card"><h2>Stage 3A 單主題快篩（各輪）</h2>{_bar_svg(rows_3a, 45 * 60) if rows_3a else ''}{check_table([d['themes'][0] for d in s3a if d.get('themes')])}</section>
 <section class="card"><h2>Stage 3B 五大主題全量大考</h2>{s3b_summary}{_bar_svg(rows_3b, 45 * 60) if rows_3b else '<p>尚未完成</p>'}{check_table([t for d in s3b for t in d.get('themes', [])])}</section>
+{_p39_card()}
 <section class="card"><h2>修正後世界重編（不計入 3B 從零計時；資產沿用 v25 從零生成結果）</h2>{rec_summary or '<p>尚未執行</p>'}</section>
 <h2>五座世界（修正後重編）：1080p 實玩錄影與 4 幀 VLM 審計</h2>{world_cards or '<p>尚未完成</p>'}
 <h2>3B 從零原始審計幀（修正前，滑鼠停留可看 VLM 缺陷描述）</h2>{orig_cards or '<p>無</p>'}

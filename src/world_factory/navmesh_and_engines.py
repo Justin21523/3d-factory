@@ -355,6 +355,16 @@ script = ExtResource("1_main")
     return {"godot_project_dir": godot_dir, "main_tscn": os.path.join(godot_dir, "main.tscn")}
 
 
+def tool_display_label(asset_id: str) -> str:
+    """forge_obsidian_war_axe_v26b → Obsidian War Axe（去掉主題前綴與版本後綴）。"""
+    import re as _re
+    base = _re.sub(r"(_v\d+[a-z]*|_t\d+[a-z]*_r\d+)$", "", str(asset_id or ""))
+    parts = [p for p in base.split("_") if p]
+    if len(parts) >= 3:
+        parts = parts[1:]
+    return " ".join(p.capitalize() for p in parts) or "Tool"
+
+
 def deploy_threejs_world(blueprint_path: str, assembled_scene_path: str, scatter_path: str) -> dict[str, Any]:
     """Generate offline Three.js 0.187.0 open-world viewer with InstancedMesh, FogExp2, NLA NPCs, and lock-step QA hook."""
     with open(blueprint_path, "r", encoding="utf-8") as f:
@@ -520,7 +530,7 @@ def deploy_threejs_world(blueprint_path: str, assembled_scene_path: str, scatter
                 for k, v in (scene.get("player_avatars") or {}).items()
             },
             "tools": {
-                k: {"asset_id": v["asset_id"], "glb": os.path.relpath(v["web_glb"], app_dir), "target_height_m": tool_heights.get(k, 0.70)}
+                k: {"asset_id": v["asset_id"], "label": tool_display_label(v["asset_id"]), "glb": os.path.relpath(v["web_glb"], app_dir), "target_height_m": tool_heights.get(k, 0.70)}
                 for k, v in (scene.get("tools") or {}).items()
             },
         })
@@ -530,8 +540,8 @@ def deploy_threejs_world(blueprint_path: str, assembled_scene_path: str, scatter
     is_rpg = bool(scene.get("rpg_mode"))
     app_script = "./cozy_rpg_app.js" if is_rpg else "./world_app.js"
     rpg_ui = """
-  <div id="quest-box"><b>Main Quest:</b> <span id="quest-text">1. Talk to Cat Knight in Village Plaza [E]</span></div>
-  <div id="tool-bar">[1] Wooden Sword &nbsp;|&nbsp; [2] Glow Lantern &nbsp;|&nbsp; [3] Magic Wand &nbsp;|&nbsp; [F] Swing &nbsp;|&nbsp; [E] Interact &nbsp;|&nbsp; [C] Switch Avatar</div>
+  <div id="quest-box"><b>Main Quest:</b> <span id="quest-text">Loading quest...</span></div>
+  <div id="tool-bar">[1] <span id="tool-label-sword">Tool 1</span> &nbsp;|&nbsp; [2] <span id="tool-label-lantern">Tool 2</span> &nbsp;|&nbsp; [3] <span id="tool-label-wand">Tool 3</span> &nbsp;|&nbsp; [F] Swing &nbsp;|&nbsp; [E] Interact &nbsp;|&nbsp; [C] Switch Avatar</div>
   <div id="dialogue-box" style="display:none;"><b id="dlg-speaker"></b><p id="dlg-text"></p></div>
 """ if is_rpg else ""
     index_html = f"""<!doctype html>
@@ -815,7 +825,7 @@ function getTerrainYDry(x, z) {
   const r = Math.hypot(x, z);
   const micro = 0.06 * Math.sin(x * 0.05) * Math.cos(z * 0.05);
   if (r <= 34.0) return pz + micro;
-  // Keep West Woods & East Ruins gameplay corridors gentle up to r=44
+  // Keep west and east gameplay corridors gentle up to r=44
   let corridorMask = 1.0;
   if (Math.abs(z) < 12.0 && Math.abs(x) < 44.0) {
     corridorMask = smoothstep(36.0, 46.0, Math.abs(x));
@@ -1163,7 +1173,7 @@ for (const b of manifest.buildings || []) {
   }
 }
 
-// 2. Plaza props, Fences, Boulders, Ruins Arches, Moss Chest, Multi-Layer Portal
+// 2. Plaza props, Fences, Boulders, Ruins Arches, Relic Chest, Multi-Layer Portal
 for (const p of manifest.plaza_props || []) {
   const g = await loadAsset(p.glb);
   const { root } = placeNormalizedToHeight(g.scene, p.x, p.z, p.yaw || 0, p.target_height_m || 1.5);
@@ -1417,7 +1427,7 @@ function triggerSwing() {
       if (bi.meta.has_key) {
         gameState.hasKey = true;
         gameState.questStep = Math.max(gameState.questStep, 4);
-        questTextEl.textContent = '4. Open the Moss Chest & activate Portal in East Ruins [E]';
+        questTextEl.textContent = `4. Open ${relicSpeaker} & activate Portal [E]`;
       }
     }
   }
@@ -1428,6 +1438,12 @@ const themeTitle = manifest.theme_name || manifest.world_id;
 const guardianSpeaker = td.guardian_name || `${themeTitle} Guardian`;
 const keeperSpeaker = td.keeper_name || `${themeTitle} Keeper`;
 const relicSpeaker = td.relic_name || `${themeTitle} Relic Vault`;
+// 第 0 幀 HUD 只有中性初值（Loading quest...／Tool 1–3），這裡依本主題 manifest 填入，避免舊主題字眼殘留
+questTextEl.textContent = `1. Talk to ${guardianSpeaker} in ${themeTitle} [E]`;
+for (const [tk, tMeta] of Object.entries(manifest.tools || {})) {
+  const el = document.getElementById(`tool-label-${tk}`);
+  if (el && tMeta.label) el.textContent = tMeta.label;
+}
 
 function triggerInteract() {
   for (const a of npcActors) {

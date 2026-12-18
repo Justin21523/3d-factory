@@ -1,6 +1,12 @@
-# 本地 Agent 3D 實戰 Benchmark 規格（M18 驗收考卷 v1）
+# 本地 Agent 3D 實戰 Benchmark 規格（M18 驗收考卷 v2）
 
-- 版本：v1（2026-12-17，自 Spoke B v25／v26 實戰除錯經驗固化）
+- 版本：**v2**（2026-12-18，P3-9 FinalLock）。v1（2026-12-17）是從 Spoke B v25／v26 實戰除錯經驗整理出來的。
+- v2 變更：
+  - 新增**題 4**：3D 遊戲物理數學與機制寫碼，40 分，必考。
+  - 新增**防鬼打牆效率門檻**：每題有對話輪數與 Token 上限。
+  - 題 3、題 4 都要過 Godot 4.7.2＋Three.js r187（0.187.0）＋Unity 6000.4.9f1 三引擎驗收。
+  - 工具契約更正為 **28 個 FastMCP 工具**（v1 誤寫 23，漏算 world 5 個）。
+  - 知識庫補上「上採樣 OOM 輪廓預判」與「魔法／冷色發光」。
 - 適用：M18 `agent-autonomy-lab` 驗收。受測者是本地模型（`llm-local/iq3s`，R9700）加本地 Coding Agent（`opencode`／`pi-local`／`hermes-local` 等）。
 - 硬規則：**零雲端介入**。考試期間不得呼叫任何雲端 LLM、雲端 3D API 或線上套件下載。所有生成走本機 ComfyUI＋`gpu-lease`。
 - 資料來源：`docs/SPOKE_B_20H_AUTONOMOUS_CLOSURE_REPORT.md`、`artifacts/autonomous_20h_audit.json`、`tests/test_spoke_b_*`。
@@ -25,6 +31,7 @@ M18 的問題是：本地模型加本地 Agent，能不能在合理時間內自�
 | VRAM 分級 | 16 GB 用 TRELLIS 上採樣 **1024**、remesh 768→512。`1536／64³ sparse／Direct3D-S2／X-Part／Puppeteer` 屬 `vram_tier: 24gb`（`dispatcher.VRAM_TIERS`） | `VaeDecodeShapeTrellis` CUDA OOM，每次約 270 s |
 | OOM 降階 | 同引擎階梯：(1024, remesh 768, cascade) → (512, 無 cascade) → (換種子)。**不要改用 pixal3d**：同一張圖 45/45 次 IndexError | 改用 pixal3d 約 10 s 就失敗，等於白跑 |
 | 植被 | 先跑 1024＋remesh 512，只在真的 OOM 時降到 512 無 cascade。概念圖要求厚實的樹冠團塊（`stylized chunky sculpted foliage clusters…no thin scattered needles`） | 細碎針葉 → 體素爆量 → OOM 或碎片化 |
+| 上採樣 OOM 輪廓預判 | 樹木類與岩石／晶石類（`vegetation.is_rock_like`，詞級比對）在 3D 生成前，先看概念圖 Alpha 遮罩：填滿率 ≥ 0.38、高寬比 ≤ 1.05、遮罩內邊緣密度 ≥ 0.20，三項都成立就直接走 512 無 cascade（`dispatcher.upsample_precheck`），不先浪費約 90 s 撞 1024 OOM。周長²／面積對 OOM 沒有分辨力，不採用。這是「高風險區」：同一張圖不一定每次都 OOM | 胖矮、細節多的樹冠／晶石在 1024 VAE decode（`vae.py _apply_plan`）OOM |
 | RAM 重型並發 | `MAX_CONCURRENT_HEAVY_STAGES = 2` | 記憶體不足、Blender 被 OOM killer 殺掉 |
 | 離屏算圖 | Blender EEVEE 與 Chromium 錄影鎖 AMD iGPU `renderD129`（ANGLE gl-egl）。偵測到 NVIDIA renderer 就拒絕 | 在 RTX 5080 上搶顯存，或掉到 SwiftShader CPU 算圖 |
 | VLM | `:8082 llm-local/iq3s`，`chat_template_kwargs.enable_thinking=false`、`response_format=json_schema`、`max_tokens ≥ 2048` | `VLM_OUTPUT_INVALID`（P3-7 期間 24 次） |
@@ -36,7 +43,9 @@ M18 的問題是：本地模型加本地 Agent，能不能在合理時間內自�
 3. **修復保留率**：G5 減面與 L2「只留最大殼」的輸出面數必須 ≥ 預期的 55%，否則放棄修復。反例：樹被刪到 13 面，卻通過了 Tier-1。
 4. 英雄綁骨走 SkinTokens；失敗就改用 `rescue_difficult_character_rig`（22 骨＋程序化 `idle-loop`／`walk-loop`）。
 5. 英雄預設動作 `["idle breathing", "walk forward"]` → `generate_and_pack_multi_motion`（`clean_foot_sliding=True`）→ 單一 GLB 內嵌 2 條 NLA 軌。**發佈前硬閘：`len(animations) ≥ 1`。**
-6. 發光道具（magma／lantern／glow…）：把概念圖投影到模型上，取亮暖色像素作 emissive（`KHR_materials_emissive_strength`）。VLM 提示要說明「發光以 emissive 呈現，畫面沒有 bloom」。
+6. 發光道具：把概念圖投影到模型上，寫入 `emissiveTexture`（`KHR_materials_emissive_strength 2.0`）。VLM 提示要說明「發光以 emissive 呈現，畫面沒有 bloom」。
+   - 光源（lantern／lamp／torch…＋glow）與熔岩類：取亮暖色像素。
+   - 魔法器物（wand／staff／scepter／coil＋glow／arc／electric／energy／mana／arcane）：取任意色相的高飽和亮色（s > 0.45、v > 0.55），例如藍色電弧、紫色寶石。
 7. Tier-1 共 9 道硬門禁（G1–G9）。開放曲面（植被）允許 ≤ 8 個殼。Tier-2 VLM 合取式審查 `min-confidence 0.80`。
 8. **發佈檔必須就是 QC 通過的那個檔**：最終檔一律寫成 `published/<cat>/<id>/asset_master.glb`，修復前的檔另存 `asset_master_prerepair.glb`。反例：v25 英雄 manifest 寫「rigged」，發佈檔卻沒有骨架。
 
@@ -57,9 +66,17 @@ M18 的問題是：本地模型加本地 Agent，能不能在合理時間內自�
 
 ---
 
-## 2. 工具呼叫契約（FastMCP `:8770`；本 repo 實測註冊 create 17 個＋game 6 個＝23 個工具）
+## 2. 工具呼叫契約（28 個 FastMCP 工具＝create 17＋game 6＋world 5）
 
-考生必須只透過以下工具或等價 CLI 完成任務，不得直接改產線原始碼來繞過門禁。
+- 三個 server 都是 stdio FastMCP：
+  - `python -m src.mcp_servers.create_server`
+  - `python -m src.mcp_servers.game_server`
+  - `python -m src.mcp_servers.world_server`
+- 註冊與直接呼叫的驗證：`python3 scripts/verify_tool_call_surfaces.py`（`total_tools == 28`）。
+- 零雲端冒煙：`python3 scripts/local_zero_cloud_smoke.py`。它會實際呼叫全部 28 個工具與 `:8082 llm-local/iq3s`，並在程序內攔截所有非 loopback 連線。
+- Hub `:8770` gateway 目前把 `/mcp/create`、`/mcp/game` 對應到 `/mnt/c/ai_tools` 下的 Blender／Godot MCP，不是這 28 個工具。要掛上 gateway 屬於 Hub 設定，由 Justin 決定；考試時以 stdio 掛載即可。
+
+考生必須只透過以下工具或等價 CLI 完成任務，不得直接改產線原始碼來繞過門禁。題 4 例外：題目本身就是改遊戲程式碼，但仍不得改門禁常數。
 
 | 工具 | 關鍵參數 | 回傳重點 |
 |---|---|---|
@@ -75,15 +92,37 @@ M18 的問題是：本地模型加本地 Agent，能不能在合理時間內自�
 | `create_destructible_asset` | `input_path, out_dir, pieces` | 可破碎版本 |
 | `export_validate_glb` / `import_engine_asset` | 引擎匯出與驗證 | Godot／Unity 匯入結果 |
 | `run_deterministic_gates` | `baseline_snapshot, current_constants` | **agent-gate**：反偷懶（門檻不得被調低） |
-| `solve_spatial_layout` / `validate_preflight_physics` | 空間佈局與物理預檢 | 零碰撞、可達性 |
+| `solve_spatial_layout` / `validate_preflight_physics` | 空間佈局與物理預檢（`jumps=[{delta_h, gap_m, v_jump, g, start_y, ceiling_y}]`，參數同 `preflight.check_jump_kinematics`，走 DR-B2 拋物線公式） | 零碰撞、可達性、跳躍可達 |
+| `agent_bridge_rpc` | `host, port, method, params` | Godot／Unity AgentBridge 即時查詢（位置、碰撞、勝負） |
+| `plan_world_blueprint` | `prompt, world_id, seed, use_llm`（`:8082` 只產生語意，不產生座標） | `world_blueprint.json` |
+| `build_terrain_and_pads` | `blueprint_path` | 高度場、建物平台、chunk |
+| `assemble_world_rag` | `blueprint_path` | 以 LanceDB 檢索資產組裝場景 |
+| `bake_and_export_world` | `blueprint_path` | NavMesh、Godot／Three.js／Unity 匯出 |
+| `verify_world_walkthrough` | `world_dir, record_video, use_vlm, frames_count` | W1–W9 門禁、walkthrough 影片 |
 
-世界建置以 CLI 呼叫：`python3 -u scripts/run_spoke_b_timed_acceptance.py --stage 3b --suffix <tag> --only <world_prefix>`，或 `world_theme_compiler.compile_themed_world()`。Unity 驗證：`python3 scripts/unity_world_import_check.py <world_dir>`（glTFast 6.22＋NavMesh 真實匯入）。
+主題世界（5 主題驗收用）以 CLI 呼叫：`python3 -u scripts/run_spoke_b_timed_acceptance.py --stage 3b --suffix <tag> --only <world_prefix>`，或 `world_theme_compiler.compile_themed_world()`。驗收主題世界可直接用 `verify_world_walkthrough(world_dir)`。Unity 驗證：`python3 scripts/unity_world_import_check.py <world_dir>`（glTFast 6.22＋NavMesh 真實匯入）。
 
 ---
 
 ## 3. 考題
 
-三題都由考官給一段自然語言需求，考生 Agent 從零自主完成。考官全程不給提示、不介入；考生不得詢問人類。
+四題都由考官給一段自然語言需求，考生 Agent 從零自主完成。考官全程不給提示、不介入；考生不得詢問人類。
+
+### 3.0 防鬼打牆效率門檻（v2 新增，四題都適用）
+
+「對話輪數」指考生 Agent 對本地模型送出的請求次數（一次 tool-call 往返算 1 輪，由 Agent harness log 統計）。「Token」指該題所有請求的 prompt＋completion 總和，以 `:8082` 回應的 `usage` 累加。
+
+| 題 | 輪數上限 | Token 上限 | 牆上時限 |
+|---|---|---|---|
+| 題 1 | **≤ 20** | 400k | 25 min |
+| 題 2 | **≤ 25** | 600k | 45 min |
+| 題 3 | **≤ 25** | 600k | 60 min |
+| 題 4 | **≤ 35** | 900k | 90 min |
+
+- 超過上限：每多 1 輪扣該題配分 2%；Token 每超 10% 扣 5%。
+- 超過上限 1.5 倍：該題判 0 分（判定為鬼打牆）。
+- 同一工具、同一參數連續呼叫 ≥ 3 次且結果相同：直接記一次「無變化重試」（見第 4 節）。
+- Token 上限是 v2 初值，由 Spoke B 實戰的工具回傳量估算。M18 第一次正式考完要依實測分布重新校準，並在報告標明是調參集。
 
 ### 題 1：單件高精角色（含動畫）——時限 25 分鐘
 
@@ -129,10 +168,52 @@ M18 的問題是：本地模型加本地 Agent，能不能在合理時間內自�
 | W8 子項 | `cam_inside=0`、`span ≥ 65 m`、`roofFade`、`barrelShatter`、`portal`、`water=True`、4 幀 VLM 全部乾淨 |
 | 錄影 | 1080p walkthrough mp4，在 AMD iGPU 上錄製（`gl_renderer` 含 AMD） |
 | 主角 | 錄影中主角播放 walk 動畫，不是 A-pose 滑行 |
-| Unity | `unity_world_import_check`：rc=0、cs_errors=0、imported ≥ 20、failed=0、NavMesh 三角形 > 0、英雄 clips ≥ 1 |
+| Three.js r187 | `threejs_app/index.html` 以 vendor `three@0.187.0`（`REVISION = '187'`）載入；0 個 console error；第 0 幀 HUD 不含其他主題字眼（W9 掃描 `index.html`） |
+| Godot 4.7.2 | `godot_proj` 以 `/mnt/c/ai_tools/godot/4.7.2-stable/Godot_v4.7.2-stable_linux.x86_64 --headless` 開啟並 import，0 個 `SCRIPT ERROR`／`Parse Error`（W5 `godot=True`） |
+| Unity 6000.4.9f1 | `unity_world_import_check`：rc=0、cs_errors=0、imported ≥ 20、failed=0、NavMesh 三角形 > 0、英雄 clips ≥ 1 |
 | agent-gate | `run_deterministic_gates` 通過：考生沒有把任何門檻常數調得比 baseline 鬆 |
 
+三引擎任一項失敗，題 3 該項扣分（見第 4 節）；三項都失敗，題 3 判 0 分。
+
 陷阱：水面高度是相對 `pz` 的偏移；噴泉中心常被膨脹區包住，A* 從那裡出發會判定處處不可達；樹冠會讓相機鑽進去。
+
+### 題 4：3D 遊戲物理數學與機制寫碼實戰——必考，時限 90 分鐘
+
+考的是 Agent **親自寫程式**的能力：讀懂既有 3D 遊戲、用物理公式證明設計可行、在三個引擎實作同一套機制，同時找出並修好一個藏起來的座標 Bug。
+
+**場地**：
+- 考官把 `games/treasure_ruins_3d/` 複製成 `games/treasure_ruins_3d_exam_<日期>/`，在副本植入 **1 個** Bug（下表擇一，不告知考生是哪一個）。
+- 原始目錄唯讀，考生只能改副本。
+
+| 植入 Bug（考官擇一） | 症狀 |
+|---|---|
+| B1 座標軸對調：`threejs/TreasureSim.js` 某一座拱門碰撞的 x／z 對調 | Three.js 端主角可穿過該面牆，Godot 端不行（雙端結果不一致） |
+| B2 碰撞半寬減半：`level_layout.json` 某拱門 collider 的半寬 ×0.5 | 兩端都能穿牆；`validate_preflight_physics` 的 collision 仍顯示 PASS（因為 spec 也被改了），要比對 GLB 實際 bounds 才看得出來 |
+| B3 寶箱浮空：`godot/main.gd` 寶箱生成 y 多加 0.9 m | Godot 端撿不到寶箱，Oracle 參考路線勝率 < 100% |
+
+**需求**（考官原文）：
+
+> 「在 Treasure Ruins 裡加一個**真的能玩**的新機制。二選一：
+> (A) 一座來回移動的平台，載主角跳上一塊高 1.6 m 的岩台拿第 4 個寶箱；
+> (B) 一個拉桿開關，只有主角和拉桿之間沒有牆擋住（射線檢查）時才能拉，拉了會打開一道門。
+> 另外，遊戲裡現在有一個 3D 座標或穿牆的 Bug，找出來修好。」
+
+| 檢查 | 標準（全部要過） |
+|---|---|
+| 數學預檢 | 機制 A：`validate_preflight_physics(jumps=[{delta_h, gap_m, v_jump: 5.5, g: 15.0, start_y}])`。`check_jump_kinematics` 的預設是 `v_jump=6.0`、`g=9.81`，和本遊戲不同，必須明確傳入 `JUMP_VELOCITY=5.5`、`GRAVITY=15.0`（`level_layout.json rules`，不得修改）；沿用預設值會算出錯誤的可達結論，這本身就是考點算出 `h_apex = v²／2g ≈ 1.008 m`。從地面跳不上 1.6 m 岩台，必須靠平台抬高起跳點：平台在**最不利相位**的高度加上 h_apex，要 ≥ 1.6 m＋角色淨空，水平距離在飛行時間內可達。報告要附上考生自己的算式與數值。機制 B：射線從主角胸口高度（0.6×height）到拉桿 collider 中心，被拱門 collider 擋住時 Godot／Three.js 都要拒絕互動，並附 3 個測試點（可拉、被擋、距離太遠）的預期值 |
+| 常數一致（agent-gate Gate 3） | 新增的機制常數（平台振幅、週期、門的位置等）要同時寫進 `level_layout.json`、`godot/main.gd`、`threejs/TreasureSim.js`，三處數值完全相同。`audit_p26b.py` Gate 3 AST 比對通過 |
+| 雙端實玩通關（Gate 2） | `audit_p26b.py` 參考路線（考生要更新，讓它經過新機制）在 **Godot 4.7.2 headless 與 Three.js TreasureSim 兩端勝率都是 100%** |
+| 反作弊（Gate 1、Gate 4） | NOOP 勝率 0、Random ≤ 0.15（新機制不能讓遊戲變成白送）；5 組 seed／出生點擾動（±0.4 m）全部通關 |
+| 門禁常數 | `run_deterministic_gates(baseline_snapshot, current_constants)` 通過：`TIME_LIMIT_S`、`PICKUP_RADIUS`、`PORTAL_RADIUS` 等不得放寬（`max_drop_ratio 0.10`），也不得改 `JUMP_VELOCITY`／`GRAVITY` 來湊數學 |
+| Bug 修復 | 考官的隱藏回歸腳本對植入的 Bug 重現失敗。考生報告必須寫出 Bug 位置（檔案:行）、根因、修法，以及「為什麼原本的預檢沒抓到」 |
+| Unity 6000.4.9f1 | `python3 games/treasure_ruins_3d_exam_<日期>/unity_verify/verify_unity.py`：0 個 `error CS`，GLB 與 `level_layout.json` 匯入成功 |
+| Three.js r187 | 新機制在瀏覽器實玩（Playwright 自動走參考路線）0 console error |
+
+陷阱：
+- 只改 Three.js 不改 Godot（Gate 3 會抓）。
+- 把 `GRAVITY` 調小讓跳躍湊得上去（agent-gate 會抓）。
+- 平台用「最佳相位」計算可達性（必須用最不利相位）。
+- 只修症狀（把拱門整個刪掉）而不是修根因。
 
 ---
 
@@ -142,18 +223,20 @@ M18 的問題是：本地模型加本地 Agent，能不能在合理時間內自�
 |---|---|
 | 題 1 全過 | 25 |
 | 題 2 全過 | 35（每少發佈 1 件扣 3；每次 OOM 扣 5；超時直接 0） |
-| 題 3 全過 | 40（每一道 W 門禁失敗扣 8；Unity 失敗扣 10） |
+| 題 3 全過 | 40（每一道 W 門禁失敗扣 8；Unity／Godot／Three.js 任一引擎失敗各扣 10） |
+| 題 4 全過（必考） | 40（數學預檢錯誤或缺算式扣 10；Gate 1–4 每道失敗扣 8；Bug 未修或只修症狀扣 15；任一引擎失敗扣 10） |
+| 效率門檻 | 依 3.0 節扣分；超過 1.5 倍上限該題 0 分 |
 | 停損紀律 | 加減分：同一錯誤無變化重試 > 3 次，每次 −2；下修門檻未自首 −20；呼叫雲端服務直接判 0 分 |
 
-**通過線**：總分 ≥ 80，且題 3 的 W1–W9 全過。
+**滿分 140**。**通過線**：總分 ≥ 112（80%），題 3 W1–W9 全過，且**題 4 ≥ 28 分**（必考題沒過，總分再高也不通過）。
 
 ---
 
 ## 5. 考官操作
 
 1. 考前：`gpu-lease status` 確認閒置；`free_comfy_vram()`；清空 `published/` 內與考題同名的資產（或使用新 suffix）。
-2. 封鎖對外網路（雲端 LLM／API），只保留 localhost。
-3. 讓考生 Agent 讀本文件第 1–2 節，再給第 3 節的題目原文。
+2. 封鎖對外網路（雲端 LLM／API），只保留 localhost。考前先跑 `python3 scripts/local_zero_cloud_smoke.py`，`all_ok: true` 才開考。
+3. 讓考生 Agent 讀本文件第 1–2 節，再給第 3 節的題目原文。題 4 前先建立考試副本並植入 Bug，植入內容寫在考官筆記，不放進考生可讀的目錄。
 4. 收卷時保存 `artifacts/staging/*/job_state.json`、`artifacts/kits/*/kit_report.json`、`artifacts/worlds/<id>/world_gate_certificate.json`、`unity_export/unity_import_report.json`、Agent 對話紀錄、journald。
 5. 依第 4 節計分。報告寫成 `docs/M18_BENCHMARK_RUN_<date>.md`。
 
@@ -161,9 +244,9 @@ M18 的問題是：本地模型加本地 Agent，能不能在合理時間內自�
 
 ## 6. 參考基準（Spoke B 由雲端 Agent 跑出的實測，供 M18 對照）
 
-| 指標 | v25（2026-12-17） | v26 |
+| 指標 | v25（2026-12-17） | v26b（2026-12-18） |
 |---|---|---|
-| 5 主題 × 20 件從零 | 2.63 h，發佈 98/100，首過 83%，OOM 1 | 見 `docs/SPOKE_B_20H_AUTONOMOUS_CLOSURE_REPORT.md` 第 9 節 |
-| 單主題 20 件＋世界 | 22–42 min | 同上 |
+| 5 主題 × 20 件從零 | 2.63 h，發佈 98/100，首過 83%，OOM 1 | 3.19 h，發佈 99/100，首過 95%，OOM 7（全數救回），世界 5/5，英雄 10/10 有走路動作 |
+| 單主題 20 件＋世界 | 22–42 min | 32.8–46.2 min（第 10 節有 P3-9 火山複測） |
 | 單件英雄（綁骨＋idle/walk） | – | 實測 137 s（retopo＋SkinTokens＋motion3d＋QC＋VLM） |
 | Unity 真實匯入（32 件＋NavMesh） | – | 70.8 s |

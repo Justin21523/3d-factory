@@ -42,6 +42,13 @@ _DTYPES = {5120: np.int8, 5121: np.uint8, 5122: np.int16, 5123: np.uint16, 5125:
 
 LIGHT_NOUNS = ("lantern", "lamp", "torch", "brazier", "candle", "beacon", "gaslight", "orb", "lightpost")
 MOLTEN_WORDS = ("magma", "lava", "molten")
+# 魔法／能量器物（v26b 法杖 VLM 三輪都退件「缺少發光藍色電弧環」）：器物名詞＋能量詞同時出現才算，顏色不限暖色
+MAGIC_NOUNS = ("wand", "wands", "staff", "staves", "scepter", "scepters", "sceptre", "sceptres", "coil", "coils")
+ENERGY_WORDS = ("glow", "glows", "glowing", "arc", "arcs", "electric", "electrical", "energy", "mana", "arcane",
+                "luminous", "lightning", "plasma", "crackling")
+# 投影時「亮色」門檻（冷色或任意色相）：比暖色寬一點，電弧／寶石常是 s≈0.5
+BRIGHT_S_MIN = 0.45
+BRIGHT_V_MIN = 0.55
 
 
 def emissive_intent(asset_id: str, prompt: str) -> dict[str, bool]:
@@ -53,14 +60,15 @@ def emissive_intent(asset_id: str, prompt: str) -> dict[str, bool]:
     except ImportError:
         from src.asset_factory.vegetation import is_vegetation  # type: ignore
     if is_vegetation(asset_id, prompt):
-        return {"any": False, "warm": False, "glow": False, "core": False}
+        return {"any": False, "warm": False, "glow": False, "core": False, "magic": False}
     light = bool(words & set(LIGHT_NOUNS)) or "jack-o-lantern" in hay
     molten = bool(words & set(MOLTEN_WORDS))
     glowing = any(k in hay for k in GLOW_KEYWORDS)
-    if not (molten or (light and glowing)):
-        return {"any": False, "warm": False, "glow": False, "core": False}
+    magic = bool(words & set(MAGIC_NOUNS)) and bool(words & set(ENERGY_WORDS))
+    if not (molten or (light and glowing) or magic):
+        return {"any": False, "warm": False, "glow": False, "core": False, "magic": False}
     warm = molten or any(k in words for k in ("ember", "fire", "flame", "amber", "orange", "candle", "torch", "brazier"))
-    return {"any": True, "warm": bool(warm), "glow": True, "core": bool(light)}
+    return {"any": True, "warm": bool(warm), "glow": True, "core": bool(light), "magic": bool(magic)}
 
 
 def concept_prompt_boost(asset_id: str, prompt: str) -> str:
@@ -70,6 +78,9 @@ def concept_prompt_boost(asset_id: str, prompt: str) -> str:
         return ""
     if it["warm"]:
         return ", the glowing core is hand-painted in bright saturated orange-yellow, clearly visible and bright, not dark"
+    if it.get("magic"):
+        return (", the glowing magical energy parts (arcs, rings, gems, runes) are hand-painted in bright saturated "
+                "luminous color, thick and clearly visible, high contrast against the darker body, not thin wisps")
     return ", the glowing parts are hand-painted in bright saturated luminous colors, clearly visible"
 
 
@@ -265,11 +276,13 @@ def _rasterize_positions(P: np.ndarray, UV: np.ndarray, T: np.ndarray, size: int
     return pos, valid, nrm
 
 
-def concept_projection_emissive(glb_doc: dict[str, Any], bin_: bytearray, concept_rgba: str, size: int) -> tuple[np.ndarray, dict[str, Any]] | None:
+def concept_projection_emissive(glb_doc: dict[str, Any], bin_: bytearray, concept_rgba: str, size: int,
+                                mode: str = "warm") -> tuple[np.ndarray, dict[str, Any]] | None:
     """把正面概念圖（白底／RGBA）沿最吻合的水平軸正交投影到模型上，取亮暖色像素作 emissive。
 
     TRELLIS 會把籠內的熔岩核心貼成暗色（v26 前實測：原始 base color 暖色像素 0%，概念圖卻是亮橘），
     投影時籠條落在概念圖的暗色籠條像素上，自然被排除。
+    mode="bright"：任意色相的高飽和亮色（s > BRIGHT_S_MIN、v > BRIGHT_V_MIN），給冷色電弧／魔法寶石用。
     """
     from PIL import Image
 
@@ -317,9 +330,14 @@ def concept_projection_emissive(glb_doc: dict[str, Any], bin_: bytearray, concep
     py = np.clip((ay0 + v * (ay1 - ay0)).astype(int), 0, rgba.shape[0] - 1)
     sample = rgba[py, px, :3]
     h, s_, vv = _rgb_to_hsv(sample)
-    warm = ((h <= 55) | (h >= 335)) & (s_ > 0.5) & (vv > 0.55) & valid & facing & alpha[py, px]
-    emis = np.where(warm[..., None], sample, 0.0)
-    return emis, {"projection": name, "silhouette_iou": round(iou, 3), "projected_warm_ratio": round(float(warm.mean()), 4)}
+    if mode == "bright":
+        color = (s_ > BRIGHT_S_MIN) & (vv > BRIGHT_V_MIN)
+    else:
+        color = ((h <= 55) | (h >= 335)) & (s_ > 0.5) & (vv > 0.55)
+    sel = color & valid & facing & alpha[py, px]
+    emis = np.where(sel[..., None], sample, 0.0)
+    return emis, {"projection": name, "projection_mode": mode, "silhouette_iou": round(iou, 3),
+                  "projected_ratio": round(float(sel.mean()), 4)}
 
 
 def inject_emissive(glb_in: str, glb_out: str, *, asset_id: str, prompt: str, concept_rgba: str | None = None) -> dict[str, Any]:
@@ -339,8 +357,9 @@ def inject_emissive(glb_in: str, glb_out: str, *, asset_id: str, prompt: str, co
     base_rgb = np.asarray(base, dtype=np.float32) / 255.0
     core = _core_face_uvs(doc, bin_) if (intent["core"] and CORE_GEOMETRY_ENABLED) else []
     emis, stats = build_emissive_map(base_rgb, intent, core)
-    if intent["warm"] and concept_rgba:
-        proj = concept_projection_emissive(doc, bin_, concept_rgba, base_rgb.shape[0])
+    if (intent["warm"] or intent.get("magic")) and concept_rgba:
+        proj = concept_projection_emissive(doc, bin_, concept_rgba, base_rgb.shape[0],
+                                           mode="warm" if intent["warm"] else "bright")
         if proj is not None:
             pe, pstats = proj
             stats.update(pstats)
@@ -382,6 +401,6 @@ def inject_emissive(glb_in: str, glb_out: str, *, asset_id: str, prompt: str, co
 VLM_EMISSIVE_NOTE = (
     " NOTE: this asset has an intended glowing/emissive part. Glow is delivered through an emissive texture "
     "(KHR_materials_emissive_strength); the contact sheet has no bloom, so a glowing core appears as a bright "
-    "warm/saturated area rather than casting light. Judge whether the glowing element is present and bright; "
+    "saturated area (warm like fire, or cool like electric arcs and magic gems) rather than casting light. Judge whether the glowing element is present and bright; "
     "do NOT fail the asset only because it does not emit real light or bloom."
 )

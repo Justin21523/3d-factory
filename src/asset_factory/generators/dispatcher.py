@@ -19,6 +19,7 @@ from __future__ import annotations
 import argparse
 import importlib.util
 import json
+import math
 import os
 import re
 import shutil
@@ -547,6 +548,71 @@ def is_vegetation(asset_id: str, prompt: str) -> bool:
     return _veg(asset_id, prompt, trees_only=True)
 
 
+# ── 上採樣 OOM 事前預判（概念圖輪廓）──────────────────────────────────────────────
+# 範圍：樹木類＋岩石／晶石類。v26b 的 7 次 OOM 全部發生在 1024 VAE decode（vae.py _apply_plan），
+# 其中 6 件不同資產都是「又胖又矮、內部細節多」的輪廓：Alpha 填滿率高、高寬比 <= 1、遮罩內邊緣密度高。
+# 校準（調參集＝v26b 100 件；保留集＝3A r1–r3／v25／v26 實際跑過 1024 的 184 件，OOM 由 ComfyUI journal 比對）：
+#   範圍內 調參集 17 件：命中 6/6、誤判 3（照樣走 512，少一點細節）；保留集 16 件：命中 1/1、誤判 4。
+# 限制：同一張概念圖不一定每次 OOM（v25 晶石 OOM、v26 同圖未 OOM），這是「高風險區」不是保證；
+# 範圍外的 OOM（柵欄、架子、英雄，保留集 7 件）輪廓預測不到，仍靠 run_3d_with_fallback 降級救回。
+# 周長平方／面積（compactness）與碎片數有計算並記錄，但對 OOM 沒有分辨力（棕櫚樹 C=49 未 OOM、晶石 C=1.6 OOM），不納入判斷。
+UPSAMPLE_RISK_THRESHOLDS: dict[str, float] = {"fill_min": 0.38, "aspect_max": 1.05, "edge_min": 0.20}
+
+
+def concept_silhouette_features(concept_rgba: str) -> dict[str, float]:
+    """概念圖 Alpha 遮罩特徵（長邊縮到 512 後計算，與原圖尺寸無關）。"""
+    import cv2  # type: ignore
+    import numpy as np
+
+    im = cv2.imread(concept_rgba, cv2.IMREAD_UNCHANGED)
+    if im is None or im.ndim != 3 or im.shape[2] != 4:
+        raise ValueError(f"concept is not RGBA: {concept_rgba}")
+    alpha, rgb = im[..., 3], im[..., :3]
+    scale = 512.0 / max(alpha.shape)
+    alpha = cv2.resize(alpha, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    rgb = cv2.resize(rgb, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
+    mask = (alpha > 127).astype(np.uint8)
+    area = int(mask.sum())
+    if area < 64:
+        return {"fill": 0.0, "aspect": 1.0, "edge": 0.0, "compactness": 0.0, "fragments": 0}
+    inner = cv2.erode(mask, np.ones((5, 5), np.uint8)) > 0
+    edges = cv2.Canny(cv2.cvtColor(rgb, cv2.COLOR_BGR2GRAY), 60, 150) > 0
+    contours, _ = cv2.findContours(mask, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_NONE)
+    perimeter = float(sum(cv2.arcLength(c, True) for c in contours))
+    stats = cv2.connectedComponentsWithStats(mask)[2]
+    _x, _y, w, h = cv2.boundingRect(mask)
+    return {
+        "fill": round(area / float(mask.size), 3),
+        "aspect": round(h / float(max(w, 1)), 3),
+        "edge": round(float((edges & inner).sum()) / float(max(int(inner.sum()), 1)), 3),
+        "compactness": round(perimeter ** 2 / (4.0 * math.pi * area), 2),
+        "fragments": int(sum(1 for a in stats[1:, 4] if a >= 20)),
+    }
+
+
+def upsample_precheck(asset_id: str, prompt: str, concept_rgba: str | None) -> dict[str, Any]:
+    """回傳 {in_scope, features, skip_upsample}。skip_upsample=True → 直接 512（無 cascade），不先撞 1024 OOM。"""
+    try:
+        from ..vegetation import is_rock_like
+    except ImportError:
+        if REPO_ROOT not in sys.path:
+            sys.path.insert(0, REPO_ROOT)
+        from src.asset_factory.vegetation import is_rock_like
+    in_scope = is_vegetation(asset_id, prompt) or is_rock_like(asset_id, prompt)
+    out: dict[str, Any] = {"in_scope": in_scope, "skip_upsample": False}
+    if not in_scope or not concept_rgba or not os.path.isfile(concept_rgba):
+        return out
+    try:
+        f = concept_silhouette_features(concept_rgba)
+    except Exception as exc:  # 讀不到圖就照常走 1024，交給降級階梯
+        out["error"] = f"{type(exc).__name__}: {exc}"[:200]
+        return out
+    t = UPSAMPLE_RISK_THRESHOLDS
+    out["features"] = f
+    out["skip_upsample"] = bool(f["fill"] >= t["fill_min"] and f["aspect"] <= t["aspect_max"] and f["edge"] >= t["edge_min"])
+    return out
+
+
 def concept_prompt_boosts(asset_id: str, prompt: str) -> str:
     try:
         from ..emissive_glow import concept_prompt_boost
@@ -873,6 +939,7 @@ def _run_comfy_worker(args: argparse.Namespace) -> int:
         free_comfy_vram()
 
     out_abs = os.path.abspath(args.out_glb)
+    precheck = upsample_precheck(str(args.tag or ""), str(args.prompt or ""), front_rgba)
     gen_res = run_3d_with_fallback(
         lambda engine, seed, tag: mesh_engines.generate(ns, engine, front_rgba, mv_rgbas, out_abs, seed, tag),
         profile,
@@ -881,6 +948,7 @@ def _run_comfy_worker(args: argparse.Namespace) -> int:
         tag=args.tag,
         reset=_reset_vram,
         low_vram_first=is_vegetation(str(args.tag or ""), str(args.prompt or "")),
+        skip_upsample=bool(precheck.get("skip_upsample")),
     )
     if not gen_res.get("ok"):
         raise RuntimeError(f"3D generation failed after fallback ladder: {str(gen_res.get('error'))[:600]}")
@@ -901,6 +969,7 @@ def _run_comfy_worker(args: argparse.Namespace) -> int:
         "elapsed_s": round(time.monotonic() - t0, 2),
         "vram_profile": {"upsample": TRELLIS_UPSAMPLE_RESOLUTION, "tier": ACTIVE_VRAM_TIER},
         "fallback": {k: gen_res.get(k) for k in ("attempts", "cascade", "oom", "fallback")},
+        "upsample_precheck": precheck,
     }
     print("DISPATCH_WORKER_OK " + json.dumps(meta, ensure_ascii=False))
     return 0
@@ -1045,7 +1114,7 @@ def install_trellis_vram_profile(ns: Any, *, item_timeout_s: int = DEFAULT_3D_IT
 
 
 def run_3d_with_fallback(generate, profile: dict[str, int], *, engine: str, seed: int, tag: str, reset,
-                         low_vram_first: bool = False) -> dict[str, Any]:
+                         low_vram_first: bool = False, skip_upsample: bool = False) -> dict[str, Any]:
     """Attempt ladder（同引擎，不再用 pixal3d：P3-7 實測對同一張圖 45/45 次 IndexError）：
     1) 1024 cascade + remesh 768  2) 1024 cascade + remesh 512 + 新 seed  3) 無 cascade（512 形狀）+ remesh 512
     """
@@ -1062,6 +1131,12 @@ def run_3d_with_fallback(generate, profile: dict[str, int], *, engine: str, seed
         ladder = [
             (engine, VEGETATION_REMESH, seed, 1),
             (engine, VEGETATION_REMESH, seed, 0),
+        ]
+    if skip_upsample:
+        # 概念圖輪廓預判為 1024 decode 高風險（upsample_precheck）：直接 512 形狀，不先浪費 ~90 s 撞 OOM
+        ladder = [
+            (engine, VEGETATION_REMESH, seed, 0),
+            (engine, VEGETATION_REMESH, seed + RETRY_SEED_STEP, 0),
         ]
     t0 = time.monotonic()
     errors: list[str] = []
@@ -1127,7 +1202,9 @@ def _run_batch_3d_worker(args: argparse.Namespace) -> int:
             tag=f"{_sanitize_tag(aid)}_b3d",
             reset=_reset_vram,
             low_vram_first=bool(item.get("low_vram_first")),
+            skip_upsample=bool((item.get("upsample_precheck") or {}).get("skip_upsample")),
         )
+        res["upsample_precheck"] = item.get("upsample_precheck") or {}
         marker = "BATCH_3D_OK " if res.pop("ok") else "BATCH_3D_ERR "
         print(marker + json.dumps({"asset_id": aid, "out_glb": out_glb, **res}), flush=True)
     try:
@@ -1338,6 +1415,7 @@ def batch_generate_3d(
             "engine": it.get("engine") or default_engine,
             "seed": int(it.get("seed", 42 + idx * 7)),
             "low_vram_first": bool(it.get("low_vram_first")),
+            "upsample_precheck": upsample_precheck(str(it["asset_id"]), str(it.get("prompt") or ""), it.get("front_rgba")),
         })
 
     if dry_run:

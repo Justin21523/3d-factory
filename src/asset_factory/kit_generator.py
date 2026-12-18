@@ -205,6 +205,8 @@ def run_theme_kit_batch(
         t_s2 = time.monotonic()
         raw_3d_map: dict[str, dict[str, Any]] = {}
         batch_oom_count = 0
+        precheck_512: list[str] = []
+        oom_assets: list[str] = []
         if not dry_run and batch:
             need_3d = [
                 {
@@ -214,6 +216,7 @@ def run_theme_kit_batch(
                     "engine": it.get("mesh_engine") or "trellis32",
                     "seed": int(it.get("seed", 42)),
                     "low_vram_first": _should_allow_open_surface(str(it["asset_id"]), str(it.get("prompt") or "")),
+                    "prompt": str(it.get("prompt") or ""),
                 }
                 for it in batch
                 if not it.get("input_path") and it.get("reference_images")
@@ -227,6 +230,8 @@ def run_theme_kit_batch(
                 )
                 raw_3d_map = b3d.get("items") or {}
                 batch_oom_count = int(b3d.get("oom_count") or 0)
+                precheck_512 = sorted(a for a, m in raw_3d_map.items() if (m.get("upsample_precheck") or {}).get("skip_upsample"))
+                oom_assets = sorted(a for a, m in raw_3d_map.items() if m.get("oom"))
                 for it in batch:
                     aid = _slug(it["asset_id"])
                     r3 = raw_3d_map.get(aid) or {}
@@ -264,7 +269,7 @@ def run_theme_kit_batch(
                 auto_run=False,
             )
             jobs.append(state)
-        stage_log.append({"stage": "2_ALL_3D_PERSISTENT_LEASE" + label, "count": len(jobs), "gen_failed": len(gen_failed), "oom_count": batch_oom_count, "elapsed_s": round(time.monotonic() - t_s2, 2)})
+        stage_log.append({"stage": "2_ALL_3D_PERSISTENT_LEASE" + label, "count": len(jobs), "gen_failed": len(gen_failed), "oom_count": batch_oom_count, "oom_assets": oom_assets, "precheck_512": precheck_512, "elapsed_s": round(time.monotonic() - t_s2, 2)})
 
         # Stage 3-4: Parallel CPU Retopo/Repair & Tier-1 QC -> Parallel iGPU & VLM QC bounded by MAX_CONCURRENT_HEAVY_STAGES = 2
         SINGLE_ASSET_TIMEOUT_S = 900

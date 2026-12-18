@@ -47,3 +47,16 @@ def allow_open_surface(asset_id: str, prompt: str = "", asset_type: str = "") ->
     text = " ".join(_words(f"{prompt} {asset_type}"))
     words = set(_words(f"{asset_id} {prompt} {asset_type}"))
     return bool(words & OPEN_SURFACE_EXTRA) or bool(CORAL_FORMS.search(text))
+
+
+# 岩石／晶石類（上採樣 OOM 預判範圍之一）：只收「本身就是岩塊」的名詞；stone／obsidian／marble 多半是材質
+# （stone arch、obsidian chest），不單獨觸發。
+ROCK_NOUNS: frozenset[str] = frozenset({
+    "rock", "rocks", "boulder", "boulders", "crystal", "crystals", "geode", "geodes", "ore", "slag", "basalt",
+    "stalagmite", "stalagmites", "stalactite", "stalactites", "monolith", "menhir", "outcrop",
+})
+
+
+def is_rock_like(asset_id: str, prompt: str = "") -> bool:
+    words = set(_words(asset_id)) | set(_words(prompt))
+    return bool(words & ROCK_NOUNS)

@@ -1,5 +1,19 @@
 # Spoke B（3D Factory）當前進度狀態
 
+- **2026-12-18 上午更新（P3-9 FinalLock，報告第 10 節）**：
+  - **上採樣 OOM 輪廓預判**（`dispatcher.upsample_precheck`）：
+    - 只用在樹木與岩石／晶石類；填滿率、高寬比、邊緣密度三項都超標才直接走 512。
+    - 調參集命中 6/6、誤判 3；保留集命中 1/1、誤判 4。
+    - compactness 沒有分辨力，未採用。範圍外的 OOM 仍靠降級救回。
+  - **魔法／冷色發光**：法杖補做後 PUBLISHED（VLM 0.95）。這是 v26b 跑完後補的，不算首過。
+  - **HUD 第 0 幀**：初值改成中性；W9 改掃 `index.html`。
+  - **火山 `_v26c` 從零**：41.96 min、20/20、OOM 0、W1–W9 全過、Unity 匯入 OK；首過 17/20。
+  - **MCP**：28 個工具（先前寫的「23」是錯的）。新建隔離的 `.venv-mcp`（fastmcp 4.1.8），讓 server 真的能執行；`scripts/local_zero_cloud_smoke.py` 以 MCP stdio 實際呼叫 28/28 工具，加上 `:8082` 與 Hermes，非 loopback 連線 0 次。
+  - **考卷**：`LOCAL_AGENT_3D_BENCHMARK_SPEC.md` 升到 v2（題 4、輪數／Token 上限、三引擎驗收）。
+  - **測試**：199 項 OK。
+  - **6TB**：`SHA256SUMS_SPOKE_B_P39.txt`（1274 檔）校驗 OK。
+  - **待 Justin 決定**：28 個工具要不要掛上 Hub `:8770` gateway。
+
 - **2026-12-18 更新（v26 修正輪＋v26b 從零重跑，報告第 9 節）**：
   - **修正**：
     - 發佈檔改用最終階段 GLB（v25 英雄的發佈檔沒有骨架）；英雄自動 idle＋walk，並有 `HERO_NO_ANIMATION` 門禁。
