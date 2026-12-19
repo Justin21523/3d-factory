@@ -4,6 +4,9 @@
 本地 Agent（M18）實際的用法是把 `python -m src.mcp_servers.<server>` 當 stdio 子程序掛上去。這個腳本照同樣方式：
 - 啟動 create／game／world 三個 server（`.venv-mcp`：fastmcp＋ai_env 的 numpy／trimesh／cv2）。
 - 列出工具（必須正好 17＋6＋5＝28 個），再逐一 call_tool。參數用真實的已發佈資產，不用 mock。
+- 整棵程序樹稽核（M18-W2-01b，預設開啟）：整個腳本在 `strace -f` 下重跑，任何子程序（含原生執行檔）的非 loopback 連線、
+  連到 proxy 丟棄埠 :9、DNS 查詢都算違規（scripts/net_tree_audit.py）。strace 下 snap launcher 起不來，所以改用 snap 內的
+  chrome 執行檔。`--no-strace` 可關閉。systemd 等既有常駐服務代勞的連線不在這棵樹裡。
 - 零雲端守門：server 程序以 PYTHONPATH 注入 sitecustomize，用 sys.addaudithook 攔截 socket.connect／getaddrinfo。
   非 loopback 連線一律拒絕，並寫進 violations log。HTTP(S)_PROXY 指向 127.0.0.1:9（discard），
   讓會讀 proxy 的子程序也連不出去。Blender／Godot 等外部執行檔內的連線不在 Python 稽核範圍，報告另註。
@@ -20,6 +23,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 from typing import Any
@@ -28,6 +32,7 @@ REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VENV_PY = os.path.join(REPO, ".venv-mcp", "bin", "python")
 LLM_URL = os.environ.get("LOCAL_LLM_URL", "http://127.0.0.1:8082/v1/chat/completions")
 LLM_MODEL = "llm-local/iq3s"
+SNAP_CHROME = "/snap/chromium/current/usr/lib/chromium-browser/chrome"
 EXPECTED = {"create": 17, "game": 6, "world": 5}
 
 GUARD_SRC = r'''
@@ -74,7 +79,10 @@ def _guard_env(work: str) -> tuple[dict[str, str], str]:
         "NO_PROXY": "localhost,127.0.0.1,::1", "no_proxy": "localhost,127.0.0.1,::1",
         "HF_HUB_OFFLINE": "1", "TRANSFORMERS_OFFLINE": "1", "HF_DATASETS_OFFLINE": "1",
         "PYTHONUNBUFFERED": "1",
+        "FASTMCP_CHECK_FOR_UPDATES": "off", "HF_HUB_DISABLE_TELEMETRY": "1", "DO_NOT_TRACK": "1",
     })
+    if os.path.isfile(SNAP_CHROME):
+        env.setdefault("WORLD_CHROMIUM_BIN", SNAP_CHROME)
     return env, log
 
 
@@ -294,14 +302,45 @@ async def main_async(args: argparse.Namespace) -> dict[str, Any]:
     return report
 
 
+def run_under_strace(out: str) -> int:
+    """外層：strace -f 包住整個冒煙流程，再把程序樹稽核結果併進報告（沒有 strace 就失敗，不默默略過）。"""
+    sys.path.insert(0, os.path.join(REPO, "scripts"))
+    import net_tree_audit
+
+    if not shutil.which("strace"):
+        print("strace not found: cannot audit the process tree (use --no-strace to skip)", file=sys.stderr)
+        return 2
+    with tempfile.TemporaryDirectory(prefix="smoke_strace_") as tmp:
+        trace = os.path.join(tmp, "tree.trace")
+        if os.path.exists(out):
+            os.remove(out)
+        rc = subprocess.run(["strace", *net_tree_audit.STRACE_ARGS, "-o", trace, sys.executable, os.path.abspath(__file__),
+                             *sys.argv[1:]], env={**os.environ, "SMOKE_UNDER_STRACE": "1"}).returncode
+        if not os.path.isfile(out):
+            return rc or 1
+        audit = net_tree_audit.analyze(trace)
+    with open(out, encoding="utf-8") as f:
+        report = json.load(f)
+    report["process_tree_audit"] = audit
+    report["all_ok"] = bool(report["all_ok"]) and audit["violations"] == 0
+    with open(out, "w", encoding="utf-8") as f:
+        json.dump(report, f, indent=2, ensure_ascii=False)
+    print(json.dumps({"all_ok": report["all_ok"], "process_tree_violations": audit["violations"],
+                      "processes_traced": audit["processes_traced"], "udp_route_probes": audit["udp_route_probes"]}))
+    return 0 if report["all_ok"] else 1
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default=os.path.join(REPO, "artifacts", "smoke_p39", "local_zero_cloud_smoke_report.json"))
     ap.add_argument("--skip-world", action="store_true", help="不跑 world 5 個工具（Blender／Chromium 較重）")
+    ap.add_argument("--no-strace", action="store_true", help="不做整棵程序樹的 strace 稽核")
     args = ap.parse_args()
     # .venv-mcp/bin/python 是 ai_env python 的 symlink，realpath 相同；以 sys.prefix 判斷是否已在 venv 內
     if os.path.realpath(sys.prefix) != os.path.realpath(os.path.join(REPO, ".venv-mcp")) and os.path.isfile(VENV_PY):
         os.execv(VENV_PY, [VENV_PY, os.path.abspath(__file__), *sys.argv[1:]])
+    if not args.no_strace and not os.environ.get("SMOKE_UNDER_STRACE"):
+        return run_under_strace(os.path.abspath(args.out))
     report = asyncio.run(main_async(args))
     with open(args.out, "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)

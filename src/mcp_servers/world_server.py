@@ -3,6 +3,11 @@
 
 from __future__ import annotations
 
+import os as _os
+
+# M18-W2-01b 零雲端：FastMCP 啟動橫幅會向 pypi.org 查新版（值必須是 "off"）。要在 import fastmcp 之前設定。
+_os.environ.setdefault("FASTMCP_CHECK_FOR_UPDATES", "off")
+
 import os
 from typing import Any
 

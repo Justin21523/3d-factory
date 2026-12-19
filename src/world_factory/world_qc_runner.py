@@ -70,6 +70,9 @@ def _browser_launch_spec() -> tuple[str | None, list[str]]:
                 "--ignore-gpu-blocklist", "--enable-gpu", "--enable-webgl"]
     else:
         args = ["--enable-webgl", "--ignore-gpu-blocklist", "--use-gl=angle", "--use-angle=swiftshader"]
+    # M18-W2-01b 零雲端：Chromium 預設會連 Google（帳號／元件更新／網路時間）。頁面只讀本機，所以關掉背景連線、
+    # 不吃環境 proxy，且除了 127.0.0.1 一律不解析。
+    args += ["--disable-background-networking", "--no-proxy-server", "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1"]
     return exe, args
 
 
