@@ -1,6 +1,6 @@
 > 封存：2026-12-21 解決 drive-git-sync 衝突前的 Drive 版 `docs/CURRENT_STATE.md`（Drive 端最後修改 2026-12-13T13:18Z）。內容已過時，現況以 `docs/CURRENT_STATE.md` 為準。
 
-#  Spoke B（3D Factory）當前進度狀態
+# Spoke B（3D Factory）當前進度狀態
 
 - **最後更新**：2026-12-13（P2-5A～P2-5E 全品類 3D 產線、Web App、Discord Bot 上線實測與 M12d 滿血角色結案）  
 - **目前階段**：**P2-1 ～ P2-5E 完成（全專案 85 項測試：84 通過 / 1 跳過實機 VLM / 0 失敗；Web App 與 Discord Bot 皆已實機上線驗收）**  
