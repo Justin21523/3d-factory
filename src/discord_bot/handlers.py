@@ -43,14 +43,21 @@ def parse_allowed_user_ids(raw: str | None = None) -> frozenset[int]:
     return frozenset(ids)
 
 
+OWNER_USER_ID = 1398257678689763499   # M18-W2-P2c: the one human this bot ever serves (decided from event fields, never from text)
+# chat intents that write / run something; with untrusted content in the message they are NOT executed (use an explicit slash command)
+WRITE_INTENTS = frozenset({"gen3d", "variant", "export_stl", "face_vrm", "destructible", "animate", "gen_kit", "gen_world", "repair"})
+TEXT_ATTACHMENT_EXT = (".txt", ".md", ".csv", ".json", ".pdf", ".log", ".html", ".htm", ".xml", ".yaml", ".yml", ".py", ".js", ".sh", ".docx")
+
+
 def is_authorized(
     user_id: int | str,
     *,
     is_bot: bool = False,
     allowed_ids: frozenset[int] | None = None,
+    webhook_id: int | None = None,
 ) -> bool:
-    """Return True only if caller is a human user inside the configured whitelist."""
-    if is_bot:
+    """Return True only if caller is a human user inside the configured whitelist. Bots and webhook posts are always refused."""
+    if is_bot or webhook_id is not None:
         return False
     wl = allowed_ids if allowed_ids is not None else parse_allowed_user_ids()
     if not wl:
@@ -129,6 +136,23 @@ def _gpu_lease_brief() -> str:
         return " | ".join(lines[:3])[:400]
     except Exception as exc:
         return f"gpu-lease error: {exc}"
+
+
+def untrusted_reasons(*, reply_to_other: bool = False, embeds: int = 0, attachment_names: list[str] | tuple[str, ...] = (),
+                      forwarded: bool = False, has_link: bool = False) -> list[str]:
+    """Why the owner's message still carries content from outside (image attachments are reference inputs, not instructions)."""
+    r: list[str] = []
+    if forwarded:
+        r.append("轉發訊息")
+    if reply_to_other:
+        r.append("引用他人訊息")
+    if embeds:
+        r.append("embed")
+    if any(str(n).lower().endswith(TEXT_ATTACHMENT_EXT) for n in attachment_names):
+        r.append("附件文字")
+    if has_link:
+        r.append("連結")
+    return r
 
 
 def _deny_response() -> dict[str, Any]:
@@ -865,8 +889,10 @@ def handle_chat_message(
     llm_endpoint: str = "http://127.0.0.1:8082/v1/chat/completions",
     artifacts_root: str = DEFAULT_ARTIFACTS_ROOT,
     dry_run_gen: bool = False,
+    untrusted: list[str] | None = None,
 ) -> dict[str, Any]:
-    """Natural-language Discord chat router with strict whitelist and keyword fallback."""
+    """Natural-language Discord chat router with strict whitelist and keyword fallback.
+    P2c: when `untrusted` is non-empty (the message carries content from outside) a write-class intent is NOT executed: the owner must restate it as an explicit slash command (L2)."""
     if not is_authorized(user_id, is_bot=is_bot, allowed_ids=allowed_ids):
         return _deny_response()
 
@@ -879,6 +905,10 @@ def handle_chat_message(
     intent, args = routed or _keyword_route_intent(text, has_attachments=bool(attachments))
 
     out_files: list[str] = []
+    if untrusted and intent in WRITE_INTENTS:
+        return {"ok": True, "authorized": True, "intent": intent, "router": router_kind, "blocked": "untrusted_context",
+                "reply": f"這則訊息含不可信內容（{'、'.join(untrusted[:3])}），我不會直接執行寫入／生成類動作。請改用明確的指令（例如 `/{intent}`）再下達一次。",
+                "attachments": [], "result": {"ok": True}}
     if intent == "search":
         res = handle_search(user_id=user_id, allowed_ids=allowed_ids, query=str(args.get("query") or text))
         hits = res.get("hits") or []

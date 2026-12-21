@@ -160,6 +160,13 @@ def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
             artifacts_root=root,
             auto_run=bool(payload.get("auto_run", dry_run)),
         )
+        if res.get("ok") and not dry_run:
+            # P2c: the real run is a transient service under ai.slice (exam mode refuses, at most one heavy job); this CLI returns at once
+            from src.discord_bot import heavy_job
+            lz = heavy_job.launch(res["job_id"], root)
+            res["launch"] = {k: lz.get(k) for k in ("ok", "unit", "slice", "reason", "message")}
+            if not lz.get("ok"):
+                return 1, {**res, "ok": False, "error": lz.get("message")}
         return (0 if res.get("ok") else 1), res
 
     if args.cmd == "export":

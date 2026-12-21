@@ -26,7 +26,9 @@ if REPO_ROOT not in sys.path:
     sys.path.insert(0, REPO_ROOT)
 
 from src.asset_factory.dag_orchestrator import DEFAULT_ARTIFACTS_ROOT, run_asset_dag
+from src.discord_bot import heavy_job
 from src.discord_bot.handlers import (
+    OWNER_USER_ID,
     handle_animate,
     handle_chat_message,
     handle_diagnose,
@@ -46,7 +48,14 @@ from src.discord_bot.handlers import (
     handle_variant,
     is_authorized,
     parse_allowed_user_ids,
+    untrusted_reasons,
 )
+
+MAIN_GUILD_ID = 1419056518388519054   # M18-W2-P2c: slash commands are guild-scoped to the main server, never global
+# old name -> new unique name (every command of this bot carries the 3d- prefix, except gen3d which is already unique)
+RENAMES = {"status": "3d-status", "qc": "3d-qc", "export": "3d-export", "animate": "3d-animate", "spellcast": "3d-spellcast",
+           "search": "3d-search", "export_vrm": "3d-vrm", "mocap": "3d-mocap", "variant": "3d-variant", "export_stl": "3d-stl",
+           "diagnose": "3d-diagnose", "repair": "3d-repair", "rig_qa": "3d-rig-qa", "gen_kit": "3d-kit", "gen_world": "3d-world"}
 
 ARTIFACTS_ROOT = os.path.realpath(os.environ.get("FACTORY_ARTIFACTS_ROOT", DEFAULT_ARTIFACTS_ROOT))
 DISCORD_UPLOAD_DIR = os.path.join(ARTIFACTS_ROOT, "uploads", "discord")
@@ -78,9 +87,9 @@ def build_discord_bot() -> Any:
             "  python3 -m venv .venv-bot && .venv-bot/bin/pip install -r config/requirements-bot.txt"
         )
 
-    allowed_ids = parse_allowed_user_ids()
+    allowed_ids = parse_allowed_user_ids() & frozenset({OWNER_USER_ID})   # P2c: identity lock, only the owner can ever pass
     if not allowed_ids:
-        raise RuntimeError("DISCORD_ALLOWED_USER_IDS must contain at least one numeric User ID")
+        raise RuntimeError("DISCORD_ALLOWED_USER_IDS must contain the owner's numeric User ID")
 
     intents = discord.Intents.default()
     intents.message_content = True
@@ -88,7 +97,17 @@ def build_discord_bot() -> Any:
     tree = app_commands.CommandTree(client)
 
     def _allowed(interaction: discord.Interaction) -> bool:
+        """Server-side identity check in EVERY handler (default_member_permissions is only a UI hint): owner id from the event, never from text."""
         return is_authorized(interaction.user.id, is_bot=bool(interaction.user.bot), allowed_ids=allowed_ids)
+
+    async def _heavy_call(handler: str, kwargs: dict) -> dict:
+        """Run a whitelisted heavy handler as its own transient service under ai.slice (not in this 700M cgroup)."""
+        lz = await asyncio.to_thread(heavy_job.launch_call, handler, kwargs, ARTIFACTS_ROOT)
+        if not lz.get("ok"):
+            return {"ok": False, "error": lz.get("message"), "refused": lz.get("reason")}
+        out = await heavy_job.wait_result(lz["job_id"], ARTIFACTS_ROOT) or {}
+        inner = out.get("result") or {}
+        return inner if inner else {"ok": False, "error": out.get("last_error") or out.get("status")}
 
     class RepairActionView(discord.ui.View):
         def __init__(self, asset_id: str) -> None:
@@ -222,7 +241,12 @@ def build_discord_bot() -> Any:
             f"已入列 3D 任務 `{job_id}`（資產 `{asset_id}`，類型 `{disp_type}`，參考圖 `{len(refs)}` 張，模式 `{profile}`）。完成後將回傳結果與 6 視角 QC 拼圖。"
         )
 
-        final_state = await asyncio.to_thread(run_asset_dag, job_id, ARTIFACTS_ROOT)
+        # P2c: the DAG runs as transient service 3d-job-<id> under ai.slice (gpu-lease inside the dispatcher); exam mode and a second heavy job are refused here
+        lz = await asyncio.to_thread(heavy_job.launch, job_id, ARTIFACTS_ROOT)
+        if not lz.get("ok"):
+            await interaction.followup.send(f"{lz.get('message')}（任務 `{job_id}` 已建立但未啟動）")
+            return
+        final_state = await heavy_job.wait_result(job_id, ARTIFACTS_ROOT) or {}
         status = final_state.get("status", "UNKNOWN")
         embed = discord.Embed(
             title=f"3D Asset: {asset_id} ({status})",
@@ -247,7 +271,7 @@ def build_discord_bot() -> Any:
         else:
             await interaction.channel.send(embed=embed)
 
-    @tree.command(name="status", description="Show recent 3D jobs and gpu-lease status")
+    @tree.command(name="3d-status", description="Show recent 3D jobs and gpu-lease status")
     async def cmd_status(interaction: discord.Interaction, job_id: Optional[str] = None) -> None:
         if not _allowed(interaction):
             return
@@ -271,7 +295,7 @@ def build_discord_bot() -> Any:
         msg = "**Recent 3D Jobs**\n" + ("\n".join(lines) or "無任務") + f"\n\n**gpu-lease**\n`{res['gpu_lease']}`"
         await interaction.response.send_message(msg)
 
-    @tree.command(name="qc", description="Show Tier-1/Tier-2 QC report and 6-view sheet for an asset")
+    @tree.command(name="3d-qc", description="Show Tier-1/Tier-2 QC report and 6-view sheet for an asset")
     async def cmd_qc(interaction: discord.Interaction, asset_id: str) -> None:
         if not _allowed(interaction):
             return
@@ -301,7 +325,7 @@ def build_discord_bot() -> Any:
         else:
             await interaction.response.send_message(embed=embed)
 
-    @tree.command(name="export", description="Export a published 3D asset to godot / unity / threejs")
+    @tree.command(name="3d-export", description="Export a published 3D asset to godot / unity / threejs")
     async def cmd_export(interaction: discord.Interaction, asset_id: str, engine: EngineLiteral = "godot") -> None:
         if not _allowed(interaction):
             return
@@ -320,20 +344,12 @@ def build_discord_bot() -> Any:
             f"已匯出 `{asset_id}` 至 `{res['engine']}`：`{res['destination_path']}`\n備註：{res['import_note']}"
         )
 
-    @tree.command(name="animate", description="Generate and attach a motion clip to a rigged hero asset")
+    @tree.command(name="3d-animate", description="Generate and attach a motion clip to a rigged hero asset")
     async def cmd_animate(interaction: discord.Interaction, asset_id: str, motion_prompt: str) -> None:
         if not _allowed(interaction):
             return
         await interaction.response.defer(thinking=True)
-        res = await asyncio.to_thread(
-            handle_animate,
-            user_id=interaction.user.id,
-            is_bot=bool(interaction.user.bot),
-            allowed_ids=allowed_ids,
-            asset_id=asset_id,
-            motion_prompt=motion_prompt,
-            artifacts_root=ARTIFACTS_ROOT,
-        )
+        res = await _heavy_call("handle_animate", {"asset_id": asset_id, "motion_prompt": motion_prompt})
         if not res.get("ok"):
             await interaction.followup.send(f"動作生成失敗：{res.get('error') or res.get('stderr_tail', '')[:400]}")
             return
@@ -345,7 +361,7 @@ def build_discord_bot() -> Any:
         else:
             await interaction.followup.send(msg)
 
-    @tree.command(name="spellcast", description="List Spellcast3D exports or relay-import one into Spoke B")
+    @tree.command(name="3d-spellcast", description="List Spellcast3D exports or relay-import one into Spoke B")
     async def cmd_spellcast(
         interaction: discord.Interaction,
         rel_path: Optional[str] = None,
@@ -382,7 +398,7 @@ def build_discord_bot() -> Any:
             f"已從 Spellcast3D 接力入列：`{res['job_id']}`（資產 `{res['asset_id']}`，類型 `{res.get('asset_type', category)}`）"
         )
 
-    @tree.command(name="search", description="Semantic search across local 3D asset RAG store (M-F)")
+    @tree.command(name="3d-search", description="Semantic search across local 3D asset RAG store (M-F)")
     @app_commands.describe(
         query="Search query (e.g. treasure chest, rigged hero)",
         category="Optional category filter",
@@ -424,7 +440,7 @@ def build_discord_bot() -> Any:
             f"**3D Asset Search**: `{query}`（命中 {len(hits)} 筆）\n" + ("\n".join(lines) or "無符合資產")
         )
 
-    @tree.command(name="export_vrm", description="Inject ARKit 52 blendshapes and export VRM 1.0 + expression sheet (M-A)")
+    @tree.command(name="3d-vrm", description="Inject ARKit 52 blendshapes and export VRM 1.0 + expression sheet (M-A)")
     async def cmd_export_vrm(interaction: discord.Interaction, asset_id: str) -> None:
         if not _allowed(interaction):
             return
@@ -453,7 +469,7 @@ def build_discord_bot() -> Any:
         else:
             await interaction.followup.send(msg)
 
-    @tree.command(name="mocap", description="Extract 3D motion from a video clip via GVHMR and merge into NLA (M-B)")
+    @tree.command(name="3d-mocap", description="Extract 3D motion from a video clip via GVHMR and merge into NLA (M-B)")
     async def cmd_mocap(
         interaction: discord.Interaction,
         asset_id: str,
@@ -468,16 +484,7 @@ def build_discord_bot() -> Any:
         dst = os.path.join(DISCORD_UPLOAD_DIR, f"{uuid.uuid4().hex[:8]}{ext}")
         await video.save(dst)
 
-        res = await asyncio.to_thread(
-            handle_mocap,
-            user_id=interaction.user.id,
-            is_bot=bool(interaction.user.bot),
-            allowed_ids=allowed_ids,
-            asset_id=asset_id,
-            video_path=dst,
-            clip_name=clip_name,
-            artifacts_root=ARTIFACTS_ROOT,
-        )
+        res = await _heavy_call("handle_mocap", {"asset_id": asset_id, "video_path": dst, "clip_name": clip_name})
         if not res.get("ok"):
             await interaction.followup.send(f"影片動捕失敗：{res.get('error') or res.get('stderr_tail', '')[:400]}")
             return
@@ -488,7 +495,7 @@ def build_discord_bot() -> Any:
         else:
             await interaction.followup.send(msg)
 
-    @tree.command(name="variant", description="Build a snow/moss/battle_damaged PBR material variant (M-E)")
+    @tree.command(name="3d-variant", description="Build a snow/moss/battle_damaged PBR material variant (M-E)")
     async def cmd_variant(
         interaction: discord.Interaction,
         asset_id: str,
@@ -516,7 +523,7 @@ def build_discord_bot() -> Any:
         else:
             await interaction.followup.send(msg)
 
-    @tree.command(name="export_stl", description="Export watertight 3D-printable binary .stl (M-G)")
+    @tree.command(name="3d-stl", description="Export watertight 3D-printable binary .stl (M-G)")
     async def cmd_export_stl(
         interaction: discord.Interaction,
         asset_id: str,
@@ -544,7 +551,7 @@ def build_discord_bot() -> Any:
         else:
             await interaction.followup.send(msg)
 
-    @tree.command(name="diagnose", description="Run proactive 3D Asset Doctor diagnosis & repair suggestions")
+    @tree.command(name="3d-diagnose", description="Run proactive 3D Asset Doctor diagnosis & repair suggestions")
     async def cmd_diagnose(interaction: discord.Interaction, asset_id: str) -> None:
         if not _allowed(interaction):
             return
@@ -565,7 +572,7 @@ def build_discord_bot() -> Any:
             view=RepairActionView(asset_id),
         )
 
-    @tree.command(name="repair", description="Run one-click self-healing auto-repair & re-verify Tier-1 QC")
+    @tree.command(name="3d-repair", description="Run one-click self-healing auto-repair & re-verify Tier-1 QC")
     async def cmd_repair(interaction: discord.Interaction, asset_id: str) -> None:
         if not _allowed(interaction):
             return
@@ -585,7 +592,7 @@ def build_discord_bot() -> Any:
             f"已完成 `{asset_id}` 自癒修復：Tier-1 `{'PASS' if res.get('tier1_passed') else 'FAIL'}`（{res.get('out_glb')}）"
         )
 
-    @tree.command(name="rig_qa", description="Inspect character skeleton hierarchy & per-clip Motion QA Scorecards")
+    @tree.command(name="3d-rig-qa", description="Inspect character skeleton hierarchy & per-clip Motion QA Scorecards")
     async def cmd_rig_qa(interaction: discord.Interaction, asset_id: str) -> None:
         if not _allowed(interaction):
             return
@@ -610,7 +617,7 @@ def build_discord_bot() -> Any:
             + ("\n".join(lines) or "無動作軌")
         )
 
-    @tree.command(name="gen_kit", description="Expand and run a stage-wise batch 3D theme kit (M-H)")
+    @tree.command(name="3d-kit", description="Expand and run a stage-wise batch 3D theme kit (M-H)")
     async def cmd_gen_kit(
         interaction: discord.Interaction,
         theme: str,
@@ -621,17 +628,20 @@ def build_discord_bot() -> Any:
         if not _allowed(interaction):
             return
         await interaction.response.defer(thinking=True)
-        res = await asyncio.to_thread(
-            handle_gen_kit,
-            user_id=interaction.user.id,
-            is_bot=bool(interaction.user.bot),
-            allowed_ids=allowed_ids,
-            theme=theme,
-            kit_name=kit_name or "",
-            use_llm=use_llm,
-            dry_run=dry_run,
-            artifacts_root=ARTIFACTS_ROOT,
-        )
+        if dry_run:
+            res = await asyncio.to_thread(
+                handle_gen_kit,
+                user_id=interaction.user.id,
+                is_bot=bool(interaction.user.bot),
+                allowed_ids=allowed_ids,
+                theme=theme,
+                kit_name=kit_name or "",
+                use_llm=use_llm,
+                dry_run=True,
+                artifacts_root=ARTIFACTS_ROOT,
+            )
+        else:
+            res = await _heavy_call("handle_gen_kit", {"theme": theme, "kit_name": kit_name or "", "use_llm": use_llm, "dry_run": False})
         if not res.get("ok"):
             await interaction.followup.send(f"主題包排程失敗：{res.get('error')}")
             return
@@ -639,7 +649,7 @@ def build_discord_bot() -> Any:
             f"主題包 `{res['kit_name']}` 已排程（{res['item_count']} 件，dry_run=`{res['dry_run']}`，併發上限 `{res['max_concurrent_heavy_stages']}`）。"
         )
 
-    @tree.command(name="gen_world", description="Plan or build a procedural 3D open world (M-D)")
+    @tree.command(name="3d-world", description="Plan or build a procedural 3D open world (M-D)")
     async def cmd_gen_world(
         interaction: discord.Interaction,
         prompt: str,
@@ -650,27 +660,43 @@ def build_discord_bot() -> Any:
         if not _allowed(interaction):
             return
         await interaction.response.defer(thinking=True)
-        res = await asyncio.to_thread(
-            handle_gen_world,
-            user_id=interaction.user.id,
-            is_bot=bool(interaction.user.bot),
-            allowed_ids=allowed_ids,
-            prompt=prompt,
-            world_id=world_id or "",
-            seed=seed,
-            dry_run=dry_run,
-            artifacts_root=ARTIFACTS_ROOT,
-        )
+        if dry_run:
+            res = await asyncio.to_thread(
+                handle_gen_world,
+                user_id=interaction.user.id,
+                is_bot=bool(interaction.user.bot),
+                allowed_ids=allowed_ids,
+                prompt=prompt,
+                world_id=world_id or "",
+                seed=seed,
+                dry_run=True,
+                artifacts_root=ARTIFACTS_ROOT,
+            )
+        else:
+            res = await _heavy_call("handle_gen_world", {"prompt": prompt, "world_id": world_id or "", "seed": seed, "dry_run": False})
         if not res.get("ok"):
             await interaction.followup.send(f"大世界建置失敗：{res.get('error')}")
             return
         await interaction.followup.send(f"3D 大世界 `{res.get('world_id')}` 已處理（passed=`{res.get('passed', True)}`）。")
 
+    def _message_untrusted(message: "discord.Message") -> list[str]:
+        """What the owner's message still carries from outside (quoted other author, forward, embed, text attachment, link)."""
+        ref = getattr(message, "reference", None)
+        resolved = getattr(ref, "resolved", None) if ref is not None else None
+        reply_other = bool(resolved is not None and getattr(getattr(resolved, "author", None), "id", None) not in (None, OWNER_USER_ID)
+                           and getattr(getattr(resolved, "author", None), "id", None) != (client.user.id if client.user else None))
+        forwarded = bool(getattr(message, "message_snapshots", None)) or ("forward" in str(getattr(ref, "type", "")).lower() if ref is not None else False)
+        return untrusted_reasons(
+            reply_to_other=reply_other, embeds=len(message.embeds or []), forwarded=forwarded,
+            attachment_names=[a.filename or "" for a in (message.attachments or [])],
+            has_link=("http://" in (message.content or "") or "https://" in (message.content or "")))
+
     @client.event
     async def on_message(message: discord.Message) -> None:
-        if message.author.bot or (client.user and message.author.id == client.user.id):
+        # P2c identity lock: bots (incl. ourselves) and webhook posts are dropped silently; only the owner id passes, from event fields only.
+        if message.author.bot or getattr(message, "webhook_id", None) is not None or (client.user and message.author.id == client.user.id):
             return
-        if not is_authorized(message.author.id, is_bot=bool(message.author.bot), allowed_ids=allowed_ids):
+        if not is_authorized(message.author.id, is_bot=False, allowed_ids=allowed_ids, webhook_id=None):
             return
         is_dm = isinstance(message.channel, discord.DMChannel)
         is_mentioned = bool(client.user and client.user in message.mentions)
@@ -694,6 +720,7 @@ def build_discord_bot() -> Any:
             content=message.content or "",
             attachments=saved_atts or None,
             artifacts_root=ARTIFACTS_ROOT,
+            untrusted=_message_untrusted(message) or None,
         )
         files = [discord.File(p, filename=os.path.basename(p)) for p in (res.get("attachments") or []) if os.path.isfile(p)]
         diag_aid = (res.get("result") or {}).get("asset_id") or res.get("asset_id") or "hero_m12d_upgraded"
@@ -703,16 +730,25 @@ def build_discord_bot() -> Any:
         else:
             await message.reply(res.get("reply") or "已處理。", files=files[:4])
 
+    for _cmd in tree.get_commands():   # UI hint only (the real check is _allowed() in each handler): admins see it, DMs don't
+        _cmd.default_permissions = discord.Permissions(administrator=True)
+        _cmd.guild_only = True
+
+    _synced = {"done": False}
+
     @client.event
     async def on_ready() -> None:
+        if _synced["done"]:   # on_ready fires again after a reconnect; the global tree is already emptied then
+            return
+        _synced["done"] = True
+        # P2c: guild-scoped only. The main server is hard-wired (DISCORD_GUILD_ID may only confirm it); any stale global registration is cleared.
         gid = os.environ.get("DISCORD_GUILD_ID", "").strip()
-        if gid.isdigit():
-            guild = discord.Object(id=int(gid))
-            tree.copy_global_to(guild=guild)
-            await tree.sync(guild=guild)
-        else:
-            await tree.sync()
-        print(f"3D Factory Discord Bot logged in as {client.user} (whitelist={len(allowed_ids)})", flush=True)
+        guild = discord.Object(id=int(gid) if gid.isdigit() else MAIN_GUILD_ID)
+        tree.copy_global_to(guild=guild)
+        await tree.sync(guild=guild)
+        tree.clear_commands(guild=None)
+        await tree.sync()
+        print(f"3D Factory Discord Bot logged in as {client.user} (whitelist={len(allowed_ids)}, guild-scoped commands, global cleared)", flush=True)
 
     return client
 
