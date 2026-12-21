@@ -8,6 +8,11 @@ if [[ -f "${ENV_FILE}" ]]; then
   source "${ENV_FILE}"
   set +a
 fi
+# M18-W2-P2a: token comes from the systemd-creds credential when present (never from argv)
+if [[ -n "${CREDENTIALS_DIRECTORY:-}" && -r "${CREDENTIALS_DIRECTORY}/factory_bot_token" ]]; then
+  DISCORD_BOT_TOKEN="$(tr -d '\r\n' < "${CREDENTIALS_DIRECTORY}/factory_bot_token")"; export DISCORD_BOT_TOKEN
+  unset CREDENTIALS_DIRECTORY
+fi
 PY_BIN="${REPO_ROOT}/.venv-bot/bin/python"
 if [[ ! -x "${PY_BIN}" ]]; then
   PY_BIN="python3"
