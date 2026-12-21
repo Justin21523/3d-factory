@@ -24,7 +24,7 @@
 
 ## **一、無損跨引擎 3D 資產與材質契約（Blender 4.5.17 ↔ Godot 4.7.2 / Unity 6000.4.9f1 / Three.js 0.187.0）**
 
-以 **glTF 2.0（**.glb\*\*）\*\* 作為跨引擎單一事實來源（Single Source of Truth），必須預先封死座標手性翻轉、材質擴充斷層、壓縮格式拒收與命名後綴解析差異四道關卡，才能讓本地 Coding Agent 產出的資產一次匯入三大引擎皆無靜默破損  
+以 **glTF 2.0（**.glb**）** 作為跨引擎單一事實來源（Single Source of Truth），必須預先封死座標手性翻轉、材質擴充斷層、壓縮格式拒收與命名後綴解析差異四道關卡，才能讓本地 Coding Agent 產出的資產一次匯入三大引擎皆無靜默破損  
 1  
 。
 
@@ -36,11 +36,11 @@
 
 | 平台／規範 | 手性（Handedness） | 垂直軸（Up） | 資產正面（Asset Front） | 空間／相機前向（Forward） | 基準單位與法線慣例 |
 | :---- | :---- | :---- | :---- | :---- | :---- |
-| **Blender** 4.5.17 LTS | 右手系（RH） | \+Z | \-Y（Front View） | \-Y | 1.0 m；OpenGL Normal（+Y） 14 |
-| **glTF 2.0 規範** | 右手系（RH） | \+Y | \+Z（-X 為右） | \+Z | 1.0 m；OpenGL Normal（+Y） 18 |
-| **Godot** 4.7.2-stable | 右手系（RH） | \+Y | \+Z（匯入 glTF 原貌） | \-Z（Camera／預設 look\_at） | 1.0 m；OpenGL Normal（+Y） 15 |
-| **Three.js** 0.187.0 | 右手系（RH） | \+Y | \+Z（匯入 glTF 原貌） | \-Z（Camera 預設視線） | 1.0 m；OpenGL Normal（+Y） 18 |
-| **Unity** 6000.4.9f1 | 左手系（LH） | \+Y | \+Z（glTFast 轉換後） | \+Z（Camera／transform.forward） | 1.0 m；OpenGL Normal（+Y） 4 |
+| **Blender** 4.5.17 LTS | 右手系（RH） | \+Z | \-Y（Front View） | \-Y | 1.0 m；OpenGL Normal（\+Y） 14 |
+| **glTF 2.0 規範** | 右手系（RH） | \+Y | \+Z（\-X 為右） | \+Z | 1.0 m；OpenGL Normal（\+Y） 18 |
+| **Godot** 4.7.2-stable | 右手系（RH） | \+Y | \+Z（匯入 glTF 原貌） | \-Z（Camera／預設 look\_at） | 1.0 m；OpenGL Normal（\+Y） 15 |
+| **Three.js** 0.187.0 | 右手系（RH） | \+Y | \+Z（匯入 glTF 原貌） | \-Z（Camera 預設視線） | 1.0 m；OpenGL Normal（\+Y） 18 |
+| **Unity** 6000.4.9f1 | 左手系（LH） | \+Y | \+Z（glTFast 轉換後） | \+Z（Camera／transform.forward） | 1.0 m；OpenGL Normal（\+Y） 4 |
 
 Blender 4.5 執行 bpy.ops.export\_scene.gltf(export\_yup=True) 時，會以行列式為 \+1 的右手系正交矩陣將 Blender 座標 (x, y, z) 轉為 glTF 座標 (x, z, \-y)  
 24  
@@ -71,7 +71,7 @@ Blender 4.5 執行 bpy.ops.export\_scene.gltf(export\_yup=True) 時，會以行�
 ，杜絕 IK 控制骨或非均勻縮放在下游引擎中解算失真。  
 第四，**Root Motion 與 Unity Humanoid／Mecanim 雙軌策略**：角色水平位移（X/Z）與偏航角（Yaw）應集中於獨立 Root 骨。在 Godot 4.7 中透過 AnimationTree.root\_motion\_track 讀取位移；由於 Godot 同場景多實例預設共用匯入的 Animation 資源，若腳本於執行期剝離位移軌跡，必須先對資源執行 duplicate() 或標記已處理，以免第二個實例遺失位移資料  
 17  
-。在 Unity 6000.4.9f1 方面，官方 com.unity.cloud.gltfast 6.21.0 手冊明載其完整支援 **Legacy** Animation，但對 **Mecanim（Animator）僅部分支援（匯入 Clip 不會自動綁定且無法直接播放）**，且已取消對 Playable API 的支援計畫  
+。在 Unity 6000.4.9f1 方面，官方 com.unity.cloud.gltfast 6.21.0 手冊明載其完整支援 **Legacy** Animation，但對 **Mecanim（**Animator**）僅部分支援（匯入 Clip 不會自動綁定且無法直接播放）**，且已取消對 Playable API 的支援計畫  
 3  
 。因此本契約劃定明確分水嶺：靜態場景、硬表面道具與執行期動態載入資源統一使用 .glb；凡須進入 Unity Mecanim 人形狀態機與 Root Motion 的角色資產，除透過第 1.3 節自訂 ScriptedImporter 呼叫 AvatarBuilder.BuildHumanAvatar  
 5  
@@ -179,14 +179,14 @@ def normalize_and_export_glb(output_path: str, is_rigged: bool = False, standalo
 3  
 ；至於 KHR\_materials\_emissive\_strength，Blender、Godot 與 Three.js 皆原生支援，Unity glTFast 6.21 矩陣則仍留白未實作  
 2  
-。因此本規範規定：**跨引擎主控** .glb **一律僅使用核心 Metallic-Roughness PBR（Albedo ＋ ORM ＋ Normal ＋ Emissive ＋** OPAQUE\*\*/**MASK**/**BLEND**）**；需要高保真玻璃折射或水面材質時，於 glTF 節點寫入 extras.material\_override \= "glass\_ior\_1.5"，交由各引擎匯入後處理掛接原生材質預設**  
-**3**  
-**。**  
-**在 幾何與貼圖壓縮分流 方面，必須嚴格區隔「工作站主控檔（Master .glb）」與「Web 衍生壓縮檔（Web .glb）」。Godot 4.7.2 原生匯入器遭遇 KHR\_draco\_mesh\_compression 或 KHR\_mesh\_quantization 會直接報錯中斷（除非額外編譯安裝社群 GDExtension GDDraco）**  
-**1**  
-**；Unity glTFast 明確不支援 EXT\_texture\_webp（主張以 KTX2/BasisU 取代），且解碼 Draco 與 KTX2 須另裝 DracoForUnity 與 com.unity.cloud.ktx（3.6.3+）套件**  
-**3**  
-**。因此，Blender 4.5 產出的 Master .glb 一律採用**無壓縮幾何 ＋ PNG/JPEG 貼圖\*\*，可零外掛直接無損送入 Godot 4.7（由 Godot 內部匯入器自動轉換 VRAM 壓縮與 meshoptimizer LOD）與 Unity 6000.4.9f1  
+。因此本規範規定：**跨引擎主控** .glb **一律僅使用核心 Metallic-Roughness PBR（Albedo ＋ ORM ＋ Normal ＋ Emissive ＋** OPAQUE**/**MASK**/**BLEND**）**；需要高保真玻璃折射或水面材質時，於 glTF 節點寫入 extras.material\_override \= "glass\_ior\_1.5"，交由各引擎匯入後處理掛接原生材質預設  
+3  
+。  
+在 **幾何與貼圖壓縮分流** 方面，必須嚴格區隔「工作站主控檔（Master .glb）」與「Web 衍生壓縮檔（Web .glb）」。Godot 4.7.2 原生匯入器遭遇 KHR\_draco\_mesh\_compression 或 KHR\_mesh\_quantization 會直接報錯中斷（除非額外編譯安裝社群 GDExtension GDDraco）  
+1  
+；Unity glTFast 明確不支援 EXT\_texture\_webp（主張以 KTX2/BasisU 取代），且解碼 Draco 與 KTX2 須另裝 DracoForUnity 與 com.unity.cloud.ktx（3.6.3+）套件  
+3  
+。因此，Blender 4.5 產出的 **Master** .glb 一律採用**無壓縮幾何 ＋ PNG/JPEG 貼圖**，可零外掛直接無損送入 Godot 4.7（由 Godot 內部匯入器自動轉換 VRAM 壓縮與 meshoptimizer LOD）與 Unity 6000.4.9f1  
 1  
 。僅在發布至 Three.js 0.187.0 時，才由建置腳本透過 gltf-transform optimize 產出 **Web** .glb——優先選用 EXT\_meshopt\_compression ＋ KHR\_texture\_basisu（相較會重排頂點索引且僅壓縮三角網格的 Draco Edgebreaker，Meshopt 可一併壓縮動畫關鍵影格、Morph Targets 與 GPU Instancing 資料並維持 GPU 8/16-bit 量化省顯存）  
 18  
@@ -230,7 +230,7 @@ export function createOfflineGLTFLoader(renderer, vendorBase = '/vendor') {
 | \_LOD0..\_LOD2 | {"lod\_level":0..2} | Godot 預設用 meshoptimizer 自動生 LOD；多層手動檔須由 EditorScenePostImport 寫入 visibility\_range 21 | 蒐集同前綴子節點自動掛載 LODGroup（60%／25%／8%） 32 | 依前綴組裝 THREE.LOD（距離門檻 0／15／40 m） 32 |
 | \-loop（動畫名） | {"loop":true} | 原生設定該 Animation 為循環播放 48 | 設定 AnimationClipSettings.loopTime \= true（或 WrapMode.Loop） 5 | 設定 AnimationAction.setLoop(THREE.LoopRepeat, Infinity) |
 
-落實本命名表時必須避開三項實戰陷阱。其一是 **Godot Issue** \#115869 **靜默忽略陷阱**：在 Godot 4.6／4.7 的 ResourceImporterScene::\_pre\_fix\_node() 實作中，-col 與 \-convcol 標註於 Blender Object 名稱或 MeshData 名稱皆有效，但 \-colonly **與** \-convcolonly **僅在標註於 Blender Object（Node）名稱時生效，標註在 MeshData 名稱會被靜默略過**，造成碰撞代理盒直接出現在畫面且無物理碰撞  
+落實本命名表時必須避開三項實戰陷阱。其一是 **Godot Issue** \#115869 **靜默忽略陷阱**：在 Godot 4.6／4.7 的 ResourceImporterScene::\_pre\_fix\_node() 實作中，\-col 與 \-convcol 標註於 Blender Object 名稱或 MeshData 名稱皆有效，但 \-colonly **與** \-convcolonly **僅在標註於 Blender Object（Node）名稱時生效，標註在 MeshData 名稱會被靜默略過**，造成碰撞代理盒直接出現在畫面且無物理碰撞  
 49  
 。Blender 匯出前檢核必須強制驗證 obj.name。  
 其二是 **Godot 與 Unity／Three.js 的 LOD 策略分歧**：Godot 4.7 並不自動將 \_LOD0..2 組成 LODGroup，而是預設對單一匯入網格透過 meshoptimizer 自動生成連續 LOD 並以 rendering/mesh\_lod/lod\_change/threshold\_pixels 切換  
@@ -376,9 +376,9 @@ public class FactoryGltfAssigner : AssetPostprocessor
 
 | 執行情境 | 建議 Linux CLI 指令組合（指向 6000.4.9f1/Editor/Unity） | 關鍵限制與工程注意事項 |
 | :---- | :---- | :---- |
-| **純邏輯編譯／資產刷新／建置** | Unity \-batchmode \-nographics \-quit \-projectPath \<P\> \-executeMethod \<Cls.Fn\> \-logFile \- | 單專案同時僅能開啟一個 Unity 實例；-executeMethod 須為置於 Editor/ 目錄之 static 方法；若含非同步邏輯不可加 \-quit（會導致卡死），改於完成後呼叫 EditorApplication.Exit(0) 6 。 |
-| **UTF 自動化測試（EditMode／PlayMode）** | Unity \-batchmode \-nographics \-projectPath \<P\> \-runTests \-testPlatform EditMode \-testResults \<xml\> \-logFile \<log\> | **嚴禁加上** \-quit\*\*！\*\* 官方明載 \-quit 會使 Editor 在測試完成前立即結束；-runTests 執行完畢會自動退出 6 。若 PlayMode 測試需擷取畫面，則須移除 \-nographics 並改走下方 Xvfb 離屏模式。 |
-| **離屏渲染／視覺 QA／Shader 驗證** | MESA\_VK\_DEVICE\_SELECT=\<iGPU\_ID\>\! xvfb-run \-a \-s "-screen 0 1280x720x24" Unity \-batchmode \-force-vulkan \-projectPath \<P\> \-executeMethod \<Cls.Capture\> \-logFile \<log\> | **嚴禁加上** \-nographics\*\*！\*\* \-nographics 不初始化圖形裝置，導致 Camera.Render() 黑屏、Enlighten GI 無法烘焙且無法送入模擬輸入 6 。 |
+| **純邏輯編譯／資產刷新／建置** | Unity \-batchmode \-nographics \-quit \-projectPath \<P\> \-executeMethod \<Cls.Fn\> \-logFile \- | 單專案同時僅能開啟一個 Unity 實例；\-executeMethod 須為置於 Editor/ 目錄之 static 方法；若含非同步邏輯不可加 \-quit（會導致卡死），改於完成後呼叫 EditorApplication.Exit(0) 6 。 |
+| **UTF 自動化測試（EditMode／PlayMode）** | Unity \-batchmode \-nographics \-projectPath \<P\> \-runTests \-testPlatform EditMode \-testResults \<xml\> \-logFile \<log\> | **嚴禁加上** \-quit**！** 官方明載 \-quit 會使 Editor 在測試完成前立即結束；\-runTests 執行完畢會自動退出 6 。若 PlayMode 測試需擷取畫面，則須移除 \-nographics 並改走下方 Xvfb 離屏模式。 |
+| **離屏渲染／視覺 QA／Shader 驗證** | MESA\_VK\_DEVICE\_SELECT=\<iGPU\_ID\>\! xvfb-run \-a \-s "-screen 0 1280x720x24" Unity \-batchmode \-force-vulkan \-projectPath \<P\> \-executeMethod \<Cls.Capture\> \-logFile \<log\> | **嚴禁加上** \-nographics**！** \-nographics 不初始化圖形裝置，導致 Camera.Render() 黑屏、Enlighten GI 無法烘焙且無法送入模擬輸入 6 。 |
 | **Headless Standalone Player** | ./Build/Game.x86\_64 \-batchmode \-nographics \-logFile \- | 適用無渲染純狀態向量之 RL-2 高速步進 56 ；需截圖時改以 xvfb-run ＋ \-force-vulkan（去除 \-nographics）啟動。 |
 
 在多卡 Linux 隔離實作上，為避免 Unity 離屏渲染搶佔 AMD R9700 32GB 或 NVIDIA RTX 5080 16GB  
@@ -387,9 +387,9 @@ public class FactoryGltfAssigner : AssetPostprocessor
 10  
 。驚嘆號會讓 Mesa Vulkan 裝置選擇層僅向 Unity 行程暴露該張內顯，從系統層徹底阻斷誤選獨顯的風險  
 10  
-；若特定除錯場景需改用 OpenGL Core（-force-glcore），則以 DRI\_PRIME 鎖定對應裝置  
+；若特定除錯場景需改用 OpenGL Core（\-force-glcore），則以 DRI\_PRIME 鎖定對應裝置  
 10  
-。此外需留意 Unity 官方文件提醒：-nographics 模式下會關閉預設輸出日誌，因此自動化腳本務必顯式傳入 \-logFile \- 或指定檔案路徑  
+。此外需留意 Unity 官方文件提醒：\-nographics 模式下會關閉預設輸出日誌，因此自動化腳本務必顯式傳入 \-logFile \- 或指定檔案路徑  
 6  
 。  
 在 **個人授權（**.ulf **與 Unity Hub CLI）持久化** 方面，Unity 6 官方啟用 FAQ 載明 Linux 個人授權檔路徑為 \~/.local/share/unity3d/Unity/Unity\_lic.ulf（透過桌面端 Unity Hub 登入啟用即可於單機持久留存）  
@@ -509,13 +509,13 @@ def parse_utf_and_log(log_path: Path, xml_path: Path, exit_code: int) -> list[st
 
 必須先說明一項重要研究前提：截至 2026 年 10 月，業界並無針對各款 Unity MCP Server 以統一任務集實測的獨立公開基準，多數比較文獻皆由套件作者或廠商自行發布  
 65  
-。生態格局方面，Unity 官方先前內嵌於 com.unity.ai.assistant 的舊版 Editor MCP Server 已於 2026 年正式標註棄用（Deprecated），官方轉而推出免費、無併發上限的 **Unity CLI（含** unity mcp **模式，2026 年 10 月 7 日為** v1.0.0-beta.13\*\*）\*\*，同時開源社群亦維持多套活躍方案  
+。生態格局方面，Unity 官方先前內嵌於 com.unity.ai.assistant 的舊版 Editor MCP Server 已於 2026 年正式標註棄用（Deprecated），官方轉而推出免費、無併發上限的 **Unity CLI（含** unity mcp **模式，2026 年 10 月 7 日為** v1.0.0-beta.13**）**，同時開源社群亦維持多套活躍方案  
 65  
 ：
 
 | 方案（2026 年 10 月快照） | 授權與成本 | 行程架構與 Linux 支援 | 工具暴露與 Domain Reload 特性 | 對本地 Qwen3.8-27B 適用性評估 |
 | :---- | :---- | :---- | :---- | :---- |
-| **Unity 官方 CLI（unity mcp）** (v1.0.0-beta.13) | 免費第一方（無須 AI Credits） 65 | 原生 CLI ＋ MCP 模式；支援 Unity 6+ Linux 56 | 官方宣稱直呼 CLI 比 MCP 省 Token，惟 CLI 仍標註實驗性 66 | 適合作為無頭專案建置、授權檢查與批次處理輔助，不涵蓋執行期鎖步控制 56 。 |
+| **Unity 官方 CLI（**unity mcp**）** (v1.0.0-beta.13) | 免費第一方（無須 AI Credits） 65 | 原生 CLI ＋ MCP 模式；支援 Unity 6+ Linux 56 | 官方宣稱直呼 CLI 比 MCP 省 Token，惟 CLI 仍標註實驗性 66 | 適合作為無頭專案建置、授權檢查與批次處理輔助，不涵蓋執行期鎖步控制 56 。 |
 | **CoplayDev** MCP for Unity（15,265 Stars） | MIT 開源免費 66 | Python／Docker MCP Server ↔ Unity 套件；全平台 67 | 48–50 工具；具 batch\_execute（宣稱快 10–100×）與 Roslyn 驗證 66 | 社群最大，但 50 項工具面過寬易稀釋 27B 模型選型準確度，且不提供編譯後遊戲步進協定 67 。 |
 | **IvanMurzak** Unity-MCP（4,511 Stars） | 插件 Apache-2.0（RQL/Code-Exec 採 PolyForm Shield 1.0，遊戲開發免費） 66 | 本地 Server（127.0.0.1 免帳號）＋ unity-mcp-cli；CI 實測 Linux Unity 6000.0/6000.3/6000.6 70 | 71 工具 ＋ \[AiTool\] 單行註冊；**支援** UNITY\_MCP\_RUNTIME 編譯進遊戲與終端無頭啟動 66 | **開源全棧首選參考**；若需人機協作開啟 GUI Editor 編輯場景，可啟用其離線 Custom 模式搭配精簡 Skill 70 。 |
 | **CoderGamester** mcp-unity（1,978 Stars） | MIT 開源免費 65 | Node.js MCP Server ↔ Unity 6+ 套件 65 | 輕量社群工具集，附 WSL2 除錯文件 66 | 適合 Node 為主之開發者，但功能完整度與抗重載機制較簡約。 |
@@ -538,11 +538,11 @@ def parse_utf_and_log(log_path: Path, xml_path: Path, exit_code: int) -> list[st
 ### **3.1 Unity 6000.4.9f1 AgentBridge v1 實作規格**
 
 要在 Unity 6 實現零脫鉤的鎖步確定性，必須從物理、時間、動畫、離屏擷取與建置剝離五個層面同步封鎖引擎預設行為。  
-首先是 **Mode A（STEP\_LOCK）與 Mode B（PAUSED\_CHUNK\_STEP）的完全手動步進**。單純設定 Time.timeScale \= 0f 雖可暫停 FixedUpdate 與 WaitForSeconds 協程，但 Update() 仍會隨螢幕更新率空轉，且 AnimatorUpdateMode.UnscaledTime 的動畫器依然會持續推進  
+首先是 **Mode A（**STEP\_LOCK**）與 Mode B（**PAUSED\_CHUNK\_STEP**）的完全手動步進**。單純設定 Time.timeScale \= 0f 雖可暫停 FixedUpdate 與 WaitForSeconds 協程，但 Update() 仍會隨螢幕更新率空轉，且 AnimatorUpdateMode.UnscaledTime 的動畫器依然會持續推進  
 74  
 。標準實作應在 Awake() 設定 Physics.simulationMode \= SimulationMode.Script（2D 專案同步設 Physics2D.simulationMode \= SimulationMode2D.Script）並凍結 Time.timeScale \= 0f  
 74  
-。同時透過 agentskills.io 開發規範要求所有遊戲邏輯模組實作統一介面 ISimulatable.SimTick(float dt)（禁止於玩法邏輯呼叫 WaitForSeconds、Time.unscaledDeltaTime 或 AnimatorUpdateMode.UnscaledTime），讓 AgentBridge 在收到 step(action, n\_ticks, dt) RPC 時，於單一迴圈內依固定順序推進：注入動作 → ISimulatable.SimTick(dt) → Physics.Simulate(dt) → animator.Update(dt) → Physics.SyncTransforms()。切入 **Mode C（ASYNC\_DUAL\_CLOCK）** 時，則切換回 SimulationMode.FixedUpdate 與 Time.timeScale \= 1f，並套用 DR-3 既定之 JoyTwin 雙版本號 (e, k) 輸入仲裁與差集按鍵維持  
+。同時透過 agentskills.io 開發規範要求所有遊戲邏輯模組實作統一介面 ISimulatable.SimTick(float dt)（禁止於玩法邏輯呼叫 WaitForSeconds、Time.unscaledDeltaTime 或 AnimatorUpdateMode.UnscaledTime），讓 AgentBridge 在收到 step(action, n\_ticks, dt) RPC 時，於單一迴圈內依固定順序推進：注入動作 → ISimulatable.SimTick(dt) → Physics.Simulate(dt) → animator.Update(dt) → Physics.SyncTransforms()。切入 **Mode C（**ASYNC\_DUAL\_CLOCK**）** 時，則切換回 SimulationMode.FixedUpdate 與 Time.timeScale \= 1f，並套用 DR-3 既定之 JoyTwin 雙版本號 (e, k) 輸入仲裁與差集按鍵維持  
 9  
 。  
 其次是 **無卡頓離屏截圖管線**。傳統 Texture2D.ReadPixels() 會強制同步停頓 GPU 管線，且 Unity 並不具備 TextureFormat.JPG。正確實作是呼叫 agentCamera.Render() 渲染至固定大小（例如 640×360）之 RenderTexture，再呼叫 AsyncGPUReadback.Request(rt, 0, callback) 非同步取回原始像素緩衝，並將拷貝後的位元組陣列交給背景執行緒呼叫 Unity 官方標明執行緒安全的 ImageConversion.EncodeArrayToJPG 編碼為 JPEG 回傳  
@@ -681,9 +681,9 @@ public sealed class UnityAgentBridge : MonoBehaviour
 82  
 ，各候選引擎的體積、維護活躍度與確定性權衡如下圖所示：  
 ![][image6]  
-基於上述評測，本架構鎖定 @dimforge/rapier3d-deterministic-compat\*\*（**v0.21.0**）\*\* 作為 Three.js 0.187.0 預設物理核心  
+基於上述評測，本架構鎖定 @dimforge/rapier3d-deterministic-compat**（**v0.21.0**）** 作為 Three.js 0.187.0 預設物理核心  
 81  
-。與標準 @dimforge/rapier3d（僅保證同機確定性）不同，-deterministic-compat 變體於 Rust 編譯期啟用 enhanced-determinism 旗標並將 .wasm 以 Base64 內聯於模組中（標準 \-compat 解包約 15.0 MB），既免除離線環境 .wasm 404 路徑設定，又保證 Node.js 與瀏覽器雙端執行結果跨平台位元一致  
+。與標準 @dimforge/rapier3d（僅保證同機確定性）不同，\-deterministic-compat 變體於 Rust 編譯期啟用 enhanced-determinism 旗標並將 .wasm 以 Base64 內聯於模組中（標準 \-compat 解包約 15.0 MB），既免除離線環境 .wasm 404 路徑設定，又保證 Node.js 與瀏覽器雙端執行結果跨平台位元一致  
 81  
 ；且 dimforge/rapier 已於 2026 年發布官方 Python 預編譯 Wheel（rapier-py-3d），讓第 4 節 Python 事前物理檢核與 Three.js 執行期共用同一物理引擎核心  
 86  
@@ -754,7 +754,7 @@ export function attachBrowserBridge(simCore, syncVisuals, renderer, scene, camer
 }
 ```
 
-在 Linux Playwright 渲染後端配置上，必須嚴格區隔預設 **WebGL2（WebGLRenderer）** 與進階 **WebGPU（WebGPURenderer）** 的行為差異。日常自動化 QA 應優先採用 WebGLRenderer，透過 MESA\_VK\_DEVICE\_SELECT=\<iGPU\_ID\>\! 搭配 Chromium 旗標 \--use-gl=angle \--use-angle=vulkan \--enable-features=Vulkan \--ignore-gpu-blocklist 將算力鎖定於 AMD iGPU（renderD129）  
+在 Linux Playwright 渲染後端配置上，必須嚴格區隔預設 **WebGL2（**WebGLRenderer**）** 與進階 **WebGPU（**WebGPURenderer**）** 的行為差異。日常自動化 QA 應優先採用 WebGLRenderer，透過 MESA\_VK\_DEVICE\_SELECT=\<iGPU\_ID\>\! 搭配 Chromium 旗標 \--use-gl=angle \--use-angle=vulkan \--enable-features=Vulkan \--ignore-gpu-blocklist 將算力鎖定於 AMD iGPU（renderD129）  
 10  
 。畫面擷取採上述「同一個 JS Task 內緊接 renderer.render() 呼叫 canvas.toDataURL('image/jpeg', 0.8)」模式，既省去開啟 preserveDrawingBuffer: true 的每幀緩衝複製開銷，也根除手動停用 rAF 迴圈後呼叫 Playwright page.screenshot() 容易回傳空白或逾時的問題  
 92  
@@ -837,9 +837,9 @@ export function attachBrowserBridge(simCore, syncVisuals, renderer, scene, camer
 
 Python 確定性求解器收到該 JSON 後，分兩階段解出無碰撞 Transform  
 102  
-。第一階段為**離散硬約束初始化（OR-Tools CP-SAT／Z3 ＋** shapely\*\*）**：先以 trimesh.load() 讀取每份 .glb 真實包圍盒尺寸，將房間邊界、keepout 禁區、within\_zone 與 0.1 m 離散網格上的 2D NoOverlap2D 條件轉為約束滿足問題（CSP）**  
-**119**  
-**，確保初始解完全不穿牆且不擋路，克服純梯度法容易困在重疊局部極小值的缺陷。第二階段為**解析式接地 ＋ 連續可微精修（\*\*scipy.optimize **L-BFGS-B）**：沿用 LayoutVLM 作法  
+。第一階段為**離散硬約束初始化（OR-Tools CP-SAT／Z3 ＋** shapely**）**：先以 trimesh.load() 讀取每份 .glb 真實包圍盒尺寸，將房間邊界、keepout 禁區、within\_zone 與 0.1 m 離散網格上的 2D NoOverlap2D 條件轉為約束滿足問題（CSP）  
+119  
+，確保初始解完全不穿牆且不擋路，克服純梯度法容易困在重疊局部極小值的缺陷。第二階段為**解析式接地 ＋ 連續可微精修（**scipy.optimize **L-BFGS-B）**：沿用 LayoutVLM 作法  
 102  
 ，地面物件鎖定 y\_i \= 0，on\_top\_of(i, j) 依拓樸順序解析式賦值 y\_i \= y\_j \+ h\_j 消除浮空；接著最小化包含 2D OBB 重疊懲罰、距離上下界懲罰、靠牆貼合誤差與 facing 朝向內積誤差的光滑損失函數：  
 ![][image8]  
@@ -851,7 +851,7 @@ Python 確定性求解器收到該 JSON 後，分兩階段解出無碰撞 Transf
 
 在任何場景進入 Godot、Unity 或 Three.js 前，Python Pre-Flight 驗證管線須於數秒內完成四道硬性數學與物理檢核（下列數值容差除明確引用數學閉式解外，皆屬建議工程預設門檻，可依各遊戲專案設定檔微調）：
 
-1. **穿透、接地與靜態沉降驗證（python-fcl ＋ trimesh ＋ rapier-py-3d）**：將求解定位後之所有 \-col／-convcol 網格送入 trimesh.collision.CollisionManager（底層由 Linux Python 3.12/3.13 可用之 python-fcl 0.7.0.10+ 或 coal／hpp-fcl 執行精確 BVH/OBB 碰撞與穿透深度查詢）  
+1. **穿透、接地與靜態沉降驗證（**python-fcl **＋** trimesh **＋** rapier-py-3d**）**：將求解定位後之所有 \-col／\-convcol 網格送入 trimesh.collision.CollisionManager（底層由 Linux Python 3.12/3.13 可用之 python-fcl 0.7.0.10+ 或 coal／hpp-fcl 執行精確 BVH/OBB 碰撞與穿透深度查詢）  
 2. 122  
 3. ，規定非允許接觸對穿透深度須 \< 0.002 m（建議預設門檻）；再自各接地物件底面四角與中心向下投射射線，確認至下方支撐面間隙 \< 0.002 m。最後呼叫官方 Python 物理 Wheel rapier-py-3d 執行 1.0 秒（60 步）靜態重力沉降測試  
 4. 86  
@@ -876,7 +876,7 @@ Python 確定性求解器收到該 JSON 後，分兩階段解出無碰撞 Transf
 當約束求解出現無解（UNSAT）或 Pre-Flight 驗證器檢出穿透、浮空、視線遮擋或 NavMesh 斷裂時，切勿把大量浮點數座標拋回給 Qwen3.8-27B，而應融合 **HOG-Layout** 之頂視圖視覺標記與 **Lucida／GizmoAct** 之 3D 框線 ＋ 局部軸 Gizmo 提示，啟動低 Token 消耗的雙視角自我修正迴圈  
 12  
 。  
-具體執行分為兩個無縫銜接的步驟。首先由 **AMD iGPU（renderD129）離屏算繪雙視角標註圖**（絕不爭搶 RTX 5080）：透過 Blender 4.5 Workbench／EEVEE 或目標引擎離屏相機產出兩張 768×768 JPEG 影像——正交頂視圖（Top-Down Orthographic）與 35° 等角透視圖（Isometric）——並由程式疊加四層確定性視覺標記：1.0 m 米制座標格線與刻度、世界與受影響物件的局部 RGB 座標軸 Gizmo（+X 紅、+Y 綠、+Z 藍，讓模型相對於局部軸判斷平移或旋轉方向）  
+具體執行分為兩個無縫銜接的步驟。首先由 **AMD iGPU（**renderD129**）離屏算繪雙視角標註圖**（絕不爭搶 RTX 5080）：透過 Blender 4.5 Workbench／EEVEE 或目標引擎離屏相機產出兩張 768×768 JPEG 影像——正交頂視圖（Top-Down Orthographic）與 35° 等角透視圖（Isometric）——並由程式疊加四層確定性視覺標記：1.0 m 米制座標格線與刻度、世界與受影響物件的局部 RGB 座標軸 Gizmo（\+X 紅、\+Y 綠、\+Z 藍，讓模型相對於局部軸判斷平移或旋轉方向）  
 12  
 、語意著色 AABB／碰撞體線框（正常綠框、python-fcl 檢出之穿透重疊區以紅框與斜線陰影標示、浮空物件以黃框標示底面間隙、NavMesh 不可通行帶以半透明青色標註），以及對齊文字錯誤報告的高對比 Set-of-Mark（SoM）實體 ID 標籤（如 \[E01: desk\_01\]）  
 12  
