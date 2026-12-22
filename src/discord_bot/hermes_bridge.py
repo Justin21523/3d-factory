@@ -2,7 +2,7 @@
 """Standard CLI / JSON Delegation Interface for Hub Hermes Main Brain (P2-5B).
 
 Usage:
-  python3 -m src.discord_bot.hermes_bridge list
+  python3 -m src.discord_bot.hermes_bridge list [--limit 20]      (newest first, with updated_at/created_at)
   python3 -m src.discord_bot.hermes_bridge status [--job-id <id>]
   python3 -m src.discord_bot.hermes_bridge qc --asset-id <id>
   python3 -m src.discord_bot.hermes_bridge submit --json '{"prompt":"...","category":"prop"}' [--dry-run]
@@ -43,12 +43,45 @@ _LOCAL_HERMES_UID = 1
 _LOCAL_HERMES_WL = frozenset({_LOCAL_HERMES_UID})
 
 
+def _job_time(rec: dict[str, Any]) -> tuple[float, str, str]:
+    """(sort key epoch, updated_at, created_at): job_state timestamps; the asset dir mtime when job_state has none."""
+    from datetime import datetime
+    upd, cre = str(rec.get("updated_at") or ""), str(rec.get("created_at") or "")
+    for val in (upd, cre):
+        if val:
+            try:
+                return datetime.fromisoformat(val.replace("Z", "+00:00")).timestamp(), upd, cre
+            except ValueError:
+                pass
+    try:
+        mt = os.path.getmtime(rec.get("base_dir") or "")
+    except OSError:
+        return 0.0, upd, cre
+    return mt, upd or datetime.fromtimestamp(mt).astimezone().isoformat(timespec="seconds"), cre
+
+
+def list_recent(artifacts_root: str, limit: int = 20) -> dict[str, Any]:
+    """M18-W3-00B: newest first with time fields, so "list the recent 3D assets" is ONE call (no per-job status polling)."""
+    from src.discord_bot.handlers import _gpu_lease_brief, _scan_jobs
+    limit = max(1, min(int(limit), 500))
+    rows = []
+    for rec in _scan_jobs(artifacts_root):
+        key, upd, cre = _job_time(rec)
+        rows.append((key, {"job_id": rec.get("job_id"), "asset_id": rec.get("asset_id"), "category": rec.get("category"),
+                           "status": rec.get("status"), "profile": rec.get("profile"), "updated_at": upd, "created_at": cre,
+                           "dir": rec.get("published_dir") or rec.get("base_dir")}))
+    rows.sort(key=lambda kv: kv[0], reverse=True)
+    return {"ok": True, "authorized": True, "count": len(rows), "returned": min(limit, len(rows)), "order": "updated_at desc",
+            "jobs": [r for _, r in rows[:limit]], "gpu_lease": _gpu_lease_brief()}
+
+
 def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
     ap = argparse.ArgumentParser(description="Hub Hermes -> Spoke B (3d-factory) JSON delegation CLI")
     ap.add_argument("--artifacts-root", default=os.environ.get("FACTORY_ARTIFACTS_ROOT", DEFAULT_ARTIFACTS_ROOT))
     sub = ap.add_subparsers(dest="cmd", required=True)
 
-    sub.add_parser("list", help="List recent jobs and published assets as JSON")
+    p_ls = sub.add_parser("list", help="List the most recent jobs / published assets (newest first) as JSON")
+    p_ls.add_argument("--limit", type=int, default=20, help="how many to return, newest first (default 20, max 500)")
 
     p_st = sub.add_parser("status", help="Show job status and gpu-lease summary")
     p_st.add_argument("--job-id", default=None)
@@ -122,8 +155,7 @@ def run_cli(argv: list[str] | None = None) -> tuple[int, dict[str, Any]]:
     root = args.artifacts_root
 
     if args.cmd == "list":
-        res = handle_status(user_id=_LOCAL_HERMES_UID, allowed_ids=_LOCAL_HERMES_WL, artifacts_root=root, limit=50)
-        return (0 if res.get("ok") else 1), res
+        return 0, list_recent(root, args.limit)
 
     if args.cmd == "status":
         res = handle_status(

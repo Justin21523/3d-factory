@@ -2,7 +2,7 @@
 name: 3d-factory-hermes-delegate
 description: "3D 角色/模型/資產生成、列出最近 3D 資產、3D 任務清單與狀態、3D 動作/rig/QC/匯出 Godot Unity 一律用這個技能；也含 GLB/FBX、綁骨 rig、3D 品管 QC、查詢 3D 模型狀態、列出最近的 3D 資產、3D 任務清單。3D character/model/asset generation, motion, rig, QC, export (Godot/Unity/three.js), list recent 3D assets, 3D job status."
 metadata:
-  version: "1.2"
+  version: "1.3"
   source: /mnt/c/ai_projects/3d-factory/src/discord_bot/hermes_bridge.py
   verified: "2026-12-22"
   owner: justin
@@ -15,11 +15,13 @@ metadata:
 
 ## 指令清單（一律回傳 JSON）
 
-### 1. 列出最近任務與已發佈資產
+### 1. 列出最近任務與已發佈資產（一次呼叫就夠）
 ```bash
-cd /mnt/c/ai_projects/3d-factory && python3 -m src.discord_bot.hermes_bridge list
+cd /mnt/c/ai_projects/3d-factory && python3 -m src.discord_bot.hermes_bridge list --limit 10
 ```
-- 回傳 `count`、`jobs`（`job_id`／`asset_id`／`category`／`status`）與 `gpu_lease`；不含時間欄位。使用者問「最近的 3D 資產」時，先跑這條，再對想看的幾筆用下面的 `status` 取 `updated_at`。
+- 已依 `updated_at` 由新到舊排好，每筆含 `updated_at`／`created_at`／`status`／`dir`；`count` 是總數，`--limit` 預設 20。
+- 使用者問「最近的 3D 資產」：**這條跑一次就直接回答**，不要再對每筆逐一跑 `status` 輪詢，**嚴禁**去 `ls` 已封存的 `assets3d` 目錄或掃 `artifacts/` 目錄。
+- 這條與 `status`／`qc`／`diagnose` 在 Discord 是唯讀自動執行（不跳確認卡）；`submit`／`export` 等寫入類仍會跳按鈕。
 
 ### 2. 查詢任務狀態與 `gpu-lease` 摘要
 ```bash
