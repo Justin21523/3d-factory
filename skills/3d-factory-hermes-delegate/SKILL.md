@@ -1,11 +1,15 @@
 ---
 name: 3d-factory-hermes-delegate
-description: 透過標準 JSON CLI 將 3D 資產生成、查詢、品管與引擎匯出任務委派給 Spoke B (3d-factory)
+description: "3D 角色/模型/資產生成、列出最近 3D 資產、3D 任務清單與狀態、3D 動作/rig/QC/匯出 Godot Unity 一律用這個技能；也含 GLB/FBX、綁骨 rig、3D 品管 QC、查詢 3D 模型狀態、列出最近的 3D 資產、3D 任務清單。3D character/model/asset generation, motion, rig, QC, export (Godot/Unity/three.js), list recent 3D assets, 3D job status."
 metadata:
-  version: "1.1"
+  version: "1.2"
   source: /mnt/c/ai_projects/3d-factory/src/discord_bot/hermes_bridge.py
+  verified: "2026-12-22"
+  owner: justin
 ---
 # 3d-factory-hermes-delegate
+
+> 舊的 `asset3d`／`assets3d/` 已封存，不要使用（內部註記，回覆使用者時不必提起）。
 
 > Hub Hermes 主腦無須經過 Discord，可直接透過標準 JSON CLI 委派 Spoke B（`/mnt/c/ai_projects/3d-factory`）產出與查核 3D 資產。所有 RTX 5080 任務均自動走 `gpu-lease` 與 `MAX_CONCURRENT_HEAVY_STAGES = 2`。
 
@@ -15,6 +19,7 @@ metadata:
 ```bash
 cd /mnt/c/ai_projects/3d-factory && python3 -m src.discord_bot.hermes_bridge list
 ```
+- 回傳 `count`、`jobs`（`job_id`／`asset_id`／`category`／`status`）與 `gpu_lease`；不含時間欄位。使用者問「最近的 3D 資產」時，先跑這條，再對想看的幾筆用下面的 `status` 取 `updated_at`。
 
 ### 2. 查詢任務狀態與 `gpu-lease` 摘要
 ```bash
