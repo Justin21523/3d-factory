@@ -1007,6 +1007,11 @@ def create_app() -> FastAPI:
             },
         )
 
+    # AI Workbench write-back: versioned edits of published GLBs with QC and rollback
+    from src.web_app.workbench_routes import mount_workbench
+
+    mount_workbench(app, ARTIFACTS_ROOT)
+
     return app
 
 
